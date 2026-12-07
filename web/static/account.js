@@ -12,7 +12,7 @@ const go = hash => { if (location.hash === hash) route(); else location.hash = h
 const enter = (r, hash) => { save('token', r.token); go(hash); };
 const passField = (label, name, isNew) => `<label>${label}<input name="${name}" type="password" autocomplete="${isNew ? 'new' : 'current'}-password" required${isNew ? ' minlength="8"' : ''}></label>`;
 const privacy = () => ` <a href="${esc($('#privacy').href)}" target="_blank" rel="noopener">Datenschutzerklärung</a>`; // Adresse steht in index.html
-const STATE = { draft: 'in Vorbereitung', live: 'läuft', done: 'beendet' };
+const STATE = { draft: 'in Vorbereitung', live: 'läuft', pause: 'nächster Tag folgt', done: 'beendet' };
 const liveButton = code => `<a class="livebtn" href="#/live/${esc(code)}"><i></i>Live</a>`;
 
 function home() {

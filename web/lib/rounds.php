@@ -1,6 +1,8 @@
 <?php
 /* Turniere: Einstellungen, Einladung, Kader, Flights, Start und Live-Scoring.
-   Ablauf: Entwurf (started=false) -> live (started) -> beendet (finished) */
+   Ein Turnier kann mehrere Tage haben: Jeder Tag ist ein eigener Eintrag mit Platz, Spielform, Flights und Scores.
+   Kader, Einladung und Logo hängen am zuerst angelegten Tag (root).
+   Ablauf je Tag: Entwurf (started=false) -> live (started) -> beendet (finished) */
 declare(strict_types=1);
 
 // ---------- Laden und Speichern ----------
@@ -38,8 +40,47 @@ function change_round(string $id, callable $fn): never
     out(['id' => $id]);
 }
 
+function root_id(array $r): string
+{
+    return $r['parent'] ?: $r['id'];
+}
+
+/* Alle Tage eines Turniers in zeitlicher Reihenfolge */
+function days(string $root, bool $lock = false): array
+{
+    $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true), 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
+    foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false]; // Turniere aus älteren Versionen
+    unset($d);
+    usort($list, fn($a, $b) => [$a['rd']['date'], (int)$a['created'], $a['id']] <=> [$b['rd']['date'], (int)$b['created'], $b['id']]);
+    return $list;
+}
+
+/* draft = noch kein Tag begonnen, live = ein Tag läuft, pause = nächster Tag folgt, done = alle Tage beendet */
+function state_all(array $days): string
+{
+    $s = array_map(fn($d) => state_of($d['rd']), $days);
+    return in_array('live', $s, true) ? 'live' : (!in_array('draft', $s, true) ? 'done' : (in_array('done', $s, true) ? 'pause' : 'draft'));
+}
+
+/* Tag für Zuschauer (laufend, sonst zuletzt beendet) oder für Spieler (laufend, sonst der nächste) */
+function pick_day(array $days, bool $player): array
+{
+    $by = fn($s) => array_values(array_filter($days, fn($d) => state_of($d['rd']) === $s));
+    $live = $by('live');
+    $done = $by('done');
+    $draft = $by('draft');
+    return $live[0] ?? ($player ? $draft[0] ?? end($done) : ($done ? end($done) : $draft[0]));
+}
+
+function day_list(array $days): array
+{
+    return array_map(fn($d, $i) => ['id' => $d['id'], 'nr' => $i + 1, 'code' => $d['code'], 'date' => $d['rd']['date'], 'state' => state_of($d['rd']), 'course' => $d['rd']['course']['name'],
+        'format' => FORMATS[$d['rd']['format']]['name'], 'counts' => $d['rd']['counts'] ?? false], $days, array_keys($days));
+}
+
 function delete_round(string $id): void
 {
+    foreach (rows('SELECT id FROM foremat_rounds WHERE parent=?', [$id]) as $d) delete_round($d['id']);
     run('DELETE FROM foremat_phones WHERE code IN (SELECT code FROM foremat_flights WHERE round_id=?)', [$id]);
     foreach (['scores', 'flights', 'squad', 'cards', 'logos'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
     run('DELETE FROM foremat_rounds WHERE id=?', [$id]);
@@ -74,7 +115,10 @@ function settings(array $d, ?array $old = null): array
         'scoring' => is_array($fmt['scoring'] ?? null) ? choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise') : 'stableford',
         'teamSize' => isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
-        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null];
+        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null,
+        'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
+    // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
+    $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
     $teams = $old && ($old['format'] !== $format || $old['teamSize'] !== $rd['teamSize']);
     $tees = array_column($course['tees'], 'id');
     foreach ($rd['flights'] as &$f) {
@@ -89,9 +133,49 @@ function settings(array $d, ?array $old = null): array
 
 function create_round(array $d): never
 {
-    $rd = settings($d);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1]);
+    $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
+    $root = null;
+    tx(function () use ($list, &$root) {
+        $root = insert_day($list[0], need_user()['id'], null, 0);
+        foreach (array_slice($list, 1) as $i => $rd) insert_day($rd, need_user()['id'], $root, $i + 1);
+    });
+    out(['id' => $root]);
+}
+
+function insert_day(array $rd, ?string $owner, ?string $root, int $nr): string
+{
     $id = code(10);
-    run('INSERT INTO foremat_rounds(id,code,json,version,created,owner,invite) VALUES(?,?,?,1,?,?,?)', [$id, code(6), json_encode($rd, JSON_THROW_ON_ERROR), time(), need_user()['id'], code(12)]);
+    run('INSERT INTO foremat_rounds(id,code,json,version,created,owner,invite,parent) VALUES(?,?,?,1,?,?,?,?)', [$id, code(6), json_encode($rd, JSON_THROW_ON_ERROR), time() + $nr, $owner, $root ? null : code(12), $root]);
+    return $id;
+}
+
+function add_day(string $id, array $d): never
+{
+    $new = null;
+    tx(function () use ($id, $d, &$new) {
+        $root = my_round(root_id(my_round($id)), true);
+        $days = days($root['id']);
+        if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1]);
+        $new = insert_day(['logo' => $root['rd']['logo'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
+    });
+    out(['id' => $new]);
+}
+
+/* Ändert einen Tag; Name und Netto-Klassen gelten für das ganze Turnier. */
+function edit_round(string $id, array $d): never
+{
+    $root = root_id(my_round($id));
+    tx(function () use ($id, $d, $root) {
+        my_round($root, true);
+        $all = days($root, true);
+        $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
+        foreach ($all as $x) {
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses']] + $x['rd'];
+            if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
+        }
+    });
     out(['id' => $id]);
 }
 
@@ -104,12 +188,15 @@ function save_logo(string $id, array $d): never
         $info = $png && str_starts_with($png, "\x89PNG\r\n\x1a\n") ? @getimagesizefromstring($png) : false;
         if (!$info || $info[2] !== IMAGETYPE_PNG || $info[0] > 1000 || $info[1] > 1000) fail(422, 'Dieses Bild lässt sich nicht als Logo verwenden.');
     }
-    change_round($id, function ($rd) use ($id, $png) {
+    $root = root_id(my_round($id));
+    tx(function () use ($root, $png) {
+        my_round($root, true);
         $logo = $png === null ? null : code(16);
-        if ($logo) put('foremat_logos', ['round_id' => $id], ['logo' => $logo, 'png' => base64_encode($png)]);
-        else run('DELETE FROM foremat_logos WHERE round_id=?', [$id]);
-        return ['logo' => $logo] + $rd;
+        if ($logo) put('foremat_logos', ['round_id' => $root], ['logo' => $logo, 'png' => base64_encode($png)]);
+        else run('DELETE FROM foremat_logos WHERE round_id=?', [$root]);
+        foreach (days($root, true) as $x) save_round($x['id'], ['logo' => $logo] + $x['rd']);
     });
+    out(['id' => $id]);
 }
 
 function send_logo(string $logo): never
@@ -183,11 +270,31 @@ function sync_player(array $rd, string $pid, array $new): array
     return $rd;
 }
 
+/* Ändert die Aufstellung aller Tage. Bei mehrtägigen Turnieren bleiben beendete Tage unverändert, damit ein neuer HCPI alte Ergebnisse nicht verschiebt. */
+function sync_days(string $root, callable $fn, bool $all = false): void
+{
+    $days = days($root, true);
+    foreach ($days as $x) {
+        if (!$all && count($days) > 1 && state_of($x['rd']) === 'done') continue;
+        $rd = $fn($x['rd']);
+        if ($rd !== $x['rd'] || count($days) === 1) save_round($x['id'], $rd);
+    }
+}
+
+function drop_player(array $rd, string $pid): array
+{
+    foreach ($rd['flights'] as &$f) $f['players'] = array_values(array_filter($f['players'], fn($p) => $p['id'] !== $pid));
+    unset($f);
+    $rd['flights'] = array_values(array_filter($rd['flights'], fn($f) => $f['players']));
+    return $rd;
+}
+
 /* Organisator ergänzt oder ändert einen Spieler. */
 function save_player(string $id, array $d): never
 {
+    $id = root_id(my_round($id));
     tx(function () use ($id, $d) {
-        $r = my_round($id, true);
+        my_round($id, true);
         $p = player_fields($d);
         $mail = trim((string)(is_string($d['email'] ?? null) ? $d['email'] : '')) === '' ? null : email($d['email']);
         $pid = ident($d['id'] ?? null);
@@ -198,22 +305,20 @@ function save_player(string $id, array $d): never
         if (!row('SELECT id FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id])) fail(404, 'Spieler nicht gefunden.');
         if ($mail && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $pid])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
         run('UPDATE foremat_squad SET name=?, hi=?, gender=?, email=? WHERE id=?', [$p['name'], $p['hi'], $p['gender'], $mail, $pid]);
-        save_round($id, sync_player($r['rd'], $pid, $p));
+        sync_days($id, fn($rd) => sync_player($rd, $pid, $p));
     });
     out(['ok' => true]);
 }
 
 function remove_player(string $id, array $d): never
 {
+    $id = root_id(my_round($id));
     tx(function () use ($id, $d) {
-        $rd = my_round($id, true)['rd'];
+        my_round($id, true);
         $pid = ident($d['id'] ?? null) ?? fail(404, 'Spieler nicht gefunden.');
-        foreach ($rd['flights'] as &$f) $f['players'] = array_values(array_filter($f['players'], fn($p) => $p['id'] !== $pid));
-        unset($f);
-        $rd['flights'] = array_values(array_filter($rd['flights'], fn($f) => $f['players']));
         run('DELETE FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id]);
-        run('DELETE FROM foremat_scores WHERE round_id=? AND unit=?', [$id, $pid]);
-        save_round($id, $rd);
+        foreach (days($id, true) as $x) run('DELETE FROM foremat_scores WHERE round_id=? AND unit=?', [$x['id'], $pid]);
+        sync_days($id, fn($rd) => drop_player($rd, $pid), true);
     });
     out(['ok' => true]);
 }
@@ -222,9 +327,10 @@ function remove_player(string $id, array $d): never
 function save_flights(string $id, array $d): never
 {
     tx(function () use ($id, $d) {
-        $rd = my_round($id, true)['rd'];
-        if ($rd['finished']) fail(409, 'Das Turnier ist beendet.');
-        $people = array_column(squad($id), null, 'id');
+        $r = my_round($id, true);
+        $rd = $r['rd'];
+        if ($rd['finished']) fail(409, 'Dieser Turniertag ist beendet.');
+        $people = array_column(squad(root_id($r)), null, 'id');
         $old = array_column($rd['flights'], null, 'id');
         $tees = array_column($rd['course']['tees'], 'id');
         $used = $flights = [];
@@ -270,12 +376,14 @@ function phones_online(): array
 function list_rounds(): array
 {
     $me = need_user();
-    $sql = 'SELECT r.id,r.code,r.json,u.name AS owner_name,(SELECT COUNT(*) FROM foremat_squad s WHERE s.round_id=r.id) AS n FROM foremat_rounds r LEFT JOIN foremat_users u ON u.id=r.owner';
-    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql WHERE r.owner=? ORDER BY r.created DESC", [$me['id']]);
+    $sql = 'SELECT r.id,r.code,r.json,u.name AS owner_name,(SELECT COUNT(*) FROM foremat_squad s WHERE s.round_id=r.id) AS n FROM foremat_rounds r LEFT JOIN foremat_users u ON u.id=r.owner WHERE r.parent IS NULL';
+    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND r.owner=? ORDER BY r.created DESC", [$me['id']]);
     return array_map(function ($r) {
-        $rd = json_decode($r['json'], true);
-        return ['id' => $r['id'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'],
-            'state' => state_of($rd), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'];
+        $days = days($r['id']);
+        $rd = $days[0]['rd'];
+        $shown = pick_day($days, false);
+        return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'],
+            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'];
     }, $list);
 }
 
@@ -305,12 +413,17 @@ function show_round(string $id): array
     } catch (Problem $e) {
         $problem = $e->getMessage();
     }
-    return ['id' => $id, 'code' => $r['code'], 'invite' => $r['invite'], 'state' => state_of($rd), 'round' => $rd, 'squad' => squad($id), 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
+    $root = root_id($r);
+    $days = days($root);
+    $nr = array_search($id, array_column($days, 'id'), true);
+    $prev = $nr > 0 ? array_map(fn($f) => array_column($f['players'], 'id'), $days[$nr - 1]['rd']['flights']) : [];
+    return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'all' => state_all($days), 'groups' => net_groups($days, squad($root)),
+        'code' => $r['code'], 'invite' => array_column($days, 'invite', 'id')[$root], 'state' => state_of($rd), 'round' => $rd, 'squad' => squad($root), 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
 function admin_state(): array
 {
-    $users = rows('SELECT u.id,u.name,u.email,u.verified,u.blocked,u.created,(SELECT COUNT(*) FROM foremat_rounds r WHERE r.owner=u.id) AS rounds FROM foremat_users u ORDER BY u.created DESC');
+    $users = rows('SELECT u.id,u.name,u.email,u.verified,u.blocked,u.created,(SELECT COUNT(*) FROM foremat_rounds r WHERE r.owner=u.id AND r.parent IS NULL) AS rounds FROM foremat_users u ORDER BY u.created DESC');
     return ['rounds' => list_rounds(), 'users' => $users, 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
         'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE user_id IS NULL AND created>?', [time() - SESSION_DAYS * 86400])['n'],
         'pinInConfig' => !empty(config()['pin']), 'claude' => has_claude(), 'mysql' => is_mysql(), 'mail' => mail_on()];
@@ -327,23 +440,28 @@ function invited(string $code): array
 function invited_player(array $r): ?array
 {
     $s = $_SERVER['HTTP_X_PLAYER'] ?? '';
-    return $s === '' ? null : row('SELECT * FROM foremat_squad WHERE round_id=? AND secret=?', [$r['id'], $s]);
+    return $s === '' ? null : row('SELECT * FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
 }
 
-function invite_state(array $r, ?array $p): array
+function invite_state(array $root, ?array $p): array
 {
+    $days = days($root['id']);
+    $r = pick_day($days, true);
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
-        'organizer' => $owner['name'] ?? null, 'state' => state_of($rd), 'logo' => $rd['logo'] ?? null, 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
-    foreach ($rd['flights'] as $i => $f) {
-        if (in_array($p['id'], array_column($f['players'], 'id'), true)) {
-            $out['me'] = ['flight' => $i + 1, 'mates' => array_column($f['players'], 'name'), 'scorer' => $rd['started'] ? $f['code'] : null, 'card' => $rd['started'] ? card_view(cards($r)[$i], ['player' => $p, 'org' => false]) : null] + $out['me'];
+    foreach ($days as $k => $x) {
+        foreach ($x['rd']['flights'] as $i => $f) {
+            if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
+            $on = $x['rd']['started'];
+            $out['days'][$k] += ['flight' => $i + 1, 'mates' => array_column($f['players'], 'name'), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
+            if ($x['id'] === $r['id']) $out['me'] = array_intersect_key($out['days'][$k], ['flight' => 1, 'mates' => 1, 'scorer' => 1, 'card' => 1]) + $out['me'];
         }
     }
-    return $out + ['code' => $r['code']];
+    return $out + ['code' => pick_day($days, false)['code']];
 }
 
 /* Neue Anmeldung oder erneutes Anmelden mit derselben E-Mail und demselben HCPI. */
@@ -359,7 +477,7 @@ function join_round(string $code, array $d): never
         forgive($try);
         out(['secret' => $old['secret']]);
     }
-    if (state_of($r['rd']) !== 'draft') fail(409, 'Das Turnier läuft schon oder ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
+    if (state_all(days($r['id'])) !== 'draft') fail(409, 'Das Turnier läuft schon oder ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
     if (trim((string)(is_string($d['name'] ?? null) ? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch deinen Namen ein.');
     $p = player_fields($d);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
@@ -379,18 +497,15 @@ function update_self(string $code, array $d): never
     tx(function () use ($id, $d) {
         $r = get_round($id, true);
         $p = invited_player($r) ?? fail(401, 'Bitte melde dich noch einmal an.');
-        if (state_of($r['rd']) !== 'draft') fail(409, 'Das Turnier hat schon begonnen. Bitte wende dich an den Organisator.');
+        if (state_all(days($id, true)) !== 'draft') fail(409, 'Das Turnier hat schon begonnen. Bitte wende dich an den Organisator.');
         if (($d['leave'] ?? false) === true) {
             run('DELETE FROM foremat_squad WHERE id=?', [$p['id']]);
-            $rd = $r['rd'];
-            foreach ($rd['flights'] as &$f) $f['players'] = array_values(array_filter($f['players'], fn($x) => $x['id'] !== $p['id']));
-            unset($f);
-            save_round($id, ['flights' => array_values(array_filter($rd['flights'], fn($f) => $f['players']))] + $rd);
+            sync_days($id, fn($rd) => drop_player($rd, $p['id']));
             return;
         }
         $hi = hcpi($d['hi'] ?? null);
         run('UPDATE foremat_squad SET hi=? WHERE id=?', [$hi, $p['id']]);
-        save_round($id, sync_player($r['rd'], $p['id'], ['hi' => $hi]));
+        sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['hi' => $hi]));
     });
     out(['ok' => true]);
 }
@@ -427,10 +542,12 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $user = $who ? ['name' => $who['player']['name'] ?? ($who['org'] ? 'Organisator' : null), 'org' => $who['org']] : null;
     if ($known === $r['version']) return ['version' => $known, 'same' => true, 'user' => $user];
     $c = $rd['course'];
+    $days = days(root_id($r));
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null];
+    if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
     if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_column($f['players'], 'name'), $rd['flights'])];
     $units = build_units($rd);
     $scores = load_scores($id);
@@ -438,8 +555,85 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         if ($u['flight'] === $fi) $out['units'][] = ['id' => $u['id'], 'name' => $u['name'], 'ph' => fmt_hcp($u['ph']), 'tee' => $u['teeName'], 'shots' => $u['shots'], 'lengths' => $u['lengths'], 'scores' => (object)($scores[$u['id']] ?? [])];
     }
     $cards = cards($r, $units);
-    if ($fi !== null) $out += ['invite' => $r['invite'], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
+    if ($groups = net_groups($days)) {
+        $rd['groups'] = $groups['map'];
+        $out['groups'] = $groups['labels'];
+    }
+    if ($fi !== null) $out += ['invite' => array_column($days, 'invite', 'id')[root_id($r)], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
     return ['board' => board($rd, $units, $scores), 'cards' => array_map(fn($c) => card_status($c), $cards)] + $out;
+}
+
+// ---------- Netto-Klassen und Gesamtwertung ----------
+
+/* Teilt die Spieler nach gemeldetem HCPI in drei gleich große Klassen. Die Einteilung gilt für alle Tage gleich.
+   Es zählt der HCPI vom ersten Einsatz des Spielers; wer denselben HCPI hat, kommt in dieselbe Klasse. */
+function net_groups(array $days, array $squad = []): ?array
+{
+    if (!($days[0]['rd']['netClasses'] ?? false)) return null;
+    $hi = [];
+    foreach ($days as $d) {
+        foreach ($d['rd']['flights'] as $f) foreach ($f['players'] as $p) $hi[$p['id']] ??= (float)$p['hi'];
+    }
+    if (!$hi) $hi = array_column($squad, 'hi', 'id'); // noch keine Flights: Vorschau aus dem Kader
+    $sorted = array_values($hi);
+    sort($sorted);
+    $map = $range = [];
+    foreach ($hi as $id => $v) {
+        $k = 'ABC'[intdiv(3 * array_search($v, $sorted, true), count($sorted))];
+        $map[$id] = $k;
+        $range[$k][] = $v;
+    }
+    ksort($range);
+    $labels = [];
+    foreach ($range as $k => $v) $labels[$k] = "Netto $k (HCPI " . fmt_hcp(min($v)) . (min($v) === max($v) ? '' : ' bis ' . fmt_hcp(max($v))) . ')';
+    return ['map' => $map, 'labels' => $labels];
+}
+
+/* Summe aller begonnenen Tage, die zur Gesamtwertung zählen. Gewertet werden Stableford-Punkte;
+   nur wenn alle diese Tage als Zählspiel laufen, zählen die Schläge zu Par. */
+function totals(array $days): array
+{
+    $groups = net_groups($days);
+    $used = array_filter($days, fn($d) => $d['rd']['started'] && ($d['rd']['counts'] ?? false));
+    $out = ['netto' => null, 'brutto' => null, 'groups' => $groups['labels'] ?? null];
+    foreach (['netto' => true, 'brutto' => false] as $side => $net) {
+        $list = array_filter($used, fn($d) => !$net || !isset(FORMATS[$d['rd']['format']]['gross']));
+        if (!$list) continue;
+        $stroke = !array_filter($list, fn($d) => scoring_of($d['rd']) !== 'stroke');
+        $rows = [];
+        foreach ($list as $k => $d) {
+            $rd = $d['rd'];
+            $people = array_column(array_merge(...array_column($rd['flights'], 'players')), null, 'id');
+            foreach (ranking($rd, build_units($rd), load_scores($d['id']), $net, true) as $r) {
+                foreach ($r['ids'] as $id) {
+                    $p = $people[$id];
+                    $rows[$id] ??= ['name' => $p['name'], 'days' => [], 'thru' => 0, 'nr' => false, 'sort' => 0, 'class' => $net && $groups ? $groups['map'][$id] : $p['gender']];
+                    if (!$r['thru']) continue;
+                    $v = $stroke ? $r['toPar'] : $r['points'];
+                    $rows[$id]['days'][$k + 1] = $stroke && $r['nr'] ? null : $v;
+                    $rows[$id]['sort'] += $v;
+                    $rows[$id]['thru']++;
+                    if ($stroke && ($r['nr'] || ($rd['finished'] && $r['thru'] < count(played_holes($rd))))) $rows[$id]['nr'] = true;
+                }
+            }
+        }
+        foreach ($rows as &$r) {
+            // im Zählspiel muss jeder beendete Tag gespielt sein
+            foreach ($list as $k => $d) if ($stroke && $d['rd']['finished'] && !isset($r['days'][$k + 1])) $r['nr'] = true;
+            $r['days'] = (object)$r['days'];
+        }
+        unset($r);
+        $out[$side] = ['type' => $stroke ? 'stroke' : 'stableford', 'days' => array_map(fn($k) => $k + 1, array_keys($list)), 'rows' => rank_classes(array_values($rows), !$stroke)];
+    }
+    return $out;
+}
+
+function total_state(string $id): array
+{
+    $r = get_round($id);
+    $days = days(root_id($r));
+    $state = state_all($days);
+    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
 }
 
 // ---------- Ergebnis speichern und bestätigen ----------

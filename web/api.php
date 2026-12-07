@@ -10,9 +10,9 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds'] as $f) requir
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
-    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*'];
+    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST account'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account'];
 
 function share_url(): string
 {
@@ -71,7 +71,7 @@ function handle(string $method, string $a, string $b, string $c): never
             manage_user($b, $c);
         case 'GET backup':
             out(['app' => 'Foremat', 'date' => date('c'), 'courses' => array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')),
-                'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'owner' => $r['owner'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,owner,json FROM foremat_rounds')),
+                'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'owner' => $r['owner'], 'parent' => $r['parent'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,owner,parent,json FROM foremat_rounds')),
                 'squad' => rows('SELECT round_id,id,name,email,hi,gender FROM foremat_squad'), 'scores' => rows('SELECT round_id,unit,hole,strokes FROM foremat_scores'),
                 'organizers' => rows('SELECT id,name,email FROM foremat_users')]);
 
@@ -100,12 +100,13 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'GET rounds/*':
             out(show_round($b));
         case 'PUT rounds/*':
-            $d = body();
-            change_round($b, fn($old) => settings($d, $old));
+            edit_round($b, body());
         case 'DELETE rounds/*':
             my_round($b);
             tx(fn() => delete_round($b));
             out(['ok' => true]);
+        case 'POST rounds/*/day':
+            add_day($b, body());
         case 'POST rounds/*/logo':
             save_logo($b, body());
         case 'POST rounds/*/squad':
@@ -129,6 +130,8 @@ function handle(string $method, string $a, string $b, string $c): never
             join_round($b, body());
         case 'POST join/*/me':
             update_self($b, body());
+        case 'GET total/*':
+            out(total_state(resolve($b)[0]));
         case 'GET live/*':
             [$id, $flight] = resolve($b);
             $dev = ident(substr((string)(is_string($_GET['d'] ?? null) ? $_GET['d'] : ''), 0, 20));
@@ -147,7 +150,7 @@ try {
     $method = $_SERVER['REQUEST_METHOD'];
     if ($method === 'POST' && in_array($_GET['m'] ?? '', ['PUT', 'DELETE'], true)) $method = $_GET['m'];
     $p = array_pad(explode('/', is_string($_GET['p'] ?? null) ? $_GET['p'] : '', 3), 3, '');
-    handle($method, $p[0], in_array($p[0], ['live', 'join'], true) ? strtoupper($p[1]) : $p[1], $p[2]);
+    handle($method, $p[0], in_array($p[0], ['live', 'join', 'total'], true) ? strtoupper($p[1]) : $p[1], $p[2]);
 } catch (Problem $e) {
     http_response_code($e->getCode() ?: 422);
     out(['detail' => $e->getMessage()]);

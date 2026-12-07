@@ -1,8 +1,10 @@
 'use strict';
 // Live-Ansicht: Score-Eingabe im Flight und Rangliste. Nutzt die Helfer aus app.js.
 // Eingaben landen zuerst in einer Warteschlange auf dem Handy und überstehen so jedes Funkloch.
-// fix: Korrekturmodus des Organisators, auch bei bestätigtem Ergebnis oder beendetem Turnier
-function live(code, pg, fix = false) {
+// mode "korrigieren": Korrekturmodus des Organisators, auch bei bestätigtem Ergebnis oder beendetem Turnier
+// mode "tag": genau dieser Turniertag, sonst springt die Zuschauerseite zum aktuellen Tag
+function live(code, pg, mode) {
+  let fix = mode === 'korrigieren';
   const K = 'live:' + code, Q = 'queue:' + code;
   const queue = load(Q, {});
   let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
@@ -44,6 +46,7 @@ function live(code, pg, fix = false) {
     }
     busy = false;
     if (pg !== page) return;
+    if (!mode && st?.days && !st.flight && st.shown !== code) return location.replace(`#/live/${st.shown}`);
     show();
     if (online && !err && !locked() && Object.keys(queue).length) setTimeout(sync, 150); // inzwischen Eingetipptes gleich nachsenden
   }
@@ -62,7 +65,6 @@ function live(code, pg, fix = false) {
   const fill = h => { if (!locked()) st.units.filter(u => val(u, h) === null).forEach(u => set(u, h, st.course.holes[h].par, true)); };
   const touched = h => st.units.some(u => val(u, h) !== null);
   const full = h => st.units.length && st.units.every(u => val(u, h) !== null);
-  const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
   const thru = t => t === st.played.length ? 'fertig' : t || '–';
 
   function board() {
@@ -71,7 +73,7 @@ function live(code, pg, fix = false) {
       <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
       <small class="mute">Flight ${m.flight}, ${st.cards?.[m.flight - 1] === 'confirmed' ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
     const sk = b.type === 'skins', stroke = b.type === 'stroke', side = b[net] ? net : b.netto ? 'netto' : 'brutto', rows = sk ? b[side].rows : b[side];
-    const classes = [['W', 'Damen'], ['M', 'Herren'], [undefined, '']].map(([k, t]) => [t, rows.filter(r => r.class === k)]).filter(x => x[1].length);
+    const classes = byClass(rows, side === 'netto' && st.groups);
     return `${!b.netto ? '' : `<div class="tabs">${[['netto', 'Netto'], ['brutto', 'Brutto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
     ${classes.map(([title, rows]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">Schläge</th>' : ''}<th class="n">${stroke ? 'zu Par' : sk ? 'Skins' : 'Punkte'}</th></tr>
     ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong>${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
@@ -123,12 +125,12 @@ function live(code, pg, fix = false) {
     const wait = Object.keys(queue).length;
     $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
-    const title = `${logoImg(st.logo)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
-    if (st.state === 'draft') return draw(`${title}<div class="note">Das Turnier ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
+    const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
+    if (st.state === 'draft') return draw(`${title}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
     if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
     draw(`${title}
-    ${st.finished ? '<div class="note">Das Turnier ist beendet.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
+    ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
     ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}`);
   }

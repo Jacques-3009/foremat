@@ -16,6 +16,10 @@ Handys im selben WLAN können mitmachen. Fragt Windows nach der Firewall, den Zu
 
 Turnier anlegen, Link verschicken, Spieler sammeln sich im Kader, Flights einteilen, „Turnier starten“. Erst danach lassen sich Scores eintragen.
 
+Mehrtägige Turniere: Jeder Tag hat Datum, Platz, Spielform, Flights und Tageswertung. Kader, Einladung und Logo gelten für alle Tage.
+Die Gesamtwertung addiert Stableford-Punkte (nur wenn alle zählenden Tage Zählspiel sind, Schläge zu Par). Brutto-Tage zählen nur zu Brutto.
+Netto A/B/C: Drittel nach gemeldetem HCPI beim ersten Einsatz; gleicher HCPI kommt in dieselbe Klasse.
+
 ## Auf STRATO-Webhosting installieren
 
 1. Im STRATO-Kundenlogin unter „Datenbanken und Webspace“ PHP 8.2 oder 8.3 einstellen und eine Datenbank anlegen.

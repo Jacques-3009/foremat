@@ -213,6 +213,78 @@ ok(card('save', tok=O1, code=f2)[1]['card']['by'] == 'Organisator' and card('ove
 o1('POST', f'rounds/{rid}/squad', dict(id=b, name='B', hi=12.4, gender='W', email=m1))
 ok(card('save', tok=O1)[0] == 200 and card('confirm', sec['B'])[0] == 403 and card('confirm', sec['A'])[0] == 200, 'Organisator ist selbst Spieler')
 
+# ---------- Mehrere Tage, Gesamtwertung, Netto A/B/C ----------
+D = lambda d, **k: dict(dict(date=f'2026-12-{d:02}', course=cid, format='stableford', allowance=0), **k)
+root = o1('POST', 'rounds', dict(name='Reise', netClasses=True, days=[D(10), D(11, format='scramble', scoring='stableford', teamSize=2, counts=True), D(12, format='brutto', scoring='stroke')]))[1]['id']
+t = o1('GET', f'rounds/{root}')[1]
+day = [x['id'] for x in t['days']]
+ok(len(day) == 3 and t['nr'] == 1 and t['all'] == 'draft' and [x['counts'] for x in t['days']] == [True, True, True], t['days'])
+ok(o2('GET', f'rounds/{day[1]}')[0] == 404 and o2('POST', f'rounds/{day[1]}/day', D(13))[0] == 404, 'fremder Tag')
+liste = [x for x in o1('GET', 'rounds')[1] if x['name'] == 'Reise']
+ok(len(liste) == 1 and liste[0]['days'] == 3 and liste[0]['until'] == '2026-12-12', liste)
+his = [2.0, 8.0, 15.0, 15.0, 22.0, 30.0, 36.0]
+for i, hi in enumerate(his):
+    o1('POST', f'rounds/{day[i % 3]}/squad', dict(name=f'S{i}', hi=hi, gender='MW'[i % 2], email=f's{i}@example.org'))
+t = o1('GET', f'rounds/{day[2]}')[1]
+S = [next(p['id'] for p in t['squad'] if p['name'] == f'S{i}') for i in range(7)]
+# 7 Spieler: 3 / 2 / 2, aber gleicher HCPI bleibt zusammen (S2 und S3 mit 15,0)
+ok([t['groups']['map'][x] for x in S] == list('AAAABCC') or [t['groups']['map'][x] for x in S] == list('AAAABBC'), t['groups'])
+jt = call('POST', 'join/' + t['invite'], dict(email='s0@example.org', hi=2))[1]['secret']
+setf = lambda i, *g: ok(o1('POST', f'rounds/{day[i]}/flights', {'flights': [dict(players=[dict(id=S[n]) for n in x]) for x in g]})[0] == 200, 'Flights')
+setf(0, [0, 1, 2], [3, 4, 5]); setf(1, [0, 1, 2, 3]); setf(2, [0, 4], [1, 5])
+ok(o1('GET', f'rounds/{day[1]}')[1]['prev'] == [[S[0], S[1], S[2]], [S[3], S[4], S[5]]], 'Einteilung vom Vortag')
+g6 = o1('GET', f'rounds/{root}')[1]['groups']
+ok([g6['map'][x] for x in S[:6]] == list('AABBCC') and g6['labels']['B'] == 'Netto B (HCPI 15)', g6)
+ok(o1('POST', f'rounds/{root}/start')[0] == 200, 'Tag 1 starten')
+ok(call('POST', 'join/' + t['invite'], P('Spaet'))[0] == 409 and call('GET', 'join/' + t['invite'], player=jt)[1]['days'][0]['scorer'], 'Anmeldung nach Start')
+pars = [h['par'] for h in demo['holes']]
+def play(i, unit, fl, over):  # jedes Loch Par + over
+    code = o1('GET', f'rounds/{day[i]}')[1]['round']['flights'][fl]['code']
+    return call('POST', f'live/{code}/scores', {'items': [dict(unit=unit, hole=h, strokes=p + over) for h, p in enumerate(pars)]})[1]
+for n, over in enumerate([0, 1, 1, 0, 1, 2]):
+    d = play(0, S[n], n // 3, over)
+v = call('GET', f"live/{t['days'][0]['code']}")[1]
+ok([(x['class'], x['pos'], x['name'], x['points']) for x in v['board']['netto']] == [('A', 1, 'S0', 36), ('A', 2, 'S1', 18), ('B', 1, 'S3', 36), ('B', 2, 'S2', 18), ('C', 1, 'S4', 18), ('C', 2, 'S5', 0)], v['board']['netto'])
+ok([x['class'] for x in v['board']['brutto']] == list('WWWMMM') and v['groups']['A'].startswith('Netto A') and v['shown'] == v['code'] and v['nr'] == 1, v['board']['brutto'])
+o1('POST', f'rounds/{root}/finish')
+ok([x for x in o1('GET', 'rounds')[1] if x['name'] == 'Reise'][0]['state'] == 'pause', 'nächster Tag folgt')
+o1('POST', f'rounds/{day[1]}/start')
+fl = o1('GET', f'rounds/{day[1]}')[1]['round']['flights'][0]
+for tm, over in ((1, 0), (2, 1)):  # Team S0/S1 36 Punkte, Team S2/S3 18 Punkte
+    play(1, f"{fl['id']}-{tm}", 0, over)
+tot = call('GET', f"total/{t['days'][2]['code']}")[1]
+net = {x['name']: (x['class'], x['pos'], x['sort'], x['days']) for x in tot['netto']['rows']}
+ok(net == {'S0': ('A', 1, 72, {'1': 36, '2': 36}), 'S1': ('A', 2, 54, {'1': 18, '2': 36}), 'S3': ('B', 1, 54, {'1': 36, '2': 18}), 'S2': ('B', 2, 36, {'1': 18, '2': 18}), 'S4': ('C', 1, 18, {'1': 18}), 'S5': ('C', 2, 0, {'1': 0})}, net)
+ok('example.org' not in str(tot) and S[0] not in str(tot) and tot['state'] == 'live', 'keine internen Daten')
+# neuer HCPI wirkt nicht auf den beendeten Tag und nicht auf die Klassen
+o1('POST', f'rounds/{day[1]}/squad', dict(id=S[0], name='S0', hi=40, gender='M', email='s0@example.org'))
+x = [o1('GET', f'rounds/{q}')[1] for q in day]
+ok(x[0]['round']['flights'][0]['players'][0]['hi'] == 2 and x[1]['round']['flights'][0]['players'][0]['hi'] == 40 and x[0]['groups']['map'][S[0]] == 'A', 'HCPI und beendete Tage')
+o1('POST', f'rounds/{day[1]}/finish'); o1('POST', f'rounds/{day[2]}/start')
+play(2, S[0], 0, 0); play(2, S[4], 0, -1)
+tot = call('GET', f"total/{t['days'][0]['code']}")[1]
+ok(tot['netto']['days'] == [1, 2] and tot['brutto']['days'] == [1, 2, 3] and {r['name']: r['sort'] for r in tot['brutto']['rows']}['S4'] == 18 + 54, 'Brutto-Tag zählt nur zu Brutto')
+# Name gilt für alle Tage, Tag ergänzen und löschen
+o1('PUT', f'rounds/{day[1]}', D(11, name='Golfreise', format='scramble', scoring='stableford', teamSize=2, counts=True))
+new = o1('POST', f'rounds/{day[0]}/day', D(13, format='stroke'))[1]['id']
+t = o1('GET', f'rounds/{new}')[1]
+ok(t['round']['name'] == 'Golfreise' and t['round']['netClasses'] and len(t['days']) == 4 and t['nr'] == 4 and len(t['squad']) == 7, t['days'])
+ok(o1('DELETE', f'rounds/{new}')[0] == 200 and len(o1('GET', f'rounds/{root}')[1]['days']) == 3 and o1('DELETE', f'rounds/{root}')[0] == 200 and o1('GET', f'rounds/{day[2]}')[0] == 404, 'Tage löschen')
+# zwei Zählspieltage: Schläge zu Par, fehlender Tag ist kein Gesamtergebnis
+root = o1('POST', 'rounds', dict(name='Zähl', days=[D(1, format='brutto', scoring='stroke'), D(2, format='brutto', scoring='stroke')]))[1]['id']
+for n in 'XY':
+    o1('POST', f'rounds/{root}/squad', dict(name=n, hi=5, gender='M'))
+t = o1('GET', f'rounds/{root}')[1]
+day, S = [x['id'] for x in t['days']], [p['id'] for p in t['squad']]
+for i, g in ((0, [0, 1]), (1, [0])):
+    setf(i, g); o1('POST', f'rounds/{day[i]}/start')
+    for n in g:
+        play(i, S[n], 0, 1 - n)
+    o1('POST', f'rounds/{day[i]}/finish')
+tot = call('GET', f"total/{t['code']}")[1]
+ok(tot['netto'] is None and tot['state'] == 'done' and tot['brutto']['type'] == 'stroke' and [(r['sort'], r['nr'], r['pos']) for r in tot['brutto']['rows']] == [(36, False, 1), (0, True, None)], tot)
+o1('DELETE', f'rounds/{root}')
+
 # ---------- Abschlag nur mit Tabelle ----------
 tab = adm('POST', 'courses', dict(demo, name='Tab ' + R, tees=[dict(id='t', name='Tab', par=73, table=[{'from': 0, 'to': 12.5, 'ch': 5}])]))[1]['id']
 x = o2('POST', 'rounds', dict(body, course=tab))[1]['id']

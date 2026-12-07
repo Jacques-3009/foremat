@@ -94,6 +94,11 @@ footer a{display:inline-block;padding:6px 12px}
 .withlogo{display:flex;gap:14px;align-items:center}
 .step .val.hint{color:#9aa3aa}
 button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
+.days{display:flex;gap:6px;overflow-x:auto;margin:0 0 16px}
+.days a{flex:1 0 74px;text-align:center;text-decoration:none;font-weight:700;background:var(--grey);color:var(--navy);padding:8px 10px;line-height:1.25}
+.days a small{display:block;font-weight:400}
+.days a.on{background:var(--navy);color:#fff}
+.days a.on .off-air{color:#fff}
 .holes button span{display:grid;line-height:1.15}
 .holes small{font-size:11px;font-weight:400}
 .result{border:2px solid #c99a2e;background:#fff8e4;padding:16px;margin:0 0 16px}

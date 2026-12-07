@@ -132,12 +132,12 @@ function build_units(array $rd): array
                 } else {
                     $raw = $chs[0] * .6 + $chs[1] * .4;
                 }
-                $units[] = ['id' => "{$fl['id']}-$t", 'name' => implode(' / ', array_column($ps, 'name')), 'flight' => $fi, 'team' => $t,
+                $units[] = ['id' => "{$fl['id']}-$t", 'ids' => array_column($ps, 'id'), 'name' => implode(' / ', array_column($ps, 'name')), 'flight' => $fi, 'team' => $t,
                     'ph' => rnd($raw * $allow), 'teeName' => $ps[0]['teeName'], 'lengths' => $ps[0]['lengths'], 'source' => $ps[0]['source']];
             }
         } else {
             foreach ($players as $p) {
-                $units[] = ['id' => $p['id'], 'name' => $p['name'], 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
+                $units[] = ['id' => $p['id'], 'ids' => [$p['id']], 'name' => $p['name'], 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
                     'teeName' => $p['teeName'], 'lengths' => $p['lengths'], 'source' => $p['source'], 'gender' => $p['gender'] ?? null];
             }
         }
@@ -190,7 +190,8 @@ function scoring_of(array $rd): string
     return is_array($s) ? $rd['scoring'] : $s;
 }
 
-function ranking(array $rd, array $units, array $scores, bool $net): array
+/* $rd['groups']: Netto-Klassen (Spieler-ID => A, B oder C). $ids: Spieler-IDs für die Gesamtwertung mitliefern */
+function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = false): array
 {
     $pair = FORMATS[$rd['format']]['kind'] === 'pair';
     $stb = scoring_of($rd) === 'stableford';
@@ -221,10 +222,16 @@ function ranking(array $rd, array $units, array $scores, bool $net): array
         $rows[] = ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
-            + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $us[0]['gender']] : []);
+            + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : $us[0]['gender']] : [])
+            + ($ids ? ['ids' => array_merge(...array_column($us, 'ids'))] : []);
     }
+    return rank_classes($rows, $stb);
+}
+
+function rank_classes(array $rows, bool $high): array
+{
     $out = [];
-    foreach (['W', 'M', null] as $c) array_push($out, ...rank_rows(array_values(array_filter($rows, fn($r) => ($r['class'] ?? null) === $c)), $stb));
+    foreach (['A', 'B', 'C', 'W', 'M', null] as $c) array_push($out, ...rank_rows(array_values(array_filter($rows, fn($r) => ($r['class'] ?? null) === $c)), $high));
     return $out;
 }
 

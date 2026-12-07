@@ -57,6 +57,7 @@ function db(): PDO
     if ($schema < 2) upgrade_2($db);
     if ($schema < 3) upgrade_3($db);
     if ($schema < 4) upgrade_4($db);
+    if ($schema < 5) upgrade_5($db);
     return $db;
 }
 
@@ -125,6 +126,17 @@ function upgrade_4(PDO $db): void
     [$id, $txt, $end] = is_mysql() ? ['VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin', 'LONGTEXT CHARACTER SET ascii', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'] : ['TEXT', 'TEXT', ''];
     $db->exec("CREATE TABLE IF NOT EXISTS foremat_logos(round_id $id NOT NULL PRIMARY KEY, logo $id NOT NULL UNIQUE, png $txt NOT NULL)$end");
     $db->exec("UPDATE foremat_meta SET v='4' WHERE k='schema'");
+}
+
+/* Version 5: Turniere über mehrere Tage. Jeder Tag ist eine Zeile, parent zeigt auf den zuerst angelegten Tag. */
+function upgrade_5(PDO $db): void
+{
+    try {
+        $db->exec('ALTER TABLE foremat_rounds ADD COLUMN parent ' . (is_mysql() ? 'VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin' : 'TEXT'));
+    } catch (PDOException $e) {
+        if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+    }
+    $db->exec("UPDATE foremat_meta SET v='5' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement
