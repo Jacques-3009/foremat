@@ -113,6 +113,8 @@ async function courseForm(pg, id) {
   const n = () => S.holes.length, parSum = () => S.holes.reduce((s, h) => s + (+h.par || 0), 0);
   const types = 'application/pdf,image/*', pick = `PDF${me.claude ? ' oder Foto' : ''} wählen`;
 
+  // Stand je Auswahlfeld: grüner Haken, gelbes Ausrufezeichen (unvollständig) oder rotes Kreuz
+  const fileState = key => { const f = S.files?.[key]; return f ? `<p class="file ${f.state}" role="status"><b aria-hidden="true">${{ ok: '✓', part: '!', bad: '✗', wait: '…' }[f.state]}</b><span><strong>${{ ok: 'Gelesen', part: 'Teilweise gelesen', bad: 'Nicht gelesen', wait: 'Wird gelesen' }[f.state]}</strong>${f.text ? ': ' + esc(f.text) : ''}<br><small>${esc(f.name)}</small></span></p>` : ''; };
   const teeCard = (t, i) => `<div class="card"><div class="grid small">
     <label>Farbe oder Name<input data-b="tees.${i}.name" data-change="title" value="${esc(t.name)}"></label>
     <label>Für<select data-b="tees.${i}.gender" data-change="title">${opt('', 'alle', t.gender)}${opt('M', 'Herren', t.gender)}${opt('W', 'Damen', t.gender)}</select></label>
@@ -128,8 +130,8 @@ async function courseForm(pg, id) {
 
   const show = () => draw(`<h1>${isNew ? 'Golfplatz anlegen' : esc(S.name)}</h1>
   <p>Lade die Unterlagen hoch oder trage alles von Hand ein. Eingelesene Werte kannst du vor dem Speichern prüfen und ändern.</p>
-  <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Löcher, Par, Stroke Index, Längen und Abschläge.</p><label>${pick}<input type="file" data-change="scorecard" accept="${types}"></label></div>
-  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Tabelle mit Course Handicap je Index und Abschlag. Gibt es getrennte Dateien, lade beide nacheinander.</p>${[['', 'Herren und Damen in einer Datei'], ['M', 'Nur Herren'], ['W', 'Nur Damen']].map(([g, t]) => `<label>${t}<input type="file" data-change="handicap" data-g="${g}" accept="${types}"></label>`).join('')}</div></div>
+  <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Löcher, Par, Stroke Index, Längen und Abschläge.</p><label>${pick}<input type="file" data-change="scorecard" accept="${types}"></label>${fileState('scorecard')}</div>
+  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Tabelle mit Course Handicap je Index und Abschlag. Gibt es getrennte Dateien, lade beide nacheinander.</p>${[['', 'Herren und Damen in einer Datei'], ['M', 'Nur Herren'], ['W', 'Nur Damen']].map(([g, t]) => `<label>${t}<input type="file" data-change="handicap" data-g="${g}" accept="${types}"></label>${fileState('handicap' + g)}`).join('')}</div></div>
   <p class="mute">${me.claude ? 'Scans, Fotos und schwer lesbare PDFs werden zum Auslesen an Claude (Anthropic) übertragen.' : 'Nach dem Auswählen liest Foremat die Datei sofort und füllt die Felder unten aus. Das klappt mit PDFs, in denen sich der Text markieren lässt. Für Scans und Fotos braucht Foremat einen Claude-Zugang (siehe LIESMICH).'}</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${S.notes.lines?.length ? `<details><summary>Erkannter Text aus der Datei</summary><pre>${esc(S.notes.lines.join('\n'))}</pre></details>` : ''}</div>` : ''}
   <h2>Platz</h2><div class="grid"><label>Name<input data-b="name" value="${esc(S.name)}"></label>
@@ -148,15 +150,20 @@ async function courseForm(pg, id) {
     if (!el.files[0]) return;
     const tees = S.tees.map(t => ({ id: t.id, name: t.name, gender: t.gender || null, cr: num(t.cr) || 0, slope: num(t.slope) || 0, par: num(t.par) || parSum() || 72 }));
     const ask = me.claude && (file => { const f = new FormData(); f.append('file', file); return api('import/' + kind, { method: 'POST', body: f }); });
-    const name = el.files[0].name;
+    const name = el.files[0].name, key = kind + (el.dataset.g || ''), mark = (state, text = '') => { S.files = { ...S.files, [key]: { name, state, text } }; };
+    mark('wait');
     keep();
     S.notes = { title: `„${name}“ wird gelesen …`, list: [] };
     const job = Importer.run(kind, el.files[0], tees, n(), ask, el.dataset.g);
     show();
     $('#notes').scrollIntoView({ block: 'center' });
     app.querySelectorAll('input[type=file]').forEach(x => x.disabled = true);
-    try { const d = await job; if (pg !== page) return; keep(); apply(d); S.notes.title = `„${name}“: ${S.notes.title}`; S.notes.lines = d.lines; }
-    catch (e) { if (pg !== page) return; keep(); S.notes = { title: `„${name}“ wurde nicht eingelesen. ${e.message}`, list: [], lines: e.lines }; }
+    try { const d = await job; if (pg !== page) return; keep(); apply(d);
+      const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+      if (kind === 'scorecard') mark(d.holes.every(h => h.par && h.si) && d.tees.length ? 'ok' : 'part', `${count(d.holes.length, 'Loch', 'Löcher')}, ${count(d.tees.length, 'Abschlag', 'Abschläge')}`);
+      else mark(d.tables.every(t => t.rows.length || (t.cr && t.slope)) ? 'ok' : 'part', d.tables.map(t => `${teeTitle(t)} (${t.rows.length ? t.rows.length + ' Zeilen' : 'nur CR und Slope'})`).join(', '));
+      S.notes.title = `„${name}“: ${S.notes.title}`; S.notes.lines = d.lines; }
+    catch (e) { if (pg !== page) return; keep(); mark('bad'); S.notes = { title: `„${name}“ wurde nicht eingelesen. ${e.message}`, list: [], lines: e.lines }; }
     draw.last = null;
     show();
     $('#notes').scrollIntoView({ block: 'center' });

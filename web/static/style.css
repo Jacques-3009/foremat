@@ -41,6 +41,13 @@ summary{cursor:pointer;padding:8px 0}
 .card h3{margin-bottom:4px}
 .sand{background:var(--sand-l);border-color:var(--sand)}
 .note{border:1px solid #c99a2e;background:#fff8e4;padding:12px 14px;margin:0 0 14px}
+.file{display:flex;gap:10px;align-items:flex-start;margin:8px 0 14px;line-height:1.3}
+.file b{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:18px}
+.file span{overflow-wrap:anywhere}
+.file.ok{color:#176b3a}.file.ok b{background:#1d8a4a}
+.file.part{color:#7a5200}.file.part b{background:#b97a00}
+.file.bad{color:var(--red)}.file.bad b{background:var(--red)}
+.file.wait b{background:var(--mute)}
 .note ul{margin:4px 0 0;padding-left:20px}
 .note pre{white-space:pre-wrap;font-size:13px;max-height:260px;overflow:auto;margin:0}
 .scroll{overflow-x:auto}
@@ -110,3 +117,6 @@ footer a{display:inline-block;padding:6px 12px}
   .step{grid-template-columns:48px 46px 48px 36px}
   nav a,nav button{padding:13px 8px;font-size:13px}
 }
+/* "Keine ausgewählt" ausblenden: der Stand steht unter dem Feld */
+input[type=file]{color:transparent}
+input[type=file]::file-selector-button{color:var(--text);font:600 16px "Source Sans 3",sans-serif;cursor:pointer}
