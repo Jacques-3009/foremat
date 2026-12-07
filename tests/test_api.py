@@ -274,6 +274,17 @@ ok(net_mode(netClasses=True, netJoint=True)[2]['A'].startswith('Netto A'), 'geme
 # Brutto gesamt oder nach Damen und Herren, unabhängig von Netto
 gm = lambda **k: (net_mode(netClasses=True, netJoint=True, **k), [[x['class'] for x in q] for q in (call('GET', f"live/{t['days'][0]['code']}")[1]['board']['brutto'], call('GET', f"total/{t['days'][0]['code']}")[1]['brutto']['rows'])])[1]
 ok(gm(grossJoint=True) == [['N'] * 6] * 2 and gm(grossJoint=False) == [list('WWWMMM')] * 2, 'Brutto-Wertung')
+# Brutto vor Netto: Bruttosieger sind in der Netto-Tabelle markiert, Reihenfolge und Plätze bleiben
+# Tag 1 brutto: S0 (Herren) und S3 (Damen) vorn. Gesamt brutto: S0 (Herren 72), S1 und S3 (Damen je 54)
+def skips(**k):
+    net_mode(netClasses=True, netJoint=True, grossJoint=False, **k)
+    b = call('GET', f"live/{t['days'][0]['code']}")[1]
+    g = call('GET', f"total/{t['days'][0]['code']}")[1]
+    return [[x['name'] for x in q if x.get('skip')] for q in (b['board']['netto'], g['netto']['rows'])], [x['pos'] for x in b['board']['netto']], 'ids' in str(b) + str(g)
+
+
+ok(skips(noDouble=True) == ([['S0', 'S3'], ['S0', 'S1', 'S3']], [1, 2, 1, 2, 1, 2], False), skips(noDouble=True))
+ok(skips(noDouble=False)[0] == [[], []], 'ohne Brutto vor Netto')
 # neuer HCPI wirkt nicht auf den beendeten Tag und nicht auf die Klassen
 o1('POST', f'rounds/{day[1]}/squad', dict(id=S[0], name='S0', hi=40, gender='M', email='s0@example.org'))
 x = [o1('GET', f'rounds/{q}')[1] for q in day]

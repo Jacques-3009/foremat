@@ -29,9 +29,10 @@ const CLASSES = { W: 'Damen', M: 'Herren' };
 const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N', 'W', 'M', undefined].map(k => [groups?.[k] || CLASSES[k] || '', rows.filter(r => r.class === k)]).filter(x => x[1].length);
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
 // Erste jeder Wertung auf einen Blick: Brutto und Netto nebeneinander. value(r) liefert das Ergebnis als Text
-const winners = (b, groups, final, value) => {
-  const part = (title, rows, g) => `<div><h3>${title}</h3><table>${byClass(rows, g).map(([t, list]) => { const w = list.filter(r => r.pos === 1); return `<tr><td class="mute">${esc((t || 'Gesamt').replace(/ \(.*/, ''))}</td><td><strong>${w.map(r => esc(r.name)).join(', ') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
-  return b?.netto && b.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${part('Brutto', b.brutto.rows || b.brutto)}${part('Netto', b.netto.rows || b.netto, groups)}</div></div>` : '';
+// noDouble (Brutto vor Netto): Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach
+const winners = (b, groups, final, value, noDouble) => {
+  const part = (title, rows, g) => `<div><h3>${title}</h3><table>${byClass(rows, g).map(([t, list]) => { const free = list.filter(r => r.pos && !r.skip), w = free.filter(r => r.pos === free[0].pos); return `<tr><td class="mute">${esc((t || 'Gesamt').replace(/ \(.*/, ''))}</td><td><strong>${w.map(r => esc(r.name)).join(', ') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
+  return b?.netto && b.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${part('Brutto', b.brutto.rows || b.brutto)}${part('Netto', b.netto.rows || b.netto, groups)}</div>${noDouble ? '<p class="mute" style="margin:10px 0 0">Brutto vor Netto: Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach.</p>' : ''}</div>` : '';
 };
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;
