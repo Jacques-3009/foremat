@@ -6,22 +6,27 @@ function live(code, pg) {
   const queue = load(Q, {});
   let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
 
-  const val = (u, h) => { const q = queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
-  const take = d => { if (!d.same) { st = d; save(K, d); } };
-  const poll = () => api(`live/${code}?v=${st?.version || 0}&d=${device}`);
+  const locked = () => st.finished || (st.card && st.card.state !== 'open');
+  const player = () => st?.invite ? load('player:' + st.invite, '') : '';
+  // Ist das Ergebnis gespeichert, zählt nur der Stand vom Server, nicht eine ältere Eingabe auf diesem Handy
+  const val = (u, h) => { const q = !locked() && queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
+  const take = d => { if (!d.same) st = d; else if (st) st.user = d.user; save(K, st); };
+  const poll = () => api(`live/${code}?v=${st?.version || 0}&d=${device}`, { player: player() });
 
   async function sync() {
     if (busy) return;
     busy = true;
     try {
       const batch = Object.entries(queue).slice(0, 200);
+      const anon = !st?.invite;
       take(await poll());
-      if (batch.length && !st.finished) {
+      if (anon && player()) { st.version = 0; take(await poll()); } // beim ersten Laden ist erst jetzt bekannt, zu welcher Einladung der Login gehört
+      if (batch.length && !locked()) {
         const items = batch.map(([k, q]) => {
           const [unit, h] = k.split('|');
           return { unit, hole: +h, strokes: q.strokes, age: Math.max(0, (Date.now() - q.t) / 1000) };
         });
-        const d = await api(`live/${code}/scores`, { method: 'POST', body: { items } });
+        const d = await api(`live/${code}/scores`, { method: 'POST', body: { items }, player: player() });
         batch.forEach(([k, q]) => { if (queue[k] === q) delete queue[k]; });
         save(Q, queue);
         take(d);
@@ -35,7 +40,7 @@ function live(code, pg) {
     busy = false;
     if (pg !== page) return;
     show();
-    if (online && !err && !st.finished && Object.keys(queue).length) setTimeout(sync, 150); // inzwischen Eingetipptes gleich nachsenden
+    if (online && !err && !locked() && Object.keys(queue).length) setTimeout(sync, 150); // inzwischen Eingetipptes gleich nachsenden
   }
 
   function set(u, h, v) {
@@ -53,12 +58,12 @@ function live(code, pg) {
     const b = st.board;
     if (b.type === 'match') return b.matches.map(m => `<div class="card vs">
       <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
-      <small class="mute">Flight ${m.flight}, ${m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
+      <small class="mute">Flight ${m.flight}, ${st.cards?.[m.flight - 1] === 'confirmed' ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
     const sk = b.type === 'skins', stroke = b.type === 'stroke', side = b[net] ? net : b.netto ? 'netto' : 'brutto', rows = sk ? b[side].rows : b[side];
     const classes = [['W', 'Damen'], ['M', 'Herren'], [undefined, '']].map(([k, t]) => [t, rows.filter(r => r.class === k)]).filter(x => x[1].length);
     return `${!b.netto ? '' : `<div class="tabs">${[['netto', 'Netto'], ['brutto', 'Brutto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
     ${classes.map(([title, rows]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">Schläge</th>' : ''}<th class="n">${stroke ? 'zu Par' : sk ? 'Skins' : 'Punkte'}</th></tr>
-    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong><br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
+    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong>${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
       ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : r.total}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? toPar(r.toPar) : r.points}</td></tr>`).join('')}</table>`).join('')}
     ${sk ? skinLog(b[side]) : ''}`;
   }
@@ -69,13 +74,13 @@ function live(code, pg) {
   function entry() {
     const i = st.played.indexOf(hole), h = st.course.holes[hole], n = st.played.length;
     const lens = [...new Map(st.units.filter(u => u.lengths[hole]).map(u => [u.tee, u.lengths[hole]]))];
-    return `<div class="holes">${st.played.map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}">${x + 1}</button>`).join('')}</div>
+    return `<div class="holes">${st.played.map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}, Par ${st.course.holes[x].par}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}"><span>${x + 1}<small>Par ${st.course.holes[x].par}</small></span></button>`).join('')}</div>
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
       <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${esc(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
     ${st.units.map(u => {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
-      const btn = (act, label, text, cls = '') => `<button ${st.finished ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
+      const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null ? 'Loch streichen' : 'Eingabe löschen', v === null ? 'Str.' : '⌫', 'x')}</div></div>`;
@@ -83,13 +88,27 @@ function live(code, pg) {
     <p class="mute" style="margin-top:12px">Tippe auf den Punkt, um Par einzutragen. „Str.“ streicht das Loch.</p>`;
   }
 
-  const card = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
+  const card = () => sheet(), sheet = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
     ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : v || '×'}</td>`; }).join('')}</tr>`).join('')}
     <tr><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + (val(u, h) || 0), 0) || ''}</strong></td>`).join('')}</tr></table></div>`;
 
+  // Speichern und Bestätigen des Flight-Ergebnisses
+  function result() {
+    const c = st.card, u = st.user, pending = Object.keys(queue).length, card = () => tab === 'card' ? '' : sheet();
+    if (!c || st.state !== 'live' && c.state === 'open') return '';
+    const btn = (what, text, cls = '') => `<button class="${cls}" data-act="card" data-do="${what}" data-wait>${text}</button>`;
+    const login = `<p>Dafür brauchst du deinen eigenen Login.</p><a class="btn" href="#/einladung/${esc(st.invite)}">Mit E-Mail und HCPI anmelden</a>`;
+    const fix = btn('reopen', 'Korrigieren', 'sec'), org = u?.org && st.state === 'live';
+    if (c.state === 'confirmed') return `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3><p>Gespeichert von ${esc(c.by)}, bestätigt von ${esc(c.ok)}.</p>${org ? btn('reopen', 'Wieder öffnen', 'sec') : ''}</div>`;
+    if (c.state === 'saved') return `<div class="result"><h3>Ergebnis gespeichert</h3><p>Gespeichert von ${esc(c.by)}. ${c.canConfirm ? 'Bitte vergleiche die Scorekarte und bestätige das Ergebnis.' : 'Jetzt muss es ein anderer Spieler aus dem Flight mit seinem eigenen Login bestätigen.'}</p>
+      ${c.canConfirm ? card() : ''}${st.state !== 'live' ? '' : u?.name ? `<div class="row">${c.canConfirm ? btn('confirm', 'Ergebnis bestätigen', 'good') : ''}${fix}${org && !c.canConfirm ? btn('override', 'Als Organisator bestätigen', 'sec') : ''}</div>` : login}</div>`;
+    if (!c.complete) return '';
+    return `<div class="result"><h3>Alle Löcher eingetragen</h3><p>Prüfe die Scorekarte und speichere dann das Ergebnis. Danach bestätigt es ein anderer Spieler aus dem Flight.</p>${card()}${u?.name ? pending ? '<p class="mute">Eingaben werden noch gesendet …</p>' : btn('save', 'Ergebnis speichern', 'good') : login}</div>`;
+  }
+
   function show() {
     const wait = Object.keys(queue).length;
-    $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st?.finished ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
+    $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
     const title = `<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
     if (st.state === 'draft') return draw(`${title}<div class="note">Das Turnier ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
@@ -98,7 +117,7 @@ function live(code, pg) {
     draw(`${title}
     ${st.finished ? '<div class="note">Das Turnier ist beendet.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
-    ${{ entry, board, card }[tab]()}`);
+    ${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}`);
   }
 
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
@@ -109,8 +128,18 @@ function live(code, pg) {
     inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
     dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
     par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
+    card: async b => {
+      const what = b.dataset.do;
+      if (what === 'override' && !confirm('Als Organisator bestätigen? Das ist nur gedacht, wenn kein anderer Spieler aus dem Flight einen Login hat.')) return;
+      if (what === 'reopen' && !confirm('Ergebnis wieder öffnen? Danach muss es neu gespeichert und bestätigt werden.')) return;
+      try { take(await api(`live/${code}/card`, { method: 'POST', body: { do: what, id: st.card.id }, player: player() })); } catch (e) { st.version = 0; sync(); throw e; }
+      if (pg !== page) return;
+      show();
+      scrollTo(0, 0);
+    },
     x: b => { const u = unit(b); set(u, hole, val(u, hole) === null ? 0 : null); },
   });
+  if (st) st.version = 0; // beim Öffnen immer frisch laden: auf diesem Handy kann sich ein anderer Spieler angemeldet haben
   show();
   sync();
   timer = setInterval(() => document.hidden || sync(), 5000);

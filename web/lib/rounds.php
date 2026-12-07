@@ -41,7 +41,7 @@ function change_round(string $id, callable $fn): never
 function delete_round(string $id): void
 {
     run('DELETE FROM foremat_phones WHERE code IN (SELECT code FROM foremat_flights WHERE round_id=?)', [$id]);
-    foreach (['scores', 'flights', 'squad'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
+    foreach (['scores', 'flights', 'squad', 'cards'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
     run('DELETE FROM foremat_rounds WHERE id=?', [$id]);
 }
 
@@ -267,6 +267,7 @@ function show_round(string $id): array
     $problem = null;
     try {
         check_ready($rd);
+        foreach (cards($r) as $i => $c) $status[$i]['card'] = $c;
         foreach (build_units($rd) as $u) {
             $s = &$status[$u['flight']];
             $n = $count[$u['id']] ?? 0;
@@ -312,7 +313,7 @@ function invite_state(array $r, ?array $p): array
     $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
     foreach ($rd['flights'] as $i => $f) {
         if (in_array($p['id'], array_column($f['players'], 'id'), true)) {
-            $out['me'] = ['flight' => $i + 1, 'mates' => array_column($f['players'], 'name'), 'scorer' => $rd['started'] ? $f['code'] : null] + $out['me'];
+            $out['me'] = ['flight' => $i + 1, 'mates' => array_column($f['players'], 'name'), 'scorer' => $rd['started'] ? $f['code'] : null, 'card' => $rd['started'] ? card_view(cards($r)[$i], ['player' => $p, 'org' => false]) : null] + $out['me'];
         }
     }
     return $out + ['code' => $r['code']];
@@ -393,22 +394,132 @@ function seen_phone(string $code, string $device): void
 function live_state(string $id, ?string $flight, int $known = 0): array
 {
     $r = get_round($id); // Version zuerst lesen, dann die Scores: so geht nie eine Änderung verloren
-    if ($known === $r['version']) return ['version' => $known, 'same' => true];
     $rd = $r['rd'];
-    $c = $rd['course'];
     $fi = flight_index($rd, $flight);
+    $who = $fi === null ? null : scorer($r, $fi);
+    $user = $who ? ['name' => $who['player']['name'] ?? ($who['org'] ? 'Organisator' : null), 'org' => $who['org']] : null;
+    if ($known === $r['version']) return ['version' => $known, 'same' => true, 'user' => $user];
+    $c = $rd['course'];
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'],
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null];
     if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_column($f['players'], 'name'), $rd['flights'])];
     $units = build_units($rd);
-    $scores = [];
-    foreach (rows('SELECT unit,hole,strokes FROM foremat_scores WHERE round_id=? AND strokes IS NOT NULL', [$id]) as $s) $scores[$s['unit']][(int)$s['hole']] = (int)$s['strokes'];
+    $scores = load_scores($id);
     foreach ($units as $u) {
         if ($u['flight'] === $fi) $out['units'][] = ['id' => $u['id'], 'name' => $u['name'], 'ph' => fmt_hcp($u['ph']), 'tee' => $u['teeName'], 'shots' => $u['shots'], 'lengths' => $u['lengths'], 'scores' => (object)($scores[$u['id']] ?? [])];
     }
-    return ['board' => board($rd, $units, $scores)] + $out;
+    $cards = cards($r, $units);
+    if ($fi !== null) $out += ['invite' => $r['invite'], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
+    return ['board' => board($rd, $units, $scores), 'cards' => array_map(fn($c) => card_status($c), $cards)] + $out;
+}
+
+// ---------- Ergebnis speichern und bestätigen ----------
+
+/* Wer bedient gerade die Eingabe? Spieler dieses Flights (Login über die Einladung) und/oder Organisator bzw. Admin */
+function scorer(array $r, int $fi): array
+{
+    $p = invited_player($r);
+    if ($p && !in_array($p['id'], array_column($r['rd']['flights'][$fi]['players'], 'id'), true)) $p = null;
+    $u = who();
+    return ['player' => $p, 'org' => $u && ($u['role'] === 'admin' || $u['id'] === $r['owner']), 'email' => $p['email'] ?? $u['email'] ?? null];
+}
+
+/* Gespeicherte Ergebnisse je Flight (oder null). Ändern sich Aufstellung, Vorgaben oder Spielform, gilt ein Ergebnis nicht mehr. */
+function cards(array $r, ?array $units = null): array
+{
+    $rd = $r['rd'];
+    $units ??= build_units($rd);
+    $saved = array_column(rows('SELECT * FROM foremat_cards WHERE round_id=?', [$r['id']]), null, 'flight');
+    $out = [];
+    foreach ($rd['flights'] as $i => $f) {
+        $c = $saved[$f['id']] ?? null;
+        $out[] = $c && $c['sig'] === card_sig($rd, $units, $i) ? $c : null;
+    }
+    return $out;
+}
+
+function card_sig(array $rd, array $units, int $fi): string
+{
+    $mine = array_values(array_map(fn($u) => [$u['id'], $u['name'], $u['team'], $u['shots']], array_filter($units, fn($u) => $u['flight'] === $fi)));
+    return md5(json_encode([$rd['format'], $rd['scoring'], played_holes($rd), $rd['course']['holes'], $mine], JSON_THROW_ON_ERROR));
+}
+
+function card_status(?array $c): string
+{
+    return !$c ? 'open' : ($c['ok_name'] === null ? 'saved' : 'confirmed');
+}
+
+/* Bestätigen darf nur ein anderer Spieler des Flights, nicht wer gespeichert hat. */
+function may_confirm(array $c, ?array $player): bool
+{
+    return $player && $player['id'] !== $c['by_player'] && (!$c['by_email'] || $player['email'] !== $c['by_email']);
+}
+
+function card_view(?array $c, array $who): array
+{
+    $s = card_status($c);
+    return ['state' => $s, 'id' => $c['card'] ?? null, 'by' => $c['by_name'] ?? null, 'ok' => $c['ok_name'] ?? null, 'okOrg' => (bool)($c['ok_org'] ?? false), 'canConfirm' => $s === 'saved' && may_confirm($c, $who['player'])];
+}
+
+/* Alle Löcher eingetragen; beim Lochspiel reicht es, wenn jede Partie entschieden ist. */
+function card_complete(array $rd, array $units, array $scores, int $fi): bool
+{
+    if (kind_of($rd) === 'match') {
+        $mine = array_filter(matches($rd, $units, $scores), fn($m) => $m['flight'] === $fi + 1);
+        return $mine && !array_filter($mine, fn($m) => !$m['done']);
+    }
+    foreach ($units as $u) {
+        if ($u['flight'] !== $fi) continue;
+        foreach (played_holes($rd) as $h) if (!isset($scores[$u['id']][$h])) return false;
+    }
+    return true;
+}
+
+function load_scores(string $id): array
+{
+    $scores = [];
+    foreach (rows('SELECT unit,hole,strokes FROM foremat_scores WHERE round_id=? AND strokes IS NOT NULL', [$id]) as $s) $scores[$s['unit']][(int)$s['hole']] = (int)$s['strokes'];
+    return $scores;
+}
+
+/* do: save, confirm, override (Organisator bestätigt), reopen */
+function change_card(string $code, array $d): array
+{
+    [$id, $flight] = resolve($code);
+    if (!$flight) fail(403, 'Mit diesem Code kannst du nur zuschauen.');
+    who(); // vor der Transaktion lesen
+    tx(function () use ($id, $flight, $d) {
+        $r = get_round($id, true);
+        $rd = $r['rd'];
+        if (state_of($rd) !== 'live') fail(409, 'Das geht nur, solange das Turnier läuft.');
+        $fi = flight_index($rd, $flight);
+        $units = build_units($rd);
+        $who = scorer($r, $fi);
+        $c = cards($r, $units)[$fi];
+        $state = card_status($c);
+        $do = choice($d['do'] ?? null, ['save', 'confirm', 'override', 'reopen'], 'Aktion');
+        if (!$who['player'] && !$who['org']) fail(401, 'Bitte melde dich zuerst mit E-Mail und HCPI an.');
+        $key = ['round_id' => $id, 'flight' => $flight];
+        if ($do === 'save') {
+            if ($c) fail(409, 'Das Ergebnis ist schon gespeichert.');
+            if (!card_complete($rd, $units, load_scores($id), $fi)) fail(409, 'Es fehlen noch Ergebnisse. Bitte zuerst alle Löcher eintragen.');
+            put('foremat_cards', $key, ['card' => code(10), 'sig' => card_sig($rd, $units, $fi), 'by_player' => $who['player']['id'] ?? null, 'by_email' => $who['email'],
+                'by_name' => $who['player']['name'] ?? 'Organisator', 'ok_name' => null, 'ok_org' => null, 'created' => time()]);
+        } elseif (!$c || $c['card'] !== ($d['id'] ?? null)) {
+            fail(409, 'Das Ergebnis wurde inzwischen geändert. Bitte noch einmal prüfen.');
+        } elseif ($do === 'reopen') {
+            if ($state === 'confirmed' && !$who['org']) fail(403, 'Ein bestätigtes Ergebnis kann nur der Organisator wieder öffnen.');
+            run('DELETE FROM foremat_cards WHERE round_id=? AND flight=?', [$id, $flight]);
+        } else {
+            if ($state !== 'saved') fail(409, 'Das Ergebnis ist schon bestätigt.');
+            if ($do === 'override' ? !$who['org'] : !may_confirm($c, $who['player'])) fail(403, 'Bestätigen muss ein anderer Spieler aus dem Flight mit seinem eigenen Login.');
+            run('UPDATE foremat_cards SET ok_name=?, ok_org=? WHERE round_id=? AND flight=?', [$do === 'override' ? 'Organisator' : $who['player']['name'], $do === 'override' ? 1 : 0, $id, $flight]);
+        }
+        run('UPDATE foremat_rounds SET version=version+1 WHERE id=?', [$id]);
+    });
+    return live_state($id, $flight);
 }
 
 function save_scores(string $c, array $list): array
@@ -420,7 +531,9 @@ function save_scores(string $c, array $list): array
         if (!$rd['started']) fail(409, 'Das Turnier ist noch nicht gestartet.');
         if ($rd['finished']) fail(409, 'Das Turnier ist beendet.');
         $fi = flight_index($rd, $flight);
-        $allowed = array_column(array_filter(build_units($rd), fn($u) => $u['flight'] === $fi), 'id');
+        $units = build_units($rd);
+        if (cards(['id' => $id, 'rd' => $rd], $units)[$fi]) fail(409, 'Das Ergebnis ist schon gespeichert. Zum Ändern bitte „Korrigieren“ wählen.');
+        $allowed = array_column(array_filter($units, fn($u) => $u['flight'] === $fi), 'id');
         $played = played_holes($rd);
         foreach ($list as $s) {
             $strokes = isset($s['strokes']) ? number($s['strokes'], 0, 20, 'Schläge') : null;

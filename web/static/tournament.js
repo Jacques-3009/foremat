@@ -5,6 +5,8 @@ async function copy(text, done = 'Link kopiert.') { try { await navigator.clipbo
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
 const roundCard = r => `<div class="card row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}` : ''}</span></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
 
+const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}</span>`;
+
 async function rounds(pg) {
   const list = await api('rounds');
   if (pg !== page) return;
@@ -86,7 +88,7 @@ async function roundView(pg, id) {
     ${dirty ? '<div class="savebar"><span>Einteilung noch nicht gespeichert</span><button data-act="saveFlights" data-wait>Speichern</button><button class="sec" data-act="undo">Verwerfen</button></div>' : ''}`;
   };
   const phones = () => `<h2>Live-Scoring</h2><p>In jedem Flight trägt mindestens ein Handy die Scores ein. Angemeldete Spieler finden die Eingabe über ihren Einladungslink, alle anderen scannen den QR-Code.</p>
-    ${d.round.flights.map((f, i) => { const s = d.status[i], url = `${baseUrl()}#/f/${f.code}`; return `<div class="card flight"><div class="qr">${qrSvg(url)}</div><div><h3>Flight ${i + 1}</h3><p><span class="${s.phones ? 'on-air' : 'off-air'}">${s.phones ? `${s.phones} ${s.phones > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'}</span>, ${s.done ?? 0} von ${d.holes} Löchern eingetragen</p>
+    ${d.round.flights.map((f, i) => { const s = d.status[i], url = `${baseUrl()}#/f/${f.code}`; return `<div class="card flight"><div class="qr">${qrSvg(url)}</div><div><h3>Flight ${i + 1}</h3><p><span class="${s.phones ? 'on-air' : 'off-air'}">${s.phones ? `${s.phones} ${s.phones > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'}</span>, ${s.done ?? 0} von ${d.holes} Löchern eingetragen<br>${cardText(s.card)}</p>
     <table>${s.units.map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.tee)}</td><td class="n">${fmt().gross ? 'Brutto' : `Vorgabe <strong>${hcp(u.ph)}</strong>`}</td></tr>`).join('')}</table>
     <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}">Scores öffnen</a><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div></div>`; }).join('')}`;
   const watch = () => { const url = `${baseUrl()}#/live/${d.code}`; return `<h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${d.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div>`; };
@@ -117,7 +119,11 @@ async function roundView(pg, id) {
       const n = free().length;
       if (confirm(`Turnier jetzt starten? Danach können die Flights Scores eintragen.${n ? ` ${n} Spieler aus dem Kader ${n === 1 ? 'ist' : 'sind'} noch keinem Flight zugeteilt.` : ''}`)) await step('start')();
     },
-    finish: step('finish', 'Turnier beenden? Danach sind keine Eingaben mehr möglich, bis du es wieder öffnest.'),
+    finish: async () => {
+      await load(true);
+      const open = d.status.map((s, i) => s.card && s.card.ok_name !== null ? 0 : i + 1).filter(Boolean);
+      if (confirm(`Turnier beenden? Danach sind keine Eingaben mehr möglich, bis du es wieder öffnest.${open.length ? ` Noch nicht bestätigt: Flight ${open.join(', ')}.` : ''}`)) await step('finish')();
+    },
     reopen: step('reopen'),
     remove: async () => { if (confirm(`„${d.round.name}“ mit Kader und allen Scores endgültig löschen?`)) { await api('rounds/' + id, { method: 'DELETE' }); location.hash = '#/turniere'; } },
     move: el => {
@@ -174,7 +180,7 @@ async function invitation(pg, code) {
     ${d.me.flight ? `<p>Du spielst in <strong>Flight ${d.me.flight}</strong> mit: ${esc(d.me.mates.filter(n => n !== d.me.name).join(', ') || 'noch niemandem')}.</p>` : `<p>${d.state === 'draft' ? 'Der Organisator teilt dich noch einem Flight zu.' : 'Du bist keinem Flight zugeteilt. Bitte wende dich an den Organisator.'}</p>`}
     ${d.state === 'draft' ? `<p>Sobald das Turnier gestartet ist, kannst du hier Scores eintragen. Lass die Seite offen oder öffne den Link später noch einmal.</p>
       <form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form><button class="del" data-act="leave">Vom Turnier abmelden</button>`
-    : `<div class="row">${d.me.scorer && d.state === 'live' ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">Rangliste</a></div>`}`;
+    : `${d.me.card?.canConfirm && d.state === 'live' ? `<div class="result"><h3>Bitte Ergebnis bestätigen</h3><p>${esc(d.me.card.by)} hat das Ergebnis von Flight ${d.me.flight} gespeichert.</p><a class="btn good" href="#/f/${d.me.scorer}">Prüfen und bestätigen</a></div>` : d.me.card?.state === 'confirmed' ? `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3></div>` : ''}<div class="row">${d.me.scorer && d.state === 'live' ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">Rangliste</a></div>`}`;
   const show = () => draw(head() + (d.me ? mine() : form()));
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {

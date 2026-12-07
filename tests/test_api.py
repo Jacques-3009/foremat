@@ -143,6 +143,33 @@ ok(fl()[0] == 422, 'laufendes Turnier ohne Flights')
 ok(o1('POST', f'rounds/{rid}/unsquad', {'id': sq['D']['id']})[0] == 200 and len(call('GET', f'live/{f2}')[1]['units']) == 1, 'Spieler entfernen')
 ok(o1('POST', f'rounds/{rid}/finish')[0] == 200 and post(f1, unit=a, hole=1, strokes=4)[0] == 409 and o1('POST', f'rounds/{rid}/reopen')[0] == 200 and post(f1, unit=a, hole=1, strokes=4)[0] == 200, 'beenden')
 
+# ---------- Ergebnis speichern und bestätigen ----------
+def card(do, sec='', tok='', code=None, cid=None):
+    cur = call('GET', f'live/{code or f1}', token=tok, player=sec)[1]['card']['id']
+    return call('POST', f'live/{code or f1}/card', {'do': do, 'id': cid or cur}, token=tok, player=sec)
+
+
+ok(card('save', sec['A'])[0] == 409, 'speichern, obwohl Löcher fehlen')
+call('POST', f'live/{f1}/scores', {'items': [dict(unit=u, hole=h, strokes=5) for u in (a, b) for h in range(18)]})
+ok(call('GET', f'live/{f1}')[1]['card']['complete'] and card('save')[0] == 401 and card('save', sec['C'])[0] == 401 and card('save', tok=O2)[0] == 401, 'speichern ohne passenden Login')
+s, d = card('save', sec['A'])
+ok(s == 200 and d['card']['state'] == 'saved' and d['card']['by'] == 'A' and not d['card']['canConfirm'], d)
+ok(post(f1, unit=a, hole=0, strokes=3)[0] == 409, 'gespeichertes Ergebnis ist gesperrt')
+ok(card('confirm', sec['A'])[0] == 403 and card('confirm', sec['C'])[0] == 401 and card('confirm', tok=O1)[0] == 403 and card('override', sec['B'])[0] == 403, 'falsche Bestätigung')
+ok(call('GET', 'join/' + inv, player=sec['B'])[1]['me']['card']['canConfirm'] and not call('GET', 'join/' + inv, player=sec['A'])[1]['me']['card']['canConfirm'], 'Hinweis für Mitspieler')
+old = call('GET', f'live/{f1}')[1]['card']['id']
+ok(card('reopen', sec['B'])[0] == 200 and post(f1, unit=a, hole=0, strokes=4)[0] == 200 and card('save', sec['A'])[0] == 200 and card('confirm', sec['B'], cid=old)[0] == 409, 'korrigieren, alte Fassung nicht bestätigen')
+s, d = card('confirm', sec['B'])
+ok(s == 200 and d['card']['state'] == 'confirmed' and d['card']['ok'] == 'B' and d['cards'] == ['confirmed', 'open'], d)
+ok(card('reopen', sec['B'])[0] == 403 and o1('GET', f'rounds/{rid}')[1]['status'][0]['card']['ok_name'] == 'B' and 'example.org' not in str(call('GET', f"live/{r['code']}")[1]), 'bestätigt')
+# geänderte Vorgabe macht die Bestätigung ungültig
+ok(o1('POST', f'rounds/{rid}/squad', dict(id=a, name='A', hi=25, gender='M', email='a@example.org'))[0] == 200 and call('GET', f'live/{f1}')[1]['card']['state'] == 'open', 'neue Vorgabe')
+# Organisator springt ein (Flight mit nur einem Spieler); mit derselben E-Mail kann er nicht als Spieler bestätigen
+call('POST', f'live/{f2}/scores', {'items': [dict(unit=c, hole=h, strokes=4) for h in range(18)]})
+ok(card('save', tok=O1, code=f2)[1]['card']['by'] == 'Organisator' and card('override', tok=O1, code=f2)[1]['card']['okOrg'] and card('reopen', tok=O1, code=f2)[0] == 200, 'Organisator')
+o1('POST', f'rounds/{rid}/squad', dict(id=b, name='B', hi=12.4, gender='W', email=m1))
+ok(card('save', tok=O1)[0] == 200 and card('confirm', sec['B'])[0] == 403 and card('confirm', sec['A'])[0] == 200, 'Organisator ist selbst Spieler')
+
 # ---------- Abschlag nur mit Tabelle ----------
 tab = adm('POST', 'courses', dict(demo, name='Tab ' + R, tees=[dict(id='t', name='Tab', par=73, table=[{'from': 0, 'to': 12.5, 'ch': 5}])]))[1]['id']
 x = o2('POST', 'rounds', dict(body, course=tab))[1]['id']

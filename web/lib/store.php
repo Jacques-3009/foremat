@@ -55,6 +55,7 @@ function db(): PDO
     }
     if ($schema < 1) create_tables($db);
     if ($schema < 2) upgrade_2($db);
+    if ($schema < 3) upgrade_3($db);
     return $db;
 }
 
@@ -106,6 +107,15 @@ function upgrade_2(PDO $db): void
         }
     }
     $db->exec("UPDATE foremat_meta SET v='2' WHERE k='schema'");
+}
+
+/* Version 3: gespeicherte und bestätigte Ergebnisse je Flight */
+function upgrade_3(PDO $db): void
+{
+    [$id, $mail, $end] = is_mysql() ? ['VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin', 'VARCHAR(190) CHARACTER SET ascii COLLATE ascii_bin', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'] : ['TEXT', 'TEXT', ''];
+    $db->exec("CREATE TABLE IF NOT EXISTS foremat_cards(round_id $id NOT NULL, flight $id NOT NULL, card $id NOT NULL, sig $id NOT NULL, by_player $id, by_email $mail, by_name VARCHAR(250) NOT NULL,
+        ok_name VARCHAR(250), ok_org INT, created BIGINT NOT NULL, PRIMARY KEY(round_id, flight))$end");
+    $db->exec("UPDATE foremat_meta SET v='3' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement
