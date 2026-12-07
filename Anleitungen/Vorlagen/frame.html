@@ -1,0 +1,3 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:390px;height:740px;display:block}</style><iframe id="f"></iframe><script>
+const q=new URLSearchParams(location.search);localStorage.clear();for(const[k,v]of Object.entries(JSON.parse(q.get('ls'))))localStorage.setItem(k,JSON.stringify(v));
+f.src='index.html'+q.get('h');setTimeout(()=>{const[t,x]=q.get('sel').split(':');if(!t)return;const d=f.contentDocument,e=[...d.querySelectorAll('main '+t)].find(e=>e.textContent.startsWith(x));if(e)f.contentWindow.scrollTo(0,e.getBoundingClientRect().top+f.contentWindow.scrollY-q.get('off'))},4000)</script>
