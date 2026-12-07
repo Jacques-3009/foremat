@@ -35,7 +35,7 @@ header img{height:17mm}
 .tight td{padding-block:1mm}
 .tight .box{padding:3mm 5mm;margin-bottom:4mm}
 .tight h2{font-size:12.5pt}
-.three img{height:88mm;object-fit:cover;object-position:top}
+.three img{height:78mm;object-fit:cover;object-position:top}
 .three figure:last-child img{object-position:bottom}
 .snug .step{margin-bottom:2.6mm}
 .snug p,.snug li{line-height:1.36}

@@ -198,6 +198,9 @@ So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
     Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
 3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
 
+🔔 *Benachrichtigungen einschalten*
+Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat etwa 30 Minuten vor eurem Start.
+
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
   const invite = () => {
     const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many() ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
