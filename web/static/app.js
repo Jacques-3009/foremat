@@ -117,7 +117,7 @@ async function route() {
     me = await api('me');
     if (id !== page) return;
     nav();
-    if (Object.hasOwn(OPEN, a)) return await OPEN[a](id, b);
+    if (Object.hasOwn(OPEN, a)) return await OPEN[a](id, b, c);
     if (!me.role) return signIn();
     const v = USER[a] || (me.role === 'admin' && ADMIN[a]) || home;
     await v(id, b);

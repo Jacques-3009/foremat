@@ -211,7 +211,9 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
   const out = p => p.host && d.hostOut;
   const needHost = () => d.needHost || askHost ? `<form data-submit="golf" class="card sand"><h3>Spielst du mit?</h3><p>Als Organisator stehst du immer an erster Stelle im Kader. Zum Mitspielen braucht Foremat einmal deinen HCPI.</p><div class="grid small"><label>Dein aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile?.hi)}" required></label><label>Deine Wertung<select name="gender" required>${opt('', 'Bitte wählen', me.profile?.gender || '')}${opt('M', 'Herren', me.profile?.gender)}${opt('W', 'Damen', me.profile?.gender)}</select></label></div><div class="row" style="margin-top:12px"><button>Ich spiele mit</button><button type="button" class="sec" data-act="hostOut">Ich spiele nicht mit</button></div></form>` : '';
   const hostCheck = () => !askHost && d.squad[0]?.host && (d.hostOut ? d.all !== 'done' : d.state === 'draft') ? `<label class="check"><input type="checkbox" data-change="hostPlays"${d.hostOut ? '' : ' checked'}><span><strong>${me.role === 'org' ? 'Ich spiele mit' : 'Organisator spielt mit'}</strong></span></label>` : '';
-  const squad = () => `<h2>Kader (${d.squad.length})</h2>${needHost()}${hostCheck()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong>${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}</td><td class="n">${out(p) ? '–' : hcp(p.hi)}</td><td>${out(p) ? '' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${d.groups?.map[p.id]?.slice(-1) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n">${out(p) ? '' : `<button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
+  // Organisator spielt mit: seine Benachrichtigungen schaltet er wie alle Spieler auf der Einladungsseite
+  const hostPush = () => me.role === 'org' && d.squad[0]?.host && !d.hostOut && d.all !== 'done' ? `<p style="margin:12px 0"><a class="btn sec" href="#/einladung/${esc(d.invite)}/push">Meine Benachrichtigungen</a></p>` : '';
+  const squad = () => `<h2>Kader (${d.squad.length})</h2>${needHost()}${hostCheck()}${hostPush()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong>${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}</td><td class="n">${out(p) ? '–' : hcp(p.hi)}</td><td>${out(p) ? '' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${d.groups?.map[p.id]?.slice(-1) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n">${out(p) ? '' : `<button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
     <details id="person"${edit ? ' open' : ''}><summary>${edit ? `${esc(edit.name)} ändern` : 'Spieler selbst eintragen'}</summary><form data-submit="person" class="card"><div class="grid small"><label>Nachname<input name="last" maxlength="40" autocomplete="off" value="${esc(edit?.last)}" required></label><label>Vorname<input name="first" maxlength="40" autocomplete="off" value="${esc(edit?.first)}" required></label><label>HCPI<input name="hi" placeholder="18,4" value="${hcp(edit?.hi)}" required></label><label>Wertung<select name="gender">${opt('M', 'Herren', edit?.gender)}${opt('W', 'Damen', edit?.gender)}</select></label><label>E-Mail${edit?.host ? '' : ' (freiwillig)'}<input name="email" type="email" value="${esc(edit?.email)}"${edit?.host ? ' readonly' : ''}></label></div><div class="row" style="margin-top:12px"><button>${edit ? 'Speichern' : 'In den Kader'}</button>${edit ? '<button type="button" class="sec" data-act="cancel">Abbrechen</button>' : ''}</div></form></details>`;
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
@@ -351,7 +353,7 @@ function totalView(pg, code) {
 }
 
 // ---------- Einladung (Spieler) ----------
-async function invitation(pg, code) {
+async function invitation(pg, code, part) { // part 'push': gleich zu den Benachrichtigungen
   code = code.toUpperCase();
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
   // zuletzt geöffnete Einladungen für die Startseite, dort landet man über das Symbol auf dem Homebildschirm
@@ -386,13 +388,14 @@ async function invitation(pg, code) {
     return sub && load(P) === sub.endpoint ? 'on' : 'off';
   };
   const worker = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('Das klappt gerade nicht. Bitte lade die Seite neu und versuche es noch einmal.')), 10000))]);
-  const pushBox = () => !push ? '' : `<div class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Erinnerung vor deinem Start, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
+  const pushBox = () => !push ? '' : `<div id="push" class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Erinnerung vor deinem Start, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
     : push === 'install' ? '<p>Foremat kann dich an deinen Start erinnern. Auf dem iPhone geht das, wenn Foremat auf dem Home-Bildschirm liegt: Tippe in Safari auf Teilen, dann auf „Zum Home-Bildschirm“. Öffne Foremat danach über das Symbol und melde dich dort an.</p>'
+    : push === 'none' ? '<p>Dieser Browser unterstützt keine Benachrichtigungen. Nimm auf Android Chrome und auf dem iPhone Safari.</p>'
     : push === 'denied' ? '<p>Benachrichtigungen sind für Foremat auf diesem Gerät gesperrt. Du kannst sie in den Einstellungen des Browsers oder Handys erlauben.</p>'
     : '<p>Foremat erinnert dich vor deinem Start, meldet den Turnierstart und sagt Bescheid, wenn du ein Ergebnis bestätigen sollst.</p><button data-act="pushOn" data-wait>Einschalten</button>'}</div>`;
   const tellPush = (sub, more) => api(`join/${code}/push`, { method: 'POST', player: load(K, ''), body: { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...more } });
   const checkPush = async () => {
-    push = await pushState().catch(() => '');
+    push = await pushState().catch(() => '') || (part === 'push' && d.me?.pushKey && d.state !== 'done' ? 'none' : '');
     if (push === 'on') (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription().then(s => tellPush(s, { on: true })).catch(() => {}); // hält Zeitzone und Adresse aktuell
     if (pg === page) show();
   };
@@ -427,7 +430,7 @@ async function invitation(pg, code) {
     },
   });
   show();
-  checkPush();
+  checkPush().then(() => { if (part === 'push' && pg === page) $('#push')?.scrollIntoView({ block: 'center' }); });
   // nur angemeldete Spieler warten hier auf Einteilung und Start
   timer = setInterval(() => document.hidden || !d.me || document.activeElement?.tagName === 'INPUT' || reload().catch(() => {}), 6000);
 }
