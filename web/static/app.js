@@ -153,7 +153,7 @@ async function courses(pg) {
   const list = await api('courses');
   if (pg !== page) return;
   draw(`<h1>Golfplätze</h1><p><a class="btn" href="#/platz/neu">Golfplatz anlegen</a></p>` + (COUNTRIES.filter(k => list.some(c => c.country === k)).map(k => `<h2>${esc(country(k))}</h2>` +
-    list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => esc(t.name) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
+    list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => esc(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
 }
 const newTee = (n, o = {}) => ({ id: uid(), name: '', gender: '', cr: '', slope: '', par: '', lengths: Array(n).fill(''), table: [], ...o });
 const teeState = (t, n) => newTee(n, { id: t.id || uid(), name: t.name, gender: t.gender || '', cr: dec(t.cr), slope: t.slope ?? '', par: t.par ?? '',
@@ -243,10 +243,15 @@ async function courseForm(pg, id) {
       S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte und das Land, bevor du speicherst.', list: d.notes };
     }),
     handicap: el => upload(el, 'handicap', d => {
-      const list = [...d.notes];
+      const list = [...d.notes], claimed = new Set();
+      if (d.name && (!S.name || d.name.includes(S.name))) S.name = d.name;
       d.tables.forEach(x => {
         let t = S.tees.find(t => t.id === x.match);
+        // Auf der Scorekarte steht eine Farbe oft nur einmal, in der Tabelle aber für Herren und Damen: dann Abschlag verdoppeln
+        if (t && claimed.has(t)) { const twin = { ...t, id: uid(), gender: x.gender || '', lengths: [...t.lengths], table: [] }; S.tees.splice(S.tees.indexOf(t) + 1, 0, twin); t = twin; }
+        if (t && !t.gender) t.gender = x.gender || '';
         if (!t) { t = newTee(n(), { name: x.name, gender: x.gender || '' }); S.tees.push(t); list.push(`${x.name}: Es gab keinen passenden Abschlag, deshalb wurde er neu angelegt.`); }
+        claimed.add(t);
         if (x.cr) t.cr = dec(x.cr);
         if (x.slope) t.slope = x.slope;
         if (x.par) t.par = x.par;

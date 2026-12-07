@@ -5,6 +5,7 @@
 const Importer = (() => {
   const COLORS = { weiß: 'Weiß', weiss: 'Weiß', white: 'Weiß', gelb: 'Gelb', yellow: 'Gelb', blau: 'Blau', blue: 'Blau', rot: 'Rot', red: 'Rot', schwarz: 'Schwarz', black: 'Schwarz', orange: 'Orange', grün: 'Grün', green: 'Grün', gold: 'Gold', silber: 'Silber',
     blanco: 'Weiß', blancas: 'Weiß', amarillo: 'Gelb', amarillas: 'Gelb', azul: 'Blau', azules: 'Blau', rojo: 'Rot', rojas: 'Rot' };
+  // Plus-Handicaps stehen je nach Verband als "+2,1" oder (DGV-Tabellen) als "-2,1"; intern sind beide negativ
   const value = s => { s = s.replace(',', '.'); return s[0] === '+' ? -Number(s.slice(1)) : Number(s); };
   const sum = v => v.reduce((a, b) => a + b, 0);
   const colors = ln => (ln.toLowerCase().match(/[a-zäöüßñ]+/g) || []).filter(w => Object.hasOwn(COLORS, w)).map(w => COLORS[w]);
@@ -28,7 +29,7 @@ const Importer = (() => {
         row.sort((a, b) => a.x - b.x);
         let end = null, t = '';
         row.forEach(i => { t += (end !== null && i.x - end > i.h * .12 ? ' ' : '') + i.s; end = i.x + i.w; });
-        if (t.trim()) lines.push(t.replace(/\s+/g, ' ').trim());
+        if (t.trim()) lines.push(t.replace(/[−‒]/g, '-').replace(/\s+/g, ' ').trim());
         row = [];
       };
       items.forEach(i => { if (row.length && i.y - row[0].y > Math.max(2, i.h * .4)) flush(); row.push(i); });
@@ -45,6 +46,9 @@ const Importer = (() => {
     const m = text.match(/(?:CR|course rating)\D{0,12}(\d{2}[.,]\d).{0,20}?(?:SR|slope)\D{0,12}(\d{2,3})\b/i) || text.match(/\b([2-8]\d[.,]\d)\s*\/\s*(\d{2,3})\b/);
     return m && +m[2] >= 55 && +m[2] <= 155 ? { cr: value(m[1]), slope: +m[2] } : { cr: null, slope: null };
   }
+  const allRatings = text => [...text.matchAll(/(?:CR|course rating)\D{0,12}(\d{2}[.,]\d).{0,20}?(?:SR|slope)\D{0,12}(\d{2,3})\b(?:\W{0,6}par\W{0,4}(\d{2})\b)?/gi)]
+    .filter(m => +m[2] >= 55 && +m[2] <= 155).map(m => ({ cr: value(m[1]), slope: +m[2], par: m[3] ? +m[3] : null }));
+  const genders = text => [...text.matchAll(/\b(?:(damen|ladies|women|frauen)|(herren|gentlemen|men))\b/gi)].map(m => m[1] ? 'W' : 'M');
   // entfernt Zwischensummen (Out/In/Total) aus einer Zahlenreihe
   function stripSums(v) {
     if (v.length >= 19 && v[9] === sum(v.slice(0, 9)) && ((v.length >= 20 && v[19] === sum(v.slice(10, 19))) || v.at(-1) === sum(v.slice(10, 19)) + v[9])) return [...v.slice(0, 9), ...v.slice(10, 19)];
@@ -58,6 +62,10 @@ const Importer = (() => {
     return v.every(x => x >= 40 && x <= 700) ? 'len' : null;
   }
 
+  // kürzeste Zeile am Anfang, die nach einem Clubnamen aussieht
+  const clubName = lines => lines.slice(0, 15).map(ln => ln.replace(/\s*\(\d+\)$/, '')).filter(ln => /golf ?(club|park|platz|anlage|resort|course)|\bgc\b|country club|golf links/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
+    .sort((a, b) => a.length - b.length)[0] || null;
+
   function scorecard(lines) {
     let par = [], si = [];
     const tees = [], info = [], vertical = {};
@@ -65,14 +73,15 @@ const Importer = (() => {
     for (const ln of lines) {
       const r = ratings(ln), t = tee(ln);
       if (r.cr && t.name) info.push({ ...t, ...r });
-      const m = ln.match(/^(\D*?)\s*((?:\d+\s+){8,}\d+)\b/);
-      if (m) {
-        const v = stripSums(m[2].split(/\s+/).map(Number)), kind = v && classify(v);
+      let used = false;
+      for (const m of ln.matchAll(/(\D*)\b((?:\d+ ){8,}\d+)(?![\d.,-])/g)) {
+        const v = stripSums(m[2].split(' ').map(Number)), kind = v && classify(v), own = tee(m[1]);
         if (kind === 'par' && par.length < 18) par.push(...v);
         else if (kind === 'si' && si.length < 18) si.push(...v);
-        else if (kind === 'len') addTee(t.name || m[1].replace(/^[ :-]+|[ :-]+$/g, '') || 'Abschlag', t.gender, v);
-        if (kind) continue;
+        else if (kind === 'len') addTee(own.name || t.name || m[1].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') || 'Abschlag', own.gender || t.gender, v);
+        used ||= !!kind;
       }
+      if (used) continue;
       if (/^[\d ]+$/.test(ln)) { // ein Loch je Zeile, auch 1–9 und 10–18 nebeneinander
         const v = ln.split(' ').map(Number), h = v.length / 2;
         (v.length % 2 === 0 && v[h] === v[0] + 9 ? [v.slice(0, h), v.slice(h)] : [v]).forEach(p => { if (p.length >= 3 && p[0] >= 1 && p[0] <= 18) vertical[p[0]] ||= p.slice(1); });
@@ -103,36 +112,55 @@ const Importer = (() => {
         if (!out.some(o => o.name === t.name && o.gender === (i.gender || t.gender))) out.push({ name: t.name, gender: i.gender || t.gender, cr: i.cr ?? null, slope: i.slope ?? null, par: sum(par) || null, lengths: t.lengths });
       }
     }
-    return { name: lines.slice(0, 8).find(ln => /golf|country club|links/i.test(ln) && ln.length < 70) || null, country: null, unit: /\byards?\b|\byds\b/i.test(lines.join(' ')) ? 'yd' : 'm',
+    return { name: clubName(lines), country: null, unit: /\byards?\b|\byds\b/i.test(lines.join(' ')) ? 'yd' : 'm',
       holes: par.map((p, i) => ({ par: p, si: si.length === par.length ? si[i] : null })), tees: out };
   }
 
-  const TRIPLE = /(\+?\d{1,2}[.,]\d)\s*(?:-|–|—|bis|to|a)?\s*(\+?\d{1,2}[.,]\d)\s*[:=|]?\s*(\+?\d{1,2})(?![\d.,])/g;
+  // "Index von, Index bis, Course Handicap" mit Strich, "bis" oder nur Leerzeichen dazwischen
+  const TRIPLE = /([+-]?\d{1,2}[.,]\d)(?:\s*(?:–|—|bis|to|a)\s*|\s+-\s+|-(?=[+\d])|\s+)([+-]?\d{1,2}[.,]\d)\s*[:=|]?\s*([+-]?\d{1,2})(?![\d.,])/g;
   const byIndex = rows => rows.sort((a, b) => a.hi_from - b.hi_from);
+  const follows = (last, h) => Math.round((h.hi_from - last.hi_to) * 10) === 1 && h.ch >= last.ch;
   function handicap(lines) {
     const sections = [];
     let cur = null;
-    const open = () => sections.push(cur = { name: null, gender: null, cr: null, slope: null, cols: [], colors: [] });
+    const open = () => sections.push(cur = { colors: [], genders: [], ratings: [], cols: [] });
     for (const ln of lines) {
-      const hits = [...ln.matchAll(TRIPLE)].map(m => { const a = value(m[1]), b = value(m[2]); return { hi_from: Math.min(a, b), hi_to: Math.max(a, b), ch: value(m[3]) + 0 }; });
-      const r = ratings(ln), t = tee(ln);
-      if (!hits.length && (t.name || r.cr)) {
-        if (!cur || cur.cols.length || (t.name && cur.name) || (r.cr && cur.cr)) open();
-        cur.name ||= t.name; cur.gender ||= t.gender; cur.cr ||= r.cr; cur.slope ||= r.slope;
-        if (colors(ln).length) cur.colors = colors(ln);
+      const hits = [...ln.matchAll(TRIPLE)].map(m => {
+        const a = value(m[1]);
+        let b = value(m[2]);
+        if (a >= 0 && b < 0) b = -b; // "10,0 -10,9": das Minus ist hier der Strich
+        return { hi_from: Math.min(a, b), hi_to: Math.max(a, b), ch: value(m[3]) + 0 };
+      });
+      if (!hits.length) {
+        let r = allRatings(ln);
+        if (!r.length && ratings(ln).cr) r = [{ ...ratings(ln), par: null }];
+        const c = colors(ln), g = genders(ln);
+        if (!c.length && !g.length && !r.length) continue;
+        if (!cur || cur.cols.length || (c.length && cur.colors.length) || (r.length && cur.ratings.length)) open();
+        if (c.length) cur.colors = c;
+        if (g.length) cur.genders = g;
+        if (r.length) cur.ratings = r;
+        continue;
       }
-      if (hits.length && !cur) open();
-      hits.forEach((h, i) => (cur.cols[i] ||= []).push(h));
+      if (!cur) open();
+      const many = Math.max(cur.colors.length, cur.ratings.length) > 1, taken = new Set();
+      hits.forEach((h, i) => {
+        // Endet eine Spalte früher, rutschen die übrigen nach links: deshalb zählt der Anschluss an die letzte Zeile
+        const next = many ? cur.cols.findIndex((c, k) => !taken.has(k) && follows(c.at(-1), h)) : -1, k = next < 0 ? i : next;
+        taken.add(k);
+        (cur.cols[k] ||= []).push(h);
+      });
     }
     const tables = [];
     for (const s of sections) {
-      const all = byIndex(s.cols.flat()), base = { name: s.name || 'Abschlag', gender: s.gender, cr: s.cr, slope: s.slope, par: null };
-      if (!all.length) { if (s.cr) tables.push({ ...base, rows: [] }); }
-      else if (all.every((r, i) => !i || all[i - 1].hi_to < r.hi_from)) tables.push({ ...base, rows: all }); // eine Tabelle in mehreren Spalten
-      else s.cols.forEach((c, i) => tables.push({ ...base, name: s.colors[i] || `Abschlag ${i + 1}`, cr: null, slope: null, rows: byIndex(c) })); // je Spalte ein Abschlag
+      const cols = s.cols.filter(Boolean), all = byIndex(cols.flat()), one = v => (v.length === 1 ? v[0] : null);
+      const entry = (i, rows) => ({ name: s.colors[i] || `Abschlag ${i + 1}`, gender: s.genders[i] || one(s.genders), cr: null, slope: null, par: null, ...s.ratings[i], rows });
+      if (!all.length) s.ratings.forEach((_, i) => tables.push(entry(i, [])));
+      else if (all.every((r, i) => !i || all[i - 1].hi_to < r.hi_from)) tables.push(entry(0, all)); // eine Tabelle in mehreren Spalten
+      else cols.forEach((c, i) => tables.push(entry(i, byIndex(c)))); // je Spalte ein Abschlag
     }
-    if (!tables.length) throw new Error('In dieser PDF wurde keine Vorgabentabelle erkannt. Bitte trage CR und Slope manuell ein.');
-    return { tables };
+    if (!tables.length) throw new Error('In dieser PDF wurde keine Vorgabentabelle erkannt. Bitte trage CR und Slope von Hand ein.');
+    return { name: clubName(lines), tables };
   }
 
   // ---------- Prüfung ----------
@@ -142,7 +170,7 @@ const Importer = (() => {
     if (si.includes(null) || new Set(si).size !== n) notes.push('Der Stroke Index ist unvollständig oder doppelt vergeben.');
     if (d.holes.some(h => h.par === null)) notes.push('Bei einigen Löchern fehlt das Par.');
     if (!d.tees.length) notes.push('Es wurden keine Abschläge erkannt.');
-    else if (d.tees.some(t => !t.cr || !t.slope)) notes.push('Course Rating oder Slope fehlen bei mindestens einem Abschlag.');
+    else if (d.tees.some(t => !t.cr || !t.slope)) notes.push('Course Rating oder Slope fehlen bei mindestens einem Abschlag. Lade dazu die Spielvorgaben hoch oder trage sie ein.');
     d.tees.forEach(t => { if (t.lengths.length !== n) t.lengths = []; });
     return notes;
   }
@@ -161,7 +189,10 @@ const Importer = (() => {
         err: rows.length && x.cr && x.slope ? sum(rows.map(r => Math.abs(formula((r.hi_from + r.hi_to) / 2, x, n) - r.ch))) / rows.length : null,
       })).filter(x => x.same || (x.err !== null && x.err < .3)).sort((a, b) => b.same - a.same || (a.err ?? 9) - (b.err ?? 9))[0];
       t.match = best?.id ?? null;
-      if (best?.err > .6) notes.push(`${t.name}: Die Tabelle passt nicht zu CR, Slope und Par des Abschlags. Bitte prüfen.`);
+      // gelesene Tabelle gegen die CR-/Slope-Werte aus derselben Datei prüfen, sonst gegen den Abschlag
+      const own = t.cr && t.slope && rows.length ? { cr: t.cr, slope: t.slope, par: t.par || tees.find(x => x.id === best?.id)?.par || 72 } : null;
+      const err = own ? sum(rows.map(r => Math.abs(formula((r.hi_from + r.hi_to) / 2, own, n) - r.ch))) / rows.length : best?.err;
+      if (err > .1) notes.push(`${t.name}: Die Tabelle passt nicht zu CR, Slope und Par des Abschlags. Bitte prüfen.`);
     }
     return notes;
   }
