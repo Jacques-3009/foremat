@@ -10,6 +10,8 @@ const Importer = (() => {
   const sum = v => v.reduce((a, b) => a + b, 0);
   const colors = ln => (ln.toLowerCase().match(/[a-zäöüßñ]+/g) || []).filter(w => Object.hasOwn(COLORS, w)).map(w => COLORS[w]);
 
+  const isColor = name => Object.values(COLORS).some(c => c.toLowerCase() === name.trim().toLowerCase());
+
   async function pdfLines(file) {
     const lib = await import(new URL('static/pdf.min.js', document.baseURI));
     lib.GlobalWorkerOptions.workerSrc = new URL('static/pdf.worker.min.js', document.baseURI).href;
@@ -39,7 +41,7 @@ const Importer = (() => {
   }
 
   const tee = text => ({
-    name: Object.keys(COLORS).filter(k => new RegExp(`(^|[^a-zäöüßñ])${k}`, 'i').test(text)).map(k => COLORS[k])[0] || null,
+    name: Object.keys(COLORS).filter(k => new RegExp(`(^|[^a-zäöüßñ])${k}(e[rsnm]?)?(?![a-zäöüßñ])`, 'i').test(text)).map(k => COLORS[k])[0] || null,
     gender: /\b(damen|ladies|women|lady|señoras|frauen)\b/i.test(text) ? 'W' : /\b(herren|gentlemen|men|caballeros|männer)\b/i.test(text) ? 'M' : null,
   });
   function ratings(text) {
@@ -63,7 +65,11 @@ const Importer = (() => {
   }
 
   // kürzeste Zeile am Anfang, die nach einem Clubnamen aussieht
-  const clubName = lines => lines.slice(0, 15).map(ln => ln.replace(/\s*\(\d+\)$/, '')).filter(ln => /golf ?(club|park|platz|anlage|resort|course)|\bgc\b|country club|golf links/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
+  const clubName = lines => {
+    const club = club1(lines), sub = lines.map(ln => ln.match(/18[- ]loch[- ]+([\p{L} -]*?(?:course|platz|kurs))(?!\p{L})/iu)?.[1]).find(Boolean);
+    return club && sub ? `${club}, ${sub.toLowerCase().replace(/(^|[ -])\p{L}/gu, c => c.toUpperCase())}` : club;
+  };
+  const club1 = lines => lines.map(ln => ln.replace(/\s*\(\d+\)$/, '')).filter(ln => /golf ?(club|park|platz|anlage|resort|course)|\bgc\b|country club|golf links/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
     .sort((a, b) => a.length - b.length)[0] || null;
 
   function scorecard(lines) {
@@ -78,7 +84,7 @@ const Importer = (() => {
         const v = stripSums(m[2].split(' ').map(Number)), kind = v && classify(v), own = tee(m[1]);
         if (kind === 'par' && par.length < 18) par.push(...v);
         else if (kind === 'si' && si.length < 18) si.push(...v);
-        else if (kind === 'len') addTee(own.name || t.name || m[1].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') || 'Abschlag', own.gender || t.gender, v);
+        else if (kind === 'len') addTee(own.name || t.name || m[1].replace(/\b(damen|herren|ladies|women|gentlemen|men)\b/gi, '').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') || 'Abschlag', own.gender || t.gender, v);
         used ||= !!kind;
       }
       if (used) continue;
@@ -120,6 +126,8 @@ const Importer = (() => {
   const TRIPLE = /([+-]?\d{1,2}[.,]\d)(?:\s*(?:–|—|bis|to|a)\s*|\s+-\s+|-(?=[+\d])|\s+)([+-]?\d{1,2}[.,]\d)\s*[:=|]?\s*([+-]?\d{1,2})(?![\d.,])/g;
   const byIndex = rows => rows.sort((a, b) => a.hi_from - b.hi_from);
   const follows = (last, h) => Math.round((h.hi_from - last.hi_to) * 10) === 1 && h.ch >= last.ch;
+  // Anzahl verschiedener Abschläge im Tabellenkopf; "ROT ROT" mit gleichen Werten ist eine Tabelle in zwei Spalten
+  const columns = s => new Set(Array.from({ length: Math.max(s.colors.length, s.ratings.length, 1) }, (_, i) => [s.colors[i], s.genders[i] || s.genders[0], s.ratings[i]?.cr, s.ratings[i]?.slope].join())).size;
   function handicap(lines) {
     const sections = [];
     let cur = null;
@@ -143,7 +151,7 @@ const Importer = (() => {
         continue;
       }
       if (!cur) open();
-      const many = Math.max(cur.colors.length, cur.ratings.length) > 1, taken = new Set();
+      const many = columns(cur) > 1, taken = new Set();
       hits.forEach((h, i) => {
         // Endet eine Spalte früher, rutschen die übrigen nach links: deshalb zählt der Anschluss an die letzte Zeile
         const next = many ? cur.cols.findIndex((c, k) => !taken.has(k) && follows(c.at(-1), h)) : -1, k = next < 0 ? i : next;
@@ -155,8 +163,8 @@ const Importer = (() => {
     for (const s of sections) {
       const cols = s.cols.filter(Boolean), all = byIndex(cols.flat()), one = v => (v.length === 1 ? v[0] : null);
       const entry = (i, rows) => ({ name: s.colors[i] || `Abschlag ${i + 1}`, gender: s.genders[i] || one(s.genders), cr: null, slope: null, par: null, ...s.ratings[i], rows });
-      if (!all.length) s.ratings.forEach((_, i) => tables.push(entry(i, [])));
-      else if (all.every((r, i) => !i || all[i - 1].hi_to < r.hi_from)) tables.push(entry(0, all)); // eine Tabelle in mehreren Spalten
+      if (!all.length) s.ratings.slice(0, columns(s)).forEach((_, i) => tables.push(entry(i, [])));
+      else if ((s.colors.length > 1 && columns(s) === 1) || all.every((r, i) => !i || all[i - 1].hi_to < r.hi_from)) tables.push(entry(0, all)); // eine Tabelle in mehreren Spalten
       else cols.forEach((c, i) => tables.push(entry(i, byIndex(c)))); // je Spalte ein Abschlag
     }
     if (!tables.length) throw new Error('In dieser PDF wurde keine Vorgabentabelle erkannt. Bitte trage CR und Slope von Hand ein.');
@@ -183,12 +191,17 @@ const Importer = (() => {
     const notes = [], plain = v => String(v).replace('.', ',').replace('-', '+');
     for (const t of d.tables) {
       const rows = byIndex(t.rows), gap = rows.findIndex((r, i) => i && (Math.round((r.hi_from - rows[i - 1].hi_to) * 10) !== 1 || r.ch < rows[i - 1].ch));
-      if (gap > 0) notes.push(`${t.name}: Zwischen Index ${plain(rows[gap - 1].hi_to)} und ${plain(rows[gap].hi_from)} ist die Tabelle nicht lückenlos.`);
+      if (gap > 0) notes.push(rows[gap].hi_from <= rows[gap - 1].hi_to ? `${t.name}: Index ${plain(rows[gap].hi_from)} steht in der Datei in zwei Zeilen. Foremat nimmt die erste (Course Handicap ${plain(rows[gap - 1].ch)}).`
+        : `${t.name}: Zwischen Index ${plain(rows[gap - 1].hi_to)} und ${plain(rows[gap].hi_from)} ist die Tabelle nicht lückenlos.`);
       const best = tees.filter(x => !t.gender || !x.gender || t.gender === x.gender).map(x => ({
-        id: x.id, same: x.name.trim().toLowerCase() === t.name.trim().toLowerCase(),
+        id: x.id, name: x.name, same: x.name.trim().toLowerCase() === t.name.trim().toLowerCase(),
         err: rows.length && x.cr && x.slope ? sum(rows.map(r => Math.abs(formula((r.hi_from + r.hi_to) / 2, x, n) - r.ch))) / rows.length : null,
-      })).filter(x => x.same || (x.err !== null && x.err < .3)).sort((a, b) => b.same - a.same || (a.err ?? 9) - (b.err ?? 9))[0];
-      t.match = best?.id ?? null;
+      })).filter(x => x.same || (x.err !== null && x.err < .3 && !(isColor(x.name) && isColor(t.name)))).sort((a, b) => b.same - a.same || (a.err ?? 9) - (b.err ?? 9))[0];
+      // Die Scorekarte nennt statt der Farbe oft nur "Mittlere Herren": gibt es je Geschlecht genau einen, gehören sie zusammen
+      const alone = tees.filter(x => t.gender && x.gender === t.gender);
+      const only = !best && alone.length === 1 && !isColor(alone[0].name) && d.tables.filter(x => x.gender === t.gender).length === 1 ? alone[0] : null;
+      t.match = best?.id ?? only?.id ?? null;
+      t.rename = !!only && isColor(t.name);
       // gelesene Tabelle gegen die CR-/Slope-Werte aus derselben Datei prüfen, sonst gegen den Abschlag
       const own = t.cr && t.slope && rows.length ? { cr: t.cr, slope: t.slope, par: t.par || tees.find(x => x.id === best?.id)?.par || 72 } : null;
       const err = own ? sum(rows.map(r => Math.abs(formula((r.hi_from + r.hi_to) / 2, own, n) - r.ch))) / rows.length : best?.err;
@@ -197,22 +210,29 @@ const Importer = (() => {
     return notes;
   }
 
+  // Auswahlfeld "nur Herren" oder "nur Damen": gilt, wenn die Datei selbst nichts anderes sagt
+  function withGender(d, gender) {
+    if (!gender || !d.tables) return d;
+    d.other = d.tables.some(t => t.gender && t.gender !== gender);
+    d.tables.forEach(t => { t.gender ||= gender; });
+    return d;
+  }
   const check = (kind, d, tees, n) => ({ ...d, notes: kind === 'scorecard' ? checkScorecard(d) : checkHandicap(d, tees, n) });
 
   // ask(file) schickt die Datei an Claude; null, wenn kein Zugang eingerichtet ist
-  async function run(kind, file, tees, n, ask) {
+  async function run(kind, file, tees, n, ask, gender) {
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     let local = null, why = null, lines = [];
     if (pdf) {
       try {
         lines = await pdfLines(file);
         if (!lines.length) throw new Error('Diese PDF ist ein Scan oder Bild und enthält keinen lesbaren Text. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
-        local = check(kind, (kind === 'scorecard' ? scorecard : handicap)(lines), tees, n);
+        local = check(kind, withGender((kind === 'scorecard' ? scorecard : handicap)(lines), gender), tees, n);
       } catch (e) { why = e; }
     } else if (!ask) why = new Error('Das ist ein Foto oder Bild. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
     if (local && (!local.notes.length || !ask)) return { ...local, lines };
     if (!ask) throw Object.assign(why, { lines });
-    return check(kind, await ask(file), tees, n);
+    return check(kind, withGender(await ask(file), gender), tees, n);
   }
   return { run };
 })();

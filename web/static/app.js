@@ -129,7 +129,7 @@ async function courseForm(pg, id) {
   const show = () => draw(`<h1>${isNew ? 'Golfplatz anlegen' : esc(S.name)}</h1>
   <p>Lade die Unterlagen hoch oder trage alles von Hand ein. Eingelesene Werte kannst du vor dem Speichern prüfen und ändern.</p>
   <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Löcher, Par, Stroke Index, Längen und Abschläge.</p><label>${pick}<input type="file" data-change="scorecard" accept="${types}"></label></div>
-  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Tabelle mit Course Handicap je Index und Abschlag.</p><label>${pick}<input type="file" data-change="handicap" accept="${types}"></label></div></div>
+  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Tabelle mit Course Handicap je Index und Abschlag. Gibt es getrennte Dateien, lade beide nacheinander.</p>${[['', 'Herren und Damen in einer Datei'], ['M', 'Nur Herren'], ['W', 'Nur Damen']].map(([g, t]) => `<label>${t}<input type="file" data-change="handicap" data-g="${g}" accept="${types}"></label>`).join('')}</div></div>
   <p class="mute">${me.claude ? 'Scans, Fotos und schwer lesbare PDFs werden zum Auslesen an Claude (Anthropic) übertragen.' : 'Nach dem Auswählen liest Foremat die Datei sofort und füllt die Felder unten aus. Das klappt mit PDFs, in denen sich der Text markieren lässt. Für Scans und Fotos braucht Foremat einen Claude-Zugang (siehe LIESMICH).'}</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${S.notes.lines?.length ? `<details><summary>Erkannter Text aus der Datei</summary><pre>${esc(S.notes.lines.join('\n'))}</pre></details>` : ''}</div>` : ''}
   <h2>Platz</h2><div class="grid"><label>Name<input data-b="name" value="${esc(S.name)}"></label>
@@ -151,7 +151,7 @@ async function courseForm(pg, id) {
     const name = el.files[0].name;
     keep();
     S.notes = { title: `„${name}“ wird gelesen …`, list: [] };
-    const job = Importer.run(kind, el.files[0], tees, n(), ask);
+    const job = Importer.run(kind, el.files[0], tees, n(), ask, el.dataset.g);
     show();
     $('#notes').scrollIntoView({ block: 'center' });
     app.querySelectorAll('input[type=file]').forEach(x => x.disabled = true);
@@ -176,21 +176,36 @@ async function courseForm(pg, id) {
       if (ISO.includes(d.country)) S.country = d.country;
       if (d.unit === 'yd' || d.unit === 'm') S.unit = d.unit;
       S.holes = Array.from({ length: k }, (_, i) => ({ par: d.holes[i]?.par ?? '', si: d.holes[i]?.si ?? '' }));
-      if (d.tees.length) S.tees = d.tees.map(t => {
-        const s = teeState(t, k), o = old.find(o => o.name.toLowerCase() === t.name.toLowerCase() && o.gender === (t.gender || ''));
-        return o ? { ...s, id: o.id, table: o.table, cr: s.cr || o.cr, slope: s.slope || o.slope } : s;
-      });
+      const notes = [...d.notes];
+      if (d.tees.length) {
+        // schon eingelesene Vorgaben behalten, egal in welcher Reihenfolge die Dateien kommen
+        const rated = old.filter(o => o.cr || o.table.length), used = new Set(), one = (list, g) => g && list.filter(x => x.gender === g).length === 1;
+        S.tees = d.tees.flatMap(t => {
+          const s = teeState(t, k);
+          let m = rated.filter(o => o.name.toLowerCase() === t.name.toLowerCase() && (!t.gender || !o.gender || o.gender === t.gender));
+          if (!m.length && one(d.tees, t.gender) && one(rated, t.gender)) m = rated.filter(o => o.gender === t.gender);
+          m.forEach(o => used.add(o));
+          return m.length ? m.map(o => ({ ...s, id: o.id, name: o.name, gender: o.gender || s.gender, table: o.table, cr: o.cr || s.cr, slope: o.slope || s.slope, par: o.par || s.par, lengths: [...s.lengths] })) : [s];
+        });
+        rated.filter(o => !used.has(o)).forEach(o => { S.tees.push({ ...o, lengths: o.lengths.length === k ? o.lengths : Array(k).fill('') }); notes.push(`${teeTitle(o)} steht nicht auf der Scorekarte und wurde behalten.`); });
+        if (S.tees.every(t => t.cr && t.slope)) notes.splice(0, notes.length, ...notes.filter(x => !x.startsWith('Course Rating')));
+      }
       else S.tees.forEach(t => t.lengths = Array(k).fill(''));
-      S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte und das Land, bevor du speicherst.', list: d.notes };
+      S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte und das Land, bevor du speicherst.', list: notes };
     }),
     handicap: el => upload(el, 'handicap', d => {
       const list = [...d.notes], claimed = new Set();
-      if (d.name && (!S.name || d.name.includes(S.name))) S.name = d.name;
+      const [club, ...sub] = S.name.split(', ');
+      if (d.name && (!S.name || (d.name !== club && d.name.includes(club)))) S.name = [d.name, ...sub].join(', ');
+      if (d.other) list.push('Die Datei enthält auch oder nur Vorgaben für das andere Geschlecht. Es gelten die Angaben aus der Datei.');
       d.tables.forEach(x => {
         let t = S.tees.find(t => t.id === x.match);
         // Auf der Scorekarte steht eine Farbe oft nur einmal, in der Tabelle aber für Herren und Damen: dann Abschlag verdoppeln
         if (t && claimed.has(t)) { const twin = { ...t, id: uid(), gender: x.gender || '', lengths: [...t.lengths], table: [] }; S.tees.splice(S.tees.indexOf(t) + 1, 0, twin); t = twin; }
         if (t && !t.gender) t.gender = x.gender || '';
+        if (t && x.rename) t.name = x.name;
+        const same = !t && S.tees.find(o => o.name.toLowerCase() === x.name.toLowerCase()); // gleiche Farbe für das andere Geschlecht: Längen übernehmen
+        if (same) { t = newTee(n(), { name: same.name, gender: x.gender || '', lengths: [...same.lengths] }); S.tees.splice(S.tees.indexOf(same) + 1, 0, t); }
         if (!t) { t = newTee(n(), { name: x.name, gender: x.gender || '' }); S.tees.push(t); list.push(`${x.name}: Es gab keinen passenden Abschlag, deshalb wurde er neu angelegt.`); }
         claimed.add(t);
         if (x.cr) t.cr = dec(x.cr);
