@@ -75,7 +75,7 @@ async function roundForm(pg, id, add = false) {
     S = { name: '', netClasses: false, netJoint: false, grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'mixed', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
   }
   const asHost = fresh && me.role === 'org'; // der Organisator ist immer der erste Spieler im Kader
-  if (asHost) Object.assign(S, { hi: hcp(me.profile.hi), gender: me.profile.gender || '' });
+  if (asHost) Object.assign(S, { plays: true, hi: hcp(me.profile.hi), gender: me.profile.gender || '' });
   let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
   let theme = old?.round.theme || null, recolor = false; // Farben aus dem Logo, recolor = geändert
   const hasLogo = () => logo || (logo === undefined && S.logo);
@@ -110,7 +110,7 @@ async function roundForm(pg, id, add = false) {
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
-    ${asHost ? `<h2>Du spielst mit</h2><p>Als Organisator bist du automatisch der erste Spieler im Kader.</p><div class="grid"><label>Dein aktueller HCPI<input data-b="hi" placeholder="z. B. 18,4" autocomplete="off" value="${esc(S.hi)}"></label><label>Deine Wertung<select data-b="gender">${opt('', 'Bitte wählen', S.gender || '')}${opt('M', 'Herren', S.gender)}${opt('W', 'Damen', S.gender)}</select></label></div>` : ''}
+    ${asHost ? `<h2>Organisator</h2><p>Du stehst automatisch an erster Stelle im Kader.</p><label class="check"><input type="checkbox" data-change="plays"${S.plays ? ' checked' : ''}><span><strong>Ich spiele mit</strong></span></label>${S.plays ? `<div class="grid"><label>Dein aktueller HCPI<input data-b="hi" placeholder="z. B. 18,4" autocomplete="off" value="${esc(S.hi)}"></label><label>Deine Wertung<select data-b="gender">${opt('', 'Bitte wählen', S.gender || '')}${opt('M', 'Herren', S.gender)}${opt('W', 'Damen', S.gender)}</select></label></div>` : '<p class="mute">Du bleibst im Kader, wirst aber keinem Flight zugeteilt.</p>'}` : ''}
     <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an.${me.role === 'org' ? ` Dein Profilbild ${me.photo ? 'änderst' : 'ergänzt'} du im <a href="#/konto">Konto</a>.` : ''}</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
     <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div>
     ${hasLogo() ? `<div class="row" style="align-items:flex-end">${theme ? `<label>Hauptfarbe<input type="color" data-change="color" data-k="main" value="${esc(theme.main)}"></label><label>Helle Flächen<input type="color" data-change="color" data-k="soft" value="${esc(theme.soft)}"></label>` : ''}<button class="sec" data-act="${theme ? 'plain' : 'colorful'}">${theme ? 'Standardfarben verwenden' : 'Eigene Farben wählen'}</button></div>
@@ -127,6 +127,7 @@ async function roundForm(pg, id, add = false) {
     color: el => { theme = { ...theme, [el.dataset.k]: el.value }; recolor = true; show(); },
     plain: () => { theme = null; recolor = true; show(); },
     colorful: () => { theme = { main: '#00375d', soft: '#eae1c8' }; recolor = true; show(); },
+    plays: el => { S.plays = el.checked; show(); },
     net: el => { S.netClasses = el.checked; show(); },
     noDouble: el => { S.noDouble = el.checked; },
     joint: el => { S[el.dataset.k] = !!el.value; show(); },
@@ -145,8 +146,8 @@ async function roundForm(pg, id, add = false) {
         if (!c) throw new Error(`Bitte einen Golfplatz wählen${S.days.length > 1 ? ` (Tag ${i + 1})` : ''}.`);
         return { date: d.date, course: d.course, format: d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts };
       });
-      if (asHost && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
-      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: { hi: num(S.hi), gender: S.gender } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
+      if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
+      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
       if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1] }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
@@ -162,7 +163,7 @@ async function roundView(pg, id) {
   const person = pid => d.squad.find(p => p.id === pid);
   const teeFor = p => { const ts = d.round.course.tees; return (ts.find(t => t.gender === p.gender && t.name.toLowerCase() === (p.gender === 'W' ? 'rot' : 'gelb')) || ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0]).id; };
   const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team })) })); dirty = false; };
-  const free = () => d.squad.filter(p => !flights.some(f => f.players.some(x => x.id === p.id)));
+  const free = () => d.squad.filter(p => !(p.host && d.hostOut) && !flights.some(f => f.players.some(x => x.id === p.id)));
   const place = (pid, f) => f.players.push({ id: pid, tee: teeFor(person(pid)), team: d.round.teamSize === 4 || f.players.length < 2 ? 1 : 2 });
   const move = (pid, label, cur) => `<select aria-label="${label}" data-change="move" data-p="${pid}">${opt('', cur < 0 ? 'Flight wählen' : 'nicht eingeteilt', '')}${flights.map((f, i) => f.players.length < 4 || i === cur ? opt(i, 'Flight ' + (i + 1), cur) : '').join('')}${opt('neu', 'neuer Flight', '')}</select>`;
 
@@ -172,8 +173,11 @@ async function roundView(pg, id) {
     return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div></div>`;
   };
-  const needHost = () => d.needHost ? `<form data-submit="golf" class="card sand"><h3>Du bist noch nicht im Kader</h3><p>Als Organisator bist du automatisch der erste Spieler. Dafür braucht Foremat einmal deinen HCPI.</p><div class="grid small"><label>Dein aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile?.hi)}" required></label><label>Deine Wertung<select name="gender" required>${opt('', 'Bitte wählen', me.profile?.gender || '')}${opt('M', 'Herren', me.profile?.gender)}${opt('W', 'Damen', me.profile?.gender)}</select></label></div><button style="margin-top:12px">In den Kader</button></form>` : '';
-  const squad = () => `<h2>Kader (${d.squad.length})</h2>${needHost()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong>${p.host ? '<br><small class="mute">Organisator</small>' : ''}</td><td class="n">${hcp(p.hi)}</td><td>${p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${d.groups?.map[p.id]?.slice(-1) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="edit" data-p="${p.id}">Ändern</button>${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
+  let askHost = false; // Organisator will doch mitspielen, sein HCPI fehlt noch
+  const out = p => p.host && d.hostOut;
+  const needHost = () => d.needHost || askHost ? `<form data-submit="golf" class="card sand"><h3>Spielst du mit?</h3><p>Als Organisator stehst du immer an erster Stelle im Kader. Zum Mitspielen braucht Foremat einmal deinen HCPI.</p><div class="grid small"><label>Dein aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile?.hi)}" required></label><label>Deine Wertung<select name="gender" required>${opt('', 'Bitte wählen', me.profile?.gender || '')}${opt('M', 'Herren', me.profile?.gender)}${opt('W', 'Damen', me.profile?.gender)}</select></label></div><div class="row" style="margin-top:12px"><button>Ich spiele mit</button><button type="button" class="sec" data-act="hostOut">Ich spiele nicht mit</button></div></form>` : '';
+  const hostCheck = () => !askHost && d.squad[0]?.host && (d.hostOut ? d.all !== 'done' : d.state === 'draft') ? `<label class="check"><input type="checkbox" data-change="hostPlays"${d.hostOut ? '' : ' checked'}><span><strong>${me.role === 'org' ? 'Ich spiele mit' : 'Organisator spielt mit'}</strong></span></label>` : '';
+  const squad = () => `<h2>Kader (${d.squad.length})</h2>${needHost()}${hostCheck()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong>${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}</td><td class="n">${out(p) ? '–' : hcp(p.hi)}</td><td>${out(p) ? '' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${d.groups?.map[p.id]?.slice(-1) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n">${out(p) ? '' : `<button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
     <details id="person"${edit ? ' open' : ''}><summary>${edit ? `${esc(edit.name)} ändern` : 'Spieler selbst eintragen'}</summary><form data-submit="person" class="card"><div class="grid small"><label>Nachname<input name="last" maxlength="40" autocomplete="off" value="${esc(edit?.last)}" required></label><label>Vorname<input name="first" maxlength="40" autocomplete="off" value="${esc(edit?.first)}" required></label><label>HCPI<input name="hi" placeholder="18,4" value="${hcp(edit?.hi)}" required></label><label>Wertung<select name="gender">${opt('M', 'Herren', edit?.gender)}${opt('W', 'Damen', edit?.gender)}</select></label><label>E-Mail${edit?.host ? '' : ' (freiwillig)'}<input name="email" type="email" value="${esc(edit?.email)}"${edit?.host ? ' readonly' : ''}></label></div><div class="row" style="margin-top:12px"><button>${edit ? 'Speichern' : 'In den Kader'}</button>${edit ? '<button type="button" class="sec" data-act="cancel">Abbrechen</button>' : ''}</div></form></details>`;
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
@@ -202,13 +206,19 @@ async function roundView(pg, id) {
     const x = await api('rounds/' + id);
     if (pg !== page) return;
     // während einer Eingabe nichts neu zeichnen
-    const f = app.querySelector('#person form'), busy = dirty || edit || (d.needHost && app.querySelector('[data-submit=golf]')?.elements.hi.value !== hcp(me.profile?.hi)) || f?.elements.last.value || f?.elements.first.value || app.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+    const f = app.querySelector('#person form'), busy = dirty || edit || askHost || (d.needHost && app.querySelector('[data-submit=golf]')?.elements.hi.value !== hcp(me.profile?.hi)) || f?.elements.last.value || f?.elements.first.value || app.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
     if (busy && !force) return;
     d = x;
     reset();
     const open = app.querySelector('#person')?.open;
     show();
     if (open && !edit) app.querySelector('#person').open = true;
+  };
+  const plays = async on => {
+    if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.');
+    await post(`rounds/${id}/host`, { plays: on });
+    askHost = false;
+    await load(true);
   };
   const step = (what, question) => async () => { if (question && !confirm(question)) return; await post(`rounds/${id}/${what}`); await load(true); scrollTo(0, 0); };
   Object.assign(acts, {
@@ -225,7 +235,7 @@ async function roundView(pg, id) {
     reopen: step('reopen'),
     remove: async () => { if (confirm(`„${d.round.name}“ mit Kader und allen Scores endgültig löschen?`)) { await api('rounds/' + d.root, { method: 'DELETE' }); location.hash = '#/turniere'; } },
     removeDay: async () => { if (confirm(`Tag ${d.nr} mit Flights und Scores endgültig löschen?`)) { await api('rounds/' + id, { method: 'DELETE' }); location.hash = '#/turnier/' + d.root; } },
-    takePrev: () => { flights = d.prev.map(() => ({ players: [] })); d.prev.forEach((ids, i) => ids.filter(person).forEach(p => place(p, flights[i]))); flights = flights.filter(f => f.players.length); dirty = true; show(); },
+    takePrev: () => { flights = d.prev.map(() => ({ players: [] })); d.prev.forEach((ids, i) => ids.filter(x => person(x) && !out(person(x))).forEach(p => place(p, flights[i]))); flights = flights.filter(f => f.players.length); dirty = true; show(); },
     move: el => {
       const pid = el.dataset.p, v = el.value;
       const target = v === 'neu' ? null : v === '' ? undefined : flights[+v];
@@ -252,8 +262,18 @@ async function roundView(pg, id) {
     golf: submit(async f => {
       if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.');
       me.profile = await post('golf', { hi: num(f.elements.hi.value), gender: f.elements.gender.value });
-      await load(true);
+      await plays(true);
     }),
+    hostOut: () => plays(false),
+    hostPlays: async el => {
+      if (!el.checked || me.role !== 'org' || me.profile.hi !== null) {
+        try { await plays(el.checked); } catch (e) { toast(e.message); el.checked = !el.checked; }
+        return;
+      }
+      askHost = true;
+      show();
+      app.querySelector('[data-submit=golf]').scrollIntoView({ block: 'center' });
+    },
     person: submit(async f => {
       if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.');
       const e = f.elements;

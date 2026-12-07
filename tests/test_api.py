@@ -288,7 +288,28 @@ s, d = card('save', tok=O1, code=hf)
 ok(s == 200 and d['card']['by'] == 'olga' and card('confirm', tok=O1, code=hf)[0] == 403 and card('confirm', g1, code=hf)[0] == 200, d)
 ok(card('reopen', tok=O1, code=hf)[0] == 200 and card('save', g1, code=hf)[0] == 200 and card('confirm', tok=O1, code=hf)[0] == 200, 'Organisator bestätigt als Mitspieler')
 o1('DELETE', f'rounds/{hr}')
+# spielt nicht mit: bleibt im Kader, aber in keinem Flight; HCPI ist dann nicht nötig
+m4, O4 = register('orga')
+hr = call('POST', 'rounds', dict(name='Nur Orga', days=[dict(date='2026-12-10', course=cid, format='both', scoring='mixed', allowance=95)] * 2, netClasses=True, me=dict(plays=False)), O4)[1]['id']
+see = lambda x=None: call('GET', f'rounds/{x or hr}', token=O4)[1]
+hd = see()
+ok(hd['hostOut'] and len(hd['squad']) == 1 and hd['squad'][0]['host'] and not hd['needHost'] and call('GET', 'me', token=O4)[1]['profile']['hi'] is None, hd)
+call('POST', 'join/' + hd['invite'], P('Aal', 9))
+hd = see()
+ok(list(hd['groups']['map']) == [hd['squad'][1]['id']] and call('GET', 'join/' + hd['invite'], token=O4)[1]['me'] is None, 'zählt nicht für Netto A/B/C')
+plays = lambda on, tok=O4: call('POST', f'rounds/{hr}/host', {'plays': on}, tok)[0]
+ok(plays(True) == 422 and plays('x') == 422 and plays(True, O2) == 404 and call('POST', 'golf', dict(hi=7, gender='W'), O4)[0] == 200 and plays(True) == 200, 'doch mitspielen')
+hd = see()
+ok(not hd['hostOut'] and (hd['squad'][0]['hi'], hd['squad'][0]['gender']) == (7, 'W'), hd['squad'])
+for x in hd['days']:
+    call('POST', f"rounds/{x['id']}/flights", {'flights': [dict(players=[dict(id=p['id']) for p in hd['squad']])]}, O4)
+call('POST', f'rounds/{hr}/start', token=O4)
+ok(plays(False) == 200 and [len(see(x['id'])['round']['flights'][0]['players']) for x in hd['days']] == [2, 1] and len(see()['squad']) == 2, 'nur künftige Tage')
+nd = call('POST', f'rounds/{hr}/day', dict(date='2026-12-12', course=cid, format='both', scoring='mixed', allowance=95), O4)[1]['id']
+ok(see(nd)['hostOut'], 'gilt auch für neue Tage')
+call('POST', 'account', {'password': 'geheim-123', 'delete': True}, O4)
 at = adm('POST', 'rounds', dict(body, name='Admin'))[1]['id']
+ok(adm('POST', f'rounds/{at}/host', {'plays': True})[0] == 409, 'Admin-Turnier')
 ok(adm('GET', f'rounds/{at}')[1]['squad'] == [] and not adm('GET', f'rounds/{at}')[1]['needHost'], 'Turnier vom Admin ohne Organisator')
 adm('DELETE', f'rounds/{at}')
 
