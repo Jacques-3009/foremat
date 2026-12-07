@@ -77,7 +77,7 @@ function pick_day(array $days, bool $player): array
 
 function day_list(array $days): array
 {
-    return array_map(fn($d, $i) => ['id' => $d['id'], 'nr' => $i + 1, 'code' => $d['code'], 'date' => $d['rd']['date'], 'state' => state_of($d['rd']), 'course' => $d['rd']['course']['name'],
+    return array_map(fn($d, $i) => ['id' => $d['id'], 'nr' => $i + 1, 'code' => $d['code'], 'date' => $d['rd']['date'], 'state' => state_of($d['rd']), 'course' => $d['rd']['course']['name'], 'start' => start_of($d['rd']),
         'format' => FORMATS[$d['rd']['format']]['name'], 'counts' => $d['rd']['counts'] ?? false], $days, array_keys($days));
 }
 
@@ -127,9 +127,14 @@ function settings(array $d, ?array $old = null): array
     $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
+    $rd['time'] = clock($d['time'] ?? $old['time'] ?? '') ?? ''; // Tee Time des ersten Flights
+    $rd['gap'] = choice($d['gap'] ?? $old['gap'] ?? 10, [0, 6, 7, 8, 9, 10, 11, 12, 15, 20], 'Abstand der Flights');
+    $rd['startTee'] = choice($d['startTee'] ?? $old['startTee'] ?? 1, [1, 10], 'Start ab Tee');
+    $shift = ($old['time'] ?? '') !== '' && $rd['time'] !== '' ? (strtotime("2000-01-01 {$rd['time']} UTC") - strtotime("2000-01-01 {$old['time']} UTC")) / 60 : 0;
     $teams = $old && ($old['format'] !== $format || $old['teamSize'] !== $rd['teamSize']);
     $tees = array_column($course['tees'], 'id');
     foreach ($rd['flights'] as &$f) {
+        if (isset($f['time'])) $f['time'] = add_minutes($f['time'], (int)$shift); // eigene Tee Times wandern mit der Startzeit
         foreach ($f['players'] as $i => &$p) {
             if (!in_array($p['tee'], $tees, true)) $p['tee'] = default_tee($course, $p['gender']);
             if ($teams) $p['team'] = default_team($rd, $i);
@@ -137,6 +142,13 @@ function settings(array $d, ?array $old = null): array
         unset($p);
     }
     return $rd;
+}
+
+/* Uhrzeit HH:MM, leer = null */
+function clock(mixed $v): ?string
+{
+    if ($v === null || $v === '') return null;
+    return is_string($v) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $v) ? $v : fail(422, FIELD . 'Startzeit');
 }
 
 function create_round(array $d): never
@@ -474,7 +486,7 @@ function remove_player(string $id, array $d): never
     out(['ok' => true]);
 }
 
-/* Speichert die Einteilung: [{id?, players: [{id, tee?, team?}]}] */
+/* Speichert die Einteilung: [{id?, time?, start?, players: [{id, tee?, team?}]}]. time und start nur, wenn der Flight vom Plan des Tages abweicht */
 function save_flights(string $id, array $d): never
 {
     tx(function () use ($id, $d) {
@@ -500,7 +512,8 @@ function save_flights(string $id, array $d): never
             }
             // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
             if ($rd['format'] !== 'match') usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
-            $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players];
+            $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players,
+                'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')];
         }
         save_round($id, ['flights' => $flights] + $rd);
     });
@@ -551,7 +564,7 @@ function show_round(string $id): array
         if (in_array((int)$s['hole'], $played, true)) $count[$s['unit']] = ($count[$s['unit']] ?? 0) + 1;
     }
     $status = [];
-    foreach ($rd['flights'] as $f) $status[] = ['phones' => (int)($on[$f['code']] ?? 0), 'done' => null, 'units' => []];
+    foreach ($rd['flights'] as $i => $f) $status[] = ['start' => start_of($rd, $i), 'phones' => (int)($on[$f['code']] ?? 0), 'done' => null, 'units' => []];
     $problem = null;
     try {
         check_ready($rd);
@@ -614,7 +627,7 @@ function invite_state(array $root, ?array $p): array
     $r = pick_day($days, true);
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
-    $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
+    $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
@@ -622,8 +635,8 @@ function invite_state(array $root, ?array $p): array
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
             $on = $x['rd']['started'];
-            $out['days'][$k] += ['flight' => $i + 1, 'mates' => array_values(array_map(display_name(...), array_filter($f['players'], fn($x) => $x['id'] !== $p['id']))), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
-            if ($x['id'] === $r['id']) $out['me'] = array_intersect_key($out['days'][$k], ['flight' => 1, 'mates' => 1, 'scorer' => 1, 'card' => 1]) + $out['me'];
+            $out['days'][$k] = ['start' => start_of($x['rd'], $i)] + $out['days'][$k] + ['flight' => $i + 1, 'mates' => array_values(array_map(display_name(...), array_filter($f['players'], fn($x) => $x['id'] !== $p['id']))), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
+            if ($x['id'] === $r['id']) $out['me'] = array_intersect_key($out['days'][$k], ['start' => 1, 'flight' => 1, 'mates' => 1, 'scorer' => 1, 'card' => 1]) + $out['me'];
         }
     }
     return $out + ['code' => pick_day($days, false)['code']];
@@ -716,9 +729,9 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
-        'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
+        'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
-    if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_map(display_name(...), $f['players']), $rd['flights'])];
+    if (!$rd['started']) return $out + ['starts' => array_map(fn($i) => start_of($rd, $i), array_keys($rd['flights'])), 'lineup' => array_map(fn($f) => array_map(display_name(...), $f['players']), $rd['flights'])];
     $units = build_units($rd);
     $scores = load_scores($id);
     foreach ($units as $u) {

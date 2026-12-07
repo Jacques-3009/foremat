@@ -31,6 +31,8 @@ const CLASSES = { W: 'Damen', M: 'Herren' };
 const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N', 'W', 'M', undefined].map(k => [groups?.[k] || CLASSES[k] || '', rows.filter(r => r.class === k)]).filter(x => x[1].length);
 // Zählspiel: Schlagzahl als Hauptwert, dahinter das Ergebnis zu Par
 const shots = (n, par) => `${n} <small class="mute">(${toPar(par)})</small>`;
+// Start {time, tee} als Text, leer solange nichts Besonderes festgelegt ist (keine Uhrzeit, Tee 1)
+const startText = (s, pre = '') => s?.time ? `${pre}${s.time} Uhr, Tee ${s.tee}` : s?.tee > 1 ? `${pre}Tee ${s.tee}` : '';
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
 const byLast = p => p.first ? `${p.last}, ${p.first}` : p.last; // "Müller, Anna"
 // Platz, mit Hinweis, wenn erst das Stechen über die Scorekarte entschieden hat

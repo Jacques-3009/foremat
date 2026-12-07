@@ -313,6 +313,25 @@ ok(adm('POST', f'rounds/{at}/host', {'plays': True})[0] == 409, 'Admin-Turnier')
 ok(adm('GET', f'rounds/{at}')[1]['squad'] == [] and not adm('GET', f'rounds/{at}')[1]['needHost'], 'Turnier vom Admin ohne Organisator')
 adm('DELETE', f'rounds/{at}')
 
+# ---------- Startzeit, Tee Times, Tee 1 oder 10 ----------
+at = adm('POST', 'rounds', dict(body, name='Start', time='09:30', gap=8, startTee=10))[1]['id']
+see = lambda: adm('GET', f'rounds/{at}')[1]
+full = see()['holes'] == 18
+for n in 'ABC':
+    adm('POST', f'rounds/{at}/squad', {'name': n + ' Start', 'hi': 10, 'gender': 'M'})
+ids = [p['id'] for p in see()['squad']]
+lineup = lambda **k: adm('POST', f'rounds/{at}/flights', {'flights': [{'players': [{'id': ids[0]}]}, {'players': [{'id': ids[1]}]}, dict({'players': [{'id': ids[2]}]}, **k)]})[0]
+ok(lineup(time='9:99') == 422 and lineup(start=5) == 422 and lineup(time='09:30', start=1) == 200, 'Tee Time prüfen')
+st = lambda: [(s['start']['time'], s['start']['tee']) for s in see()['status']]
+T10 = 10 if full else 1
+ok(st() == [('09:30', T10), ('09:38', T10), ('09:30', 1)], st())
+v = call('GET', 'live/' + see()['code'])[1]
+ok([x['time'] for x in v['starts']] == ['09:30', '09:38', '09:30'] and call('GET', 'join/' + see()['invite'])[1]['start'] == {'time': '09:30', 'tee': T10}, v)
+ok(adm('PUT', f'rounds/{at}', dict(body, name='Start', time='10:00'))[0] == 200 and st() == [('10:00', T10), ('10:08', T10), ('10:00', 1)], 'Startzeit verschieben')
+ok(adm('PUT', f'rounds/{at}', dict(body, name='Start', time='25:00'))[0] == 422 and adm('PUT', f'rounds/{at}', dict(body, name='Start', startTee=5))[0] == 422, 'falsche Startzeit')
+ok(adm('PUT', f'rounds/{at}', dict(body, name='Start', time=''))[0] == 200 and st()[0][0] is None, 'ohne Startzeit')
+adm('DELETE', f'rounds/{at}')
+
 # ---------- Mehrere Tage, Gesamtwertung, Netto A/B/C ----------
 D = lambda d, **k: dict(dict(date=f'2026-12-{d:02}', course=cid, format='both', scoring='stableford', allowance=0), **k)
 root = o1('POST', 'rounds', dict(name='Reise', netClasses=True, days=[D(10), D(11, format='scramble', scoring='stableford', teamSize=2, counts=True), D(12, format='brutto', scoring='stroke')]))[1]['id']

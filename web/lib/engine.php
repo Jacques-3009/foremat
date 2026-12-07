@@ -103,6 +103,22 @@ function played_holes(array $rd): array
     return range(0, $n - 1);
 }
 
+/* Start eines Flights: Tee Time (null = keine) und Tee 1 oder 10. Ohne eigene Angabe am Flight gilt die Startzeit des Tages plus Abstand je Flight.
+   Ohne $i: Start des Tages. Die Wahl zwischen Tee 1 und 10 gibt es nur bei 18 gespielten Löchern. Auch in static/tournament.js eintragen. */
+function start_of(array $rd, ?int $i = null): array
+{
+    $f = $i === null ? [] : $rd['flights'][$i];
+    $played = played_holes($rd);
+    return ['time' => $f['time'] ?? (($rd['time'] ?? '') === '' ? null : add_minutes($rd['time'], (int)$i * ($rd['gap'] ?? 0))),
+        'tee' => count($played) === 18 ? $f['start'] ?? $rd['startTee'] ?? 1 : $played[0] + 1];
+}
+
+function add_minutes(string $time, int $n): string
+{
+    $m = ((int)substr($time, 0, 2) * 60 + (int)substr($time, 3) + $n + 1440) % 1440;
+    return sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+}
+
 /* Zähleinheiten (Spieler oder Teams mit einem Ball) samt Vorgaben. */
 function build_units(array $rd): array
 {
@@ -293,7 +309,8 @@ function matches(array $rd, array $units, array $scores): array
     foreach (match_groups($rd, $units) as [$a, $b]) {
         $diff = $thru = 0;
         $final = null;
-        foreach ($played as $i => $h) {
+        $first = array_search(start_of($rd, $a[0]['flight'])['tee'] - 1, $played, true); // gezählt wird in gespielter Reihenfolge
+        foreach (array_slice($played, $first, null, true) + $played as $i => $h) {
             $best = [];
             foreach ([$a, $b] as $side) {
                 $vals = [];

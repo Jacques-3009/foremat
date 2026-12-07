@@ -37,6 +37,15 @@ $r = $b(test_round('bestball', [0, 0, 0, 0], [1, 1, 1, 1], 'stroke'), ['p0' => [
 check('Best Ball zu viert', [count($r['netto']), $r['netto'][0]['toPar']], [1, -1]);
 $r = $b(test_round('fourball', [0, 0, 0, 0], [1, 1, 2, 2], 'match'), ['p0' => [5], 'p1' => [4], 'p2' => [3], 'p3' => [6]]);
 check('Fourball als Lochspiel', [$r['matches'][0]['leader'], $r['matches'][0]['status']], [-1, '1 auf']);
+// A gewinnt 10 bis 18 (9 auf), B die Löcher 1 bis 9: ab Tee 10 ist A nach 10 bis 18 nicht durch, am Ende geteilt. Gewinnt A auch Loch 1, ist es dort entschieden
+$rd = ['startTee' => 10] + test_round('fourball', [0, 0, 0, 0], [1, 1, 2, 2], 'match');
+$mine = [3, ...array_fill(0, 8, 5), ...array_fill(0, 9, 3)];
+$sc = ['p0' => $mine, 'p1' => $mine, 'p2' => array_fill(0, 18, 4), 'p3' => array_fill(0, 18, 4)];
+check('Lochspiel ab Tee 10', $b($rd, $sc)['matches'][0]['status'], '10&8');
+check('Lochspiel ab Tee 1', $b(['startTee' => 1] + $rd, $sc)['matches'][0]['status'], '2 auf');
+$rd = ['time' => '23:50', 'gap' => 8, 'flights' => [[], [], ['time' => '09:00', 'start' => 1]]] + $rd;
+check('Tee Times', array_map(fn($i) => start_of($rd, $i), [0, 1, 2]), [['time' => '23:50', 'tee' => 10], ['time' => '23:58', 'tee' => 10], ['time' => '09:00', 'tee' => 1]]);
+check('Start Loch 10 bis 18', start_of(['holes' => 'back', 'time' => '', 'startTee' => 1] + $rd), ['time' => null, 'tee' => 10]);
 $r = $b(test_round('brutto', [30, 0, 20], [1, 1, 1], 'stroke', ['M', 'W', 'M']), ['p0' => [5], 'p1' => [6], 'p2' => [4]]);
 check('Brutto Damen/Herren', array_map(fn($x) => [$x['class'], $x['pos'], $x['name'], $x['toPar']], $r['brutto']), [['W', 1, 'P1', 2], ['M', 1, 'P2', 0], ['M', 2, 'P0', 1]]);
 check('Brutto ohne Netto', isset($r['netto']), false);

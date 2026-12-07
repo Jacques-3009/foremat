@@ -85,10 +85,13 @@ function live(code, pg, mode) {
     <table>${s.log.map(l => `<tr><td>Loch ${l.hole}</td><td>${l.name ? esc(l.name) : '<span class="mute">geteilt, wandert weiter</span>'}</td><td class="n">${l.name ? l.skins : ''}</td></tr>`).join('')
       || '<tr><td>Ein Skin wird vergeben, sobald alle das Loch eingetragen haben.</td></tr>'}</table>`;
 
+  // Löcher in gespielter Reihenfolge, beim Start an Tee 10 zuerst 10 bis 18
+  const order = () => { const k = Math.max(0, st.played.indexOf((st.start?.tee || 1) - 1)); return [...st.played.slice(k), ...st.played.slice(0, k)]; };
+
   function entry() {
     const i = st.played.indexOf(hole), h = st.course.holes[hole], n = st.played.length;
     const lens = [...new Map(st.units.filter(u => u.lengths[hole]).map(u => [u.tee, u.lengths[hole]]))];
-    return `<div class="holes">${st.played.map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}, Par ${st.course.holes[x].par}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}"><span>${x + 1}<small>Par ${st.course.holes[x].par}</small></span></button>`).join('')}</div>
+    return `<div class="holes">${order().map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}, Par ${st.course.holes[x].par}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}"><span>${x + 1}<small>Par ${st.course.holes[x].par}</small></span></button>`).join('')}</div>
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
       <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${esc(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
@@ -132,10 +135,10 @@ function live(code, pg, mode) {
     $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
     Theme.apply(st.theme);
-    const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
-    if (st.state === 'draft') return draw(`${title}${hostLine(st.host)}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join('<br>')}</div>`).join('')}`);
+    const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}${startText(st.start, ', Start ')}` : ''}</p>`;
+    if (st.state === 'draft') return draw(`${title}${hostLine(st.host)}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}${startText(st.starts?.[i], ': ')}</h3>${f.map(esc).join('<br>')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
-    if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
+    if (hole === null || !st.played.includes(hole)) hole = order().find(h => !full(h)) ?? order()[0];
     draw(`${title}${st.flight ? '' : hostLine(st.host)}
     ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
