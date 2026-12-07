@@ -7,6 +7,7 @@ function live(code, pg, fix = false) {
   const queue = load(Q, {});
   let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
 
+  let changed = false, done = false; // Korrektur: etwas geändert / Meldung nach „Fertig“ zeigen
   const fixing = () => fix && !!st.user?.org;
   const closed = () => st.finished || (st.card && st.card.state !== 'open');
   const locked = () => closed() && !fixing();
@@ -48,6 +49,7 @@ function live(code, pg, fix = false) {
   }
 
   function set(u, h, v, soft) {
+    if (fixing() && closed()) changed = true;
     const k = u.id + '|' + h, prev = queue[k];
     // wird gerade noch die vorige Eingabe gesendet, merken wir uns deren Wert (siehe base in save_scores)
     queue[k] = { strokes: v, t: Date.now(), ...(soft ? { soft } : {}), ...(prev?.sent ? { base: prev.strokes } : prev && 'base' in prev ? { base: prev.base } : {}) };
@@ -109,7 +111,7 @@ function live(code, pg, fix = false) {
     const login = `<p>Dafür brauchst du deinen eigenen Login.</p><a class="btn" href="#/einladung/${esc(st.invite)}">Mit E-Mail und HCPI anmelden</a>`;
     const org = u?.org, change = org ? '<button class="sec" data-act="fix">Scores korrigieren</button>' : btn('reopen', 'Korrigieren', 'sec'), note = c.corrected ? ' Vom Organisator korrigiert.' : '';
     if (fixing() && closed()) return `<div class="result"><h3>Scores korrigieren</h3><p>Wähle das Loch und ändere den Wert. Jede Änderung gilt sofort und erscheint in der Rangliste.${c.state === 'confirmed' ? ' Das Ergebnis bleibt bestätigt und bekommt den Vermerk „Vom Organisator korrigiert“.' : ''}</p>${pending ? '<p class="mute">Wird gesendet …</p>' : '<button class="good" data-act="fixed">Fertig</button>'}</div>`;
-    if (st.finished && c.state === 'open') return org ? `<div class="result"><p>Dieses Ergebnis wurde nicht gespeichert.</p>${change}</div>` : '';
+    if (st.finished && c.state === 'open') return org ? `<div class="result"><p>Die Spieler haben dieses Ergebnis nicht bestätigt.</p>${change}</div>` : '';
     if (c.state === 'confirmed') return `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3><p>Gespeichert von ${esc(c.by)}, bestätigt von ${esc(c.ok)}.${note}</p>${org ? change : ''}</div>`;
     if (c.state === 'saved') return `<div class="result"><h3>Ergebnis gespeichert</h3><p>Gespeichert von ${esc(c.by)}.${note} ${c.canConfirm ? 'Bitte vergleiche die Scorekarte und bestätige das Ergebnis.' : 'Jetzt muss es ein anderer Spieler aus dem Flight mit seinem eigenen Login bestätigen.'}</p>
       ${c.canConfirm ? card() : ''}${st.state !== 'live' ? org ? change : '' : u?.name ? `<div class="row">${c.canConfirm ? btn('confirm', 'Ergebnis bestätigen', 'good') : ''}${change}${org && !c.canConfirm ? btn('override', 'Als Organisator bestätigen', 'sec') : ''}</div>` : login}</div>`;
@@ -128,7 +130,7 @@ function live(code, pg, fix = false) {
     draw(`${title}
     ${st.finished ? '<div class="note">Das Turnier ist beendet.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
-    ${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}`);
+    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}`);
   }
 
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
@@ -146,8 +148,8 @@ function live(code, pg, fix = false) {
     inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
     dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
     par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
-    fix: () => { fix = true; tab = 'entry'; show(); scrollTo(0, 0); },
-    fixed: () => { fix = false; show(); scrollTo(0, 0); toast('Korrektur gespeichert.'); },
+    fix: () => { fix = true; changed = done = false; tab = 'entry'; show(); scrollTo(0, 0); },
+    fixed: () => { fix = false; done = changed; show(); scrollTo(0, 0); },
     card: async b => {
       const what = b.dataset.do;
       if (what === 'override' && !confirm('Als Organisator bestätigen? Das ist nur gedacht, wenn kein anderer Spieler aus dem Flight einen Login hat.')) return;
