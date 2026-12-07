@@ -209,6 +209,11 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
 .sheethead .tlogo{max-width:200px;max-height:90px;padding:0;margin:0}
 .sheet h3{margin:18px 0 4px}
 .sheet td,.sheet th{padding:5px 6px}
+.starts th{background:var(--navy);color:#fff;border-bottom:4px solid var(--accent)}
+.starts tbody:nth-of-type(odd) td{background:var(--sand-l)}
+.starts tbody{border-bottom:2px solid var(--navy)}
+.starts td[rowspan]{vertical-align:top}
+.starts .time{font-weight:700;color:var(--navy);font-size:1.15em;white-space:nowrap}
 @media(max-width:600px){.sheet{padding:14px;overflow-x:auto}.sheethead .tlogo{max-width:110px}}
 @media print{
   @page{size:A4;margin:14mm 12mm}
@@ -223,11 +228,11 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
   .winners{padding:0 14px 10px}
   .winners td{padding:1px 6px}
   .winners th{padding:5px 6px 1px}
-  .sheet tr,.winners{break-inside:avoid}
+  .sheet tr,.starts tbody,.winners{break-inside:avoid}
   .sheet h3{break-after:avoid}
   .winners .grid{grid-template-columns:1fr 1fr}
   .winners h2{margin:0 -14px 8px;padding:5px 14px}
   .pos{min-width:19px;height:19px;font-size:10pt}
   .rank th{border-bottom-width:3px}
-  .winners,.sheethead,.rank{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .winners,.sheethead,.rank,.starts{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

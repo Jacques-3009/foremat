@@ -1,5 +1,13 @@
 'use strict';
 // Druckansicht: Tageswertungen und Gesamtwertung auf A4, zum Drucken oder Speichern als PDF. Nutzt die Helfer aus app.js.
+const printHelp = '<p class="mute" style="margin-top:12px">Es öffnet sich der Druckdialog. Wähle dort als Drucker „Als PDF speichern“ oder deinen Drucker. Auf dem iPhone tippst du in der Vorschau auf Teilen und dann auf „In Dateien sichern“.</p><h2>Vorschau</h2>';
+// der Seitentitel wird zum vorgeschlagenen Dateinamen
+async function printPage(title) {
+  document.title = title.replace(/[\\/:*?"<>|]/g, ' ');
+  await Promise.all([...app.querySelectorAll('.sheet img')].map(i => i.decode().catch(() => {})));
+  window.print();
+}
+
 async function printView(pg, code) {
   const now = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
   let total, days;
@@ -42,19 +50,35 @@ async function printView(pg, code) {
   function show() {
     const box = (id, t) => `<label class="check"><input type="checkbox" data-change="pick" data-id="${id}"${pick.has(id) ? ' checked' : ''}><span>${t}</span></label>`;
     draw(`<div class="noprint"><h1>PDF und Drucken</h1>${days.length ? `${many ? `<div class="card sand"><h3>Was soll enthalten sein?</h3>${days.map(d => box(d.id, `Tageswertung Tag ${d.nr}, ${fdate(d.date)}, ${esc(d.course)}`)).join('')}${total.netto || total.brutto ? box('total', 'Gesamtwertung') : ''}</div>` : ''}
-      <div class="row"><button data-act="print"${pick.size ? '' : ' disabled'}>Als PDF speichern oder drucken</button><a class="btn sec" href="#/live/${esc(code)}/tag">Zurück zur Rangliste</a></div>
-      <p class="mute" style="margin-top:12px">Es öffnet sich der Druckdialog. Wähle dort als Drucker „Als PDF speichern“ oder deinen Drucker. Auf dem iPhone tippst du in der Vorschau auf Teilen und dann auf „In Dateien sichern“.</p><h2>Vorschau</h2>` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
+      <div class="row"><button data-act="print"${pick.size ? '' : ' disabled'}>Als PDF speichern oder drucken</button><a class="btn sec" href="#/live/${esc(code)}/tag">Zurück zur Rangliste</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
     ${pick.has('total') ? sheet('Gesamtwertung', `${fdate(total.days[0].date)} bis ${fdate(total.days.at(-1).date)}, ${total.days.length} Tage`, total.state === 'done', total.host, totalBody()) : ''}
     ${days.filter(d => pick.has(d.id)).map(d => sheet(many ? `Tageswertung Tag ${d.nr}` : 'Ergebnisse', `${fdate(d.date)}, ${esc(d.course)}, ${esc(d.st.format)}`, d.st.finished, d.st.host, dayBody(d.st))).join('')}`);
   }
   Object.assign(acts, {
     pick: el => { pick[el.checked ? 'add' : 'delete'](el.dataset.id); show(); },
-    print: async () => {
-      // der Seitentitel wird zum vorgeschlagenen Dateinamen
-      document.title = `${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`.replace(/[\\/:*?"<>|]/g, ' ');
-      await Promise.all([...app.querySelectorAll('.sheet img')].map(i => i.decode().catch(() => {})));
-      window.print();
-    },
+    print: () => printPage(`${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`),
   });
   show();
+}
+
+// Startliste eines Turniertages zum Aushängen, nach Startzeit sortiert. Ohne HCPI und E-Mail: Dafür gilt die Einwilligung der Spieler nicht.
+async function startList(pg, id) {
+  const d = await api('rounds/' + id);
+  if (pg !== page) return;
+  const r = d.round, f = me.formats[r.format], many = d.days.length > 1, host = d.squad.find(p => p.host);
+  const list = r.flights.map((x, i) => ({ ...x, nr: i + 1, ...d.status[i] })).sort((a, b) => (a.start.time || '99').localeCompare(b.start.time || '99') || a.start.tee - b.start.tee || a.nr - b.nr);
+  const timed = list.some(x => x.start.time), teams = f.team && r.teamSize !== 4, oneBall = f.kind === 'oneball', tee = p => esc(r.course.tees.find(t => t.id === p.tee)?.name);
+  // Vorgabe je Spieler, bei einem Ball im Team eine gemeinsame
+  const ph = (x, p, j) => {
+    if (f.gross) return '';
+    if (!oneBall) return `<td class="n">${x.units[j] ? hcp(x.units[j].ph) : '–'}</td>`;
+    const mates = x.players.filter(q => q.team === p.team), nr = [...new Set(x.players.map(q => q.team))].indexOf(p.team);
+    return mates[0] === p ? `<td class="n" rowspan="${mates.length}">${x.units[nr] ? hcp(x.units[nr].ph) : '–'}</td>` : '';
+  };
+  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td><strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong></td>${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
+  Theme.apply(r.theme);
+  draw(`<div class="noprint"><h1>Startliste</h1>${list.length ? '' : '<p>Es sind noch keine Flights eingeteilt.</p>'}<div class="row">${list.length ? '<button data-act="print">Als PDF speichern oder drucken</button>' : ''}<a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${list.length ? printHelp : ''}</div>
+  ${list.length ? `<article class="sheet"><header class="sheethead"><div><h1>${esc(r.name)}</h1><h2>Startliste${many ? ` Tag ${d.nr}` : ''}</h2><p>${fdate(r.date)}, ${esc(r.course.name)}<br>${esc(f.name)}${host ? `<br>Organisator: ${esc(host.name)}` : ''}</p></div>${logoImg(r.logo)}</header>
+    <table class="starts"><thead><tr>${timed ? '<th>Tee Time</th>' : ''}<th>Tee</th><th class="n">Flight</th><th>Name</th>${teams ? '<th>Team</th>' : ''}<th>Abschlag</th>${f.gross ? '' : '<th class="n">Vorgabe</th>'}</tr></thead>${list.map(x => `<tbody>${x.players.map((p, j) => row(x, p, j)).join('')}</tbody>`).join('')}</table></article>` : ''}`);
+  acts.print = () => printPage(`${r.name} Startliste${many ? ` Tag ${d.nr}` : ''}`);
 }
