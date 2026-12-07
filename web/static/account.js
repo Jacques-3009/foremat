@@ -126,7 +126,7 @@ async function admin(pg) {
         if (!file) return;
         const b = await file.text().then(JSON.parse).catch(() => null);
         if (b?.app !== 'Foremat' || !Array.isArray(b.courses)) throw new Error('Das ist keine Foremat-Sicherung.');
-        const key = c => c.name.toLowerCase() + c.country, have = (await api('courses')).map(key), add = b.courses.filter(c => c.id !== 'demo' && !have.includes(key(c)));
+        const key = c => c.name.toLowerCase() + c.country, have = (await api('courses')).map(key), add = b.courses.filter(c => !isDemo(c) && !have.includes(key(c)));
         for (const c of add) await post('courses', c);
         toast(add.length ? `${count(add.length, 'Golfplatz', 'Golfplätze')} übernommen.` : 'Alle Plätze aus der Sicherung sind schon vorhanden.');
       } catch (e) { toast(e.message); }

@@ -36,6 +36,12 @@ function save_course(array $d, string $id): array
     return $c;
 }
 
+/* Der mitgelieferte Beispielplatz. Wird er zu einem echten Platz umbenannt, zählt er nicht mehr dazu. */
+function is_demo(array $c): bool
+{
+    return $c['id'] === 'demo' && str_starts_with($c['name'], 'Beispielplatz');
+}
+
 function get_course(string $id): ?array
 {
     $r = row('SELECT json FROM foremat_courses WHERE id=?', [$id]);

@@ -19,7 +19,7 @@ async function roundForm(pg, id) {
   const F = me.formats, course = () => list.find(c => c.id === S.course);
   if (old) S = { ...old.round, country: old.round.course.country, course: old.round.course.id };
   else {
-    const c = list.find(c => c.id !== 'demo') || list[0], now = new Date();
+    const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
     S = { name: '', date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all' };
   }
   const ask = `mailto:${me.adminMail}?subject=${encodeURIComponent('Foremat: Golfplatz fehlt')}&body=${encodeURIComponent('Hallo,\n\nbitte legt diesen Golfplatz an:\n\nName:\nLand:\n\nScorekarte und Vorgabentabelle hänge ich an, falls vorhanden.\n\nViele Grüße')}`;

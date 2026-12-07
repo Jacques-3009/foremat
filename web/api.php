@@ -78,7 +78,7 @@ function handle(string $method, string $a, string $b, string $c): never
         // Golfplätze
         case 'GET courses':
             $list = array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses'));
-            if (who()['role'] === 'org') $list = array_filter($list, fn($x) => $x['id'] !== 'demo');
+            if (who()['role'] === 'org') $list = array_filter($list, fn($x) => !is_demo($x));
             usort($list, fn($x, $y) => strcasecmp($x['name'], $y['name']));
             out($list);
         case 'POST courses':

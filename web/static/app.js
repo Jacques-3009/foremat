@@ -96,6 +96,7 @@ async function courses(pg) {
   draw(`<h1>Golfplätze</h1><p><a class="btn" href="#/platz/neu">Golfplatz anlegen</a></p>` + (COUNTRIES.filter(k => list.some(c => c.country === k)).map(k => `<h2>${esc(country(k))}</h2>` +
     list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => esc(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
 }
+const isDemo = c => c.id === 'demo' && c.name.startsWith('Beispielplatz'); // wie is_demo() in lib/courses.php
 const newTee = (n, o = {}) => ({ id: uid(), name: '', gender: '', cr: '', slope: '', par: '', lengths: Array(n).fill(''), table: [], ...o });
 const teeState = (t, n) => newTee(n, { id: t.id || uid(), name: t.name, gender: t.gender || '', cr: dec(t.cr), slope: t.slope ?? '', par: t.par ?? '',
   lengths: t.lengths?.length === n ? [...t.lengths] : Array(n).fill(''), table: (t.table || []).map(r => ({ from: hcp(r.from), to: hcp(r.to), ch: hcp(r.ch) })) });
