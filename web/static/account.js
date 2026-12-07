@@ -16,9 +16,9 @@ const STATE = { draft: 'in Vorbereitung', live: 'läuft', pause: 'nächster Tag 
 const liveButton = code => `<a class="livebtn" href="#/live/${esc(code)}"><i></i>Live</a>`;
 
 function home() {
-  const adm = me.role === 'admin';
+  const adm = me.role === 'admin', mine = load('mine', []);
   draw(`<section class="hero"><h1>Jeder Platz. Jedes Spiel.</h1><p>Gib den Code deines Turniers ein oder öffne den Einladungslink, den du bekommen hast.</p>
-  <form data-submit="join"><input name="code" aria-label="Code des Turniers" placeholder="Code" autocapitalize="characters" autocomplete="off" required><button>Öffnen</button></form></section>
+  <form data-submit="join"><input name="code" aria-label="Code des Turniers" placeholder="Code" autocapitalize="characters" autocomplete="off" required><button>Öffnen</button></form></section>${mine.length ? `<h2>Deine Einladungen</h2>${mine.map(x => `<div class="card row between"><div><h3>${esc(x.name)}</h3><span class="mute">${fdate(x.date)}</span></div><a class="btn" href="#/einladung/${esc(x.code)}">Zum Turnier</a></div>`).join('')}` : ''}
   ${me.role ? `<div class="row"><a class="btn" href="#/neu">Neues Turnier anlegen</a><a class="btn sec" href="#/turniere">${adm ? 'Alle Turniere' : 'Meine Turniere'}</a>${adm ? '<a class="btn sec" href="#/admin">Admin-Ansicht</a>' : ''}</div>`
     : `<h2>Dein eigenes Turnier</h2><p>Registriere dich als Organisator, wähle Golfplatz und Spielform und lade deine Spielpartner per Link ein.</p>
       <div class="row"><a class="btn" href="#/registrieren">Als Organisator registrieren</a><a class="btn sec" href="#/anmelden">Anmelden</a></div>`}

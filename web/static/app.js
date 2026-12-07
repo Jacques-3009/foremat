@@ -270,6 +270,9 @@ async function courseForm(pg, id) {
   show();
 }
 
+// iPhone/iPad: ohne Manifest öffnet das Symbol auf dem Home-Bildschirm genau die Seite, auf der es angelegt wurde (das Turnier).
+// Das ist dort nötig, weil das Symbol einen eigenen Speicher hat und die zuletzt geöffneten Turniere nicht kennt.
+if ('standalone' in navigator) $('link[rel=manifest]')?.remove();
 addEventListener('hashchange', route);
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();

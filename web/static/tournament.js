@@ -181,7 +181,14 @@ ${many() ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}\n📍 ${x.course}
 Meldet euch bitte hier mit E-Mail und aktuellem HCPI an:
 ${url}
 
-Über den Link tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live. Eine App braucht ihr nicht.
+Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
+
+📲 *Tipp: Foremat auf den Homebildschirm legen*
+So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
+1. Link öffnen (iPhone: Safari, Android: Chrome)
+2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
+    Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
+3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
 
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
   const invite = () => {
@@ -332,8 +339,12 @@ function totalView(pg, code) {
 async function invitation(pg, code) {
   code = code.toUpperCase();
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
-  let d = await get();
+  // zuletzt geöffnete Einladungen für die Startseite, dort landet man über das Symbol auf dem Homebildschirm
+  const others = () => load('mine', []).filter(x => x.code !== code);
+  let d;
+  try { d = await get(); } catch (e) { if (e.status === 404) save('mine', others()); throw e; }
   if (pg !== page) return;
+  save('mine', [{ code, name: d.name, date: d.days[0].date }, ...others()].slice(0, 5));
   const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1>${d.days.length > 1 ? `<p>${d.days.map(x => `<strong>Tag ${x.nr}</strong>, ${fdate(x.date)}: ${esc(x.course)}, ${esc(x.format)}`).join('<br>')}</p>` : `<p>${fdate(d.date)}, ${esc(d.course)}, ${esc(country(d.country))}<br>${esc(d.format)}: ${esc(d.info)}</p>`}</section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
@@ -359,7 +370,7 @@ async function invitation(pg, code) {
       scrollTo(0, 0);
     }),
     hi: submit(async f => { await api(`join/${code}/me`, { method: 'POST', body: { hi: num(f.elements.hi.value) }, player: load(K, '') }); toast('HCPI gespeichert.'); await reload(); }),
-    leave: async () => { if (confirm('Wirklich vom Turnier abmelden?')) { await api(`join/${code}/me`, { method: 'POST', body: { leave: true }, player: load(K, '') }); localStorage.removeItem(K); await reload(); } },
+    leave: async () => { if (confirm('Wirklich vom Turnier abmelden?')) { await api(`join/${code}/me`, { method: 'POST', body: { leave: true }, player: load(K, '') }); localStorage.removeItem(K); save('mine', others()); await reload(); } },
   });
   show();
   // nur angemeldete Spieler warten hier auf Einteilung und Start
