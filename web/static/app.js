@@ -25,8 +25,8 @@ const logoImg = (logo, cls = '') => logo ? `<img class="tlogo ${cls}" src="api.p
 // Umschalter zwischen Turniertagen und Gesamtwertung
 const dayTabs = (days, active, href, total) => days?.length > 1 ? `<div class="days" role="navigation" aria-label="Turniertage">${days.map(d => `<a href="${href(d)}"${d.id === active ? ' class="on" aria-current="page"' : ''}>Tag ${d.nr}<small>${d.state === 'live' ? '<b class="off-air">live</b>' : d.state === 'done' ? 'beendet' : fdate(d.date).slice(0, 6)}</small></a>`).join('')}${total ? `<a href="${total}"${active === 'total' ? ' class="on" aria-current="page"' : ''}>Gesamt<small>Wertung</small></a>` : ''}</div>` : '';
 const CLASSES = { W: 'Damen', M: 'Herren' };
-// teilt eine Rangliste in ihre Klassen: Netto A/B/C oder Damen/Herren
-const byClass = (rows, groups) => ['A', 'B', 'C', 'W', 'M', undefined].map(k => [groups?.[k] || CLASSES[k] || '', rows.filter(r => r.class === k)]).filter(x => x[1].length);
+// teilt eine Rangliste in ihre Klassen (Reihenfolge wie rank_classes in lib/engine.php)
+const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N', 'W', 'M', undefined].map(k => [groups?.[k] || CLASSES[k] || '', rows.filter(r => r.class === k)]).filter(x => x[1].length);
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;

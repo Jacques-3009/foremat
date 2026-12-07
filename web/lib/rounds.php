@@ -49,7 +49,7 @@ function root_id(array $r): string
 function days(string $root, bool $lock = false): array
 {
     $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true), 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
-    foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false]; // Turniere aus älteren Versionen
+    foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false, 'netJoint' => $d['rd']['netClasses'] ?? false]; // Turniere aus älteren Versionen
     unset($d);
     usort($list, fn($a, $b) => [$a['rd']['date'], (int)$a['created'], $a['id']] <=> [$b['rd']['date'], (int)$b['created'], $b['id']]);
     return $list;
@@ -117,6 +117,7 @@ function settings(array $d, ?array $old = null): array
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
         'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null,
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
+    $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
     $teams = $old && ($old['format'] !== $format || $old['teamSize'] !== $rd['teamSize']);
@@ -133,7 +134,7 @@ function settings(array $d, ?array $old = null): array
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $root = null;
     tx(function () use ($list, &$root) {
@@ -157,7 +158,7 @@ function add_day(string $id, array $d): never
         $root = my_round(root_id(my_round($id)), true);
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
-        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1]);
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1]);
         $new = insert_day(['logo' => $root['rd']['logo'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -172,7 +173,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -565,27 +566,36 @@ function live_state(string $id, ?string $flight, int $known = 0): array
 
 // ---------- Netto-Klassen und Gesamtwertung ----------
 
-/* Teilt die Spieler nach gemeldetem HCPI in drei gleich große Klassen. Die Einteilung gilt für alle Tage gleich.
-   Es zählt der HCPI vom ersten Einsatz des Spielers; wer denselben HCPI hat, kommt in dieselbe Klasse. */
+/* Einteilung der Netto-Wertung, für alle Tage gleich. Ohne Einstellung (Damen und Herren getrennt, keine Klassen): null.
+   Klassen A/B/C sind Drittel nach gemeldetem HCPI, bei getrennter Wertung für Damen und Herren einzeln gebildet.
+   Es zählt der HCPI vom ersten Einsatz des Spielers; wer denselben HCPI hat, kommt in dieselbe Klasse.
+   Schlüssel: N (alle gemeinsam), A/B/C (gemeinsam), WA…MC (getrennt) */
 function net_groups(array $days, array $squad = []): ?array
 {
-    if (!($days[0]['rd']['netClasses'] ?? false)) return null;
-    $hi = [];
+    ['netClasses' => $classes, 'netJoint' => $joint] = $days[0]['rd'];
+    if (!$classes && !$joint) return null;
+    $people = [];
     foreach ($days as $d) {
-        foreach ($d['rd']['flights'] as $f) foreach ($f['players'] as $p) $hi[$p['id']] ??= (float)$p['hi'];
+        foreach ($d['rd']['flights'] as $f) foreach ($f['players'] as $p) $people[$p['id']] ??= $p;
     }
-    if (!$hi) $hi = array_column($squad, 'hi', 'id'); // noch keine Flights: Vorschau aus dem Kader
-    $sorted = array_values($hi);
-    sort($sorted);
-    $map = $range = [];
-    foreach ($hi as $id => $v) {
-        $k = 'ABC'[intdiv(3 * array_search($v, $sorted, true), count($sorted))];
-        $map[$id] = $k;
-        $range[$k][] = $v;
+    if (!$people) $people = array_column($squad, null, 'id'); // noch keine Flights: Vorschau aus dem Kader
+    if (!$classes) return ['map' => array_fill_keys(array_keys($people), 'N'), 'labels' => ['N' => '']];
+    $map = $labels = [];
+    foreach ($joint ? [''] : ['W', 'M'] as $g) {
+        $hi = array_map(fn($p) => (float)$p['hi'], array_filter($people, fn($p) => $g === '' || $p['gender'] === $g));
+        $sorted = array_values($hi);
+        sort($sorted);
+        $range = [];
+        foreach ($hi as $id => $v) {
+            $k = $g . 'ABC'[intdiv(3 * array_search($v, $sorted, true), count($sorted))];
+            $map[$id] = $k;
+            $range[$k][] = $v;
+        }
+        ksort($range);
+        foreach ($range as $k => $v) {
+            $labels[$k] = ['' => '', 'W' => 'Damen ', 'M' => 'Herren '][$g] . 'Netto ' . substr($k, -1) . ' (HCPI ' . fmt_hcp(min($v)) . (min($v) === max($v) ? '' : ' bis ' . fmt_hcp(max($v))) . ')';
+        }
     }
-    ksort($range);
-    $labels = [];
-    foreach ($range as $k => $v) $labels[$k] = "Netto $k (HCPI " . fmt_hcp(min($v)) . (min($v) === max($v) ? '' : ' bis ' . fmt_hcp(max($v))) . ')';
     return ['map' => $map, 'labels' => $labels];
 }
 

@@ -256,6 +256,21 @@ tot = call('GET', f"total/{t['days'][2]['code']}")[1]
 net = {x['name']: (x['class'], x['pos'], x['sort'], x['days']) for x in tot['netto']['rows']}
 ok(net == {'S0': ('A', 1, 72, {'1': 36, '2': 36}), 'S1': ('A', 2, 54, {'1': 18, '2': 36}), 'S3': ('B', 1, 54, {'1': 36, '2': 18}), 'S2': ('B', 2, 36, {'1': 18, '2': 18}), 'S4': ('C', 1, 18, {'1': 18}), 'S5': ('C', 2, 0, {'1': 0})}, net)
 ok('example.org' not in str(tot) and S[0] not in str(tot) and tot['state'] == 'live', 'keine internen Daten')
+# Damen und Herren getrennt oder gemeinsam, mit und ohne Klassen (S0, S2, S4 Herren; S1, S3, S5 Damen)
+def net_mode(**k):
+    o1('PUT', f'rounds/{day[1]}', D(11, name='Reise', format='scramble', scoring='stableford', teamSize=2, counts=True, **k))
+    b = call('GET', f"live/{t['days'][0]['code']}")[1]
+    g = call('GET', f"total/{t['days'][0]['code']}")[1]
+    return [(x['class'], x['name'], x['pos']) for x in b['board']['netto']], [(x['class'], x['name']) for x in g['netto']['rows']], b.get('groups')
+
+
+d1, dg, lab = net_mode(netClasses=True, netJoint=False)
+ok(d1 == [('WA', 'S1', 1), ('WB', 'S3', 1), ('WC', 'S5', 1), ('MA', 'S0', 1), ('MB', 'S2', 1), ('MC', 'S4', 1)] and [x[0] for x in dg] == ['WA', 'WB', 'WC', 'MA', 'MB', 'MC'] and lab['WA'] == 'Damen Netto A (HCPI 8)', (d1, dg, lab))
+d1, dg, lab = net_mode(netClasses=False, netJoint=True)
+ok({x[0] for x in d1 + dg} == {'N'} and [x[2] for x in d1] == [1, 1, 3, 3, 3, 6] and [x[1] for x in dg][0] == 'S0', (d1, dg))
+d1, dg, lab = net_mode(netClasses=False, netJoint=False)
+ok([x[0] for x in d1] == list('WWWMMM') and [x[0] for x in dg] == list('WWWMMM') and lab is None, (d1, dg))
+ok(net_mode(netClasses=True, netJoint=True)[2]['A'].startswith('Netto A'), 'gemeinsam mit Klassen')
 # neuer HCPI wirkt nicht auf den beendeten Tag und nicht auf die Klassen
 o1('POST', f'rounds/{day[1]}/squad', dict(id=S[0], name='S0', hi=40, gender='M', email='s0@example.org'))
 x = [o1('GET', f'rounds/{q}')[1] for q in day]

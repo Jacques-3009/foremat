@@ -190,7 +190,7 @@ function scoring_of(array $rd): string
     return is_array($s) ? $rd['scoring'] : $s;
 }
 
-/* $rd['groups']: Netto-Klassen (Spieler-ID => A, B oder C). $ids: Spieler-IDs für die Gesamtwertung mitliefern */
+/* $rd['groups']: Netto-Klassen (Spieler-ID => Schlüssel aus net_groups). $ids: Spieler-IDs für die Gesamtwertung mitliefern */
 function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = false): array
 {
     $pair = FORMATS[$rd['format']]['kind'] === 'pair';
@@ -231,7 +231,7 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
 function rank_classes(array $rows, bool $high): array
 {
     $out = [];
-    foreach (['A', 'B', 'C', 'W', 'M', null] as $c) array_push($out, ...rank_rows(array_values(array_filter($rows, fn($r) => ($r['class'] ?? null) === $c)), $high));
+    foreach (['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N', 'W', 'M', null] as $c) array_push($out, ...rank_rows(array_values(array_filter($rows, fn($r) => ($r['class'] ?? null) === $c)), $high));
     return $out;
 }
 

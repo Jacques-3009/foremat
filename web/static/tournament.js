@@ -51,11 +51,11 @@ async function roundForm(pg, id, add = false) {
   const plus = date => { const d = new Date(date + 'T12:00'); d.setDate(d.getDate() + 1); return isNaN(d) ? '' : d.toISOString().slice(0, 10); };
   const fromRound = r => ({ date: r.date, country: r.course.country, course: r.course.id, format: r.format, scoring: r.scoring, teamSize: r.teamSize, allowance: r.allowance, holes: r.holes, counts: r.counts });
   if (old) {
-    S = { name: old.round.name, logo: old.round.logo, netClasses: old.round.netClasses, days: [fromRound(old.round)] };
+    S = { name: old.round.name, logo: old.round.logo, netClasses: !!old.round.netClasses, netJoint: old.round.netJoint ?? !!old.round.netClasses, days: [fromRound(old.round)] };
     if (add) S.days[0].date = plus(old.days.at(-1).date);
   } else {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
-    S = { name: '', netClasses: false, days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
+    S = { name: '', netClasses: false, netJoint: false, days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
   }
   let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
   const ask = `mailto:${me.adminMail}?subject=${encodeURIComponent('Foremat: Golfplatz fehlt')}&body=${encodeURIComponent('Hallo,\n\nbitte legt diesen Golfplatz an:\n\nName:\nLand:\n\nScorekarte und Vorgabentabelle hänge ich an, falls vorhanden.\n\nViele Grüße')}`;
@@ -85,7 +85,7 @@ async function roundForm(pg, id, add = false) {
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
     <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste.</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
     <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div></div>
-    ${net ? `<h2>Netto-Wertung</h2><label class="check"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Netto A, B und C</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI automatisch in drei gleich große Gruppen, Damen und Herren gemeinsam. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>` : ''}`}
+    ${net ? `<h2>Netto-Wertung</h2><div class="grid"><label>Damen und Herren<select data-change="joint">${opt('', 'getrennt werten', S.netJoint ? '1' : '')}${opt('1', 'gemeinsam werten', S.netJoint ? '1' : '')}</select></label></div><label class="check" style="margin-top:12px"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Netto A, B und C</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI automatisch in drei gleich große Gruppen${S.netJoint ? ', Damen und Herren gemeinsam' : ', für Damen und Herren jeweils einzeln'}. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>` : ''}`}
     ${S.days.map(dayFields).join('')}
     <p style="margin-top:12px">${me.role === 'admin' ? 'Ein Golfplatz fehlt? <a href="#/platz/neu">Golfplatz anlegen</a>' : `Ein Golfplatz fehlt? Neue Plätze legt der Admin an. Schreib eine E-Mail an <a href="${esc(ask)}">${esc(me.adminMail)}</a>, am besten mit Scorekarte und Vorgabentabelle.`}</p>
     <div class="row" style="margin-top:28px"><button data-act="save" data-wait>${add ? 'Tag hinzufügen' : edit ? 'Änderungen speichern' : 'Turnier anlegen'}</button><a class="btn sec" href="#/${id ? 'turnier/' + id : 'turniere'}">Abbrechen</a></div>`);
@@ -95,6 +95,7 @@ async function roundForm(pg, id, add = false) {
     logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l; show(); } } catch (e) { toast(e.message); } },
     noLogo: () => { logo = null; show(); },
     net: el => { S.netClasses = el.checked; show(); },
+    joint: el => { S.netJoint = !!el.value; show(); },
     count: el => { const n = +el.value; while (S.days.length < n) { const last = S.days.at(-1); S.days.push({ ...last, date: plus(last.date) }); } S.days.length = n; show(); },
     dropDay: b => { S.days.splice(b.dataset.i, 1); show(); },
     counts: on((d, _, el) => { d.counts = el.checked; }),
@@ -110,7 +111,7 @@ async function roundForm(pg, id, add = false) {
         if (!c) throw new Error(`Bitte einen Golfplatz wählen${S.days.length > 1 ? ` (Tag ${i + 1})` : ''}.`);
         return { date: d.date, course: d.course, format: d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts };
       });
-      const rid = (await (fresh ? post('rounds', { name, netClasses: S.netClasses, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, ...days[0] } }))).id;
+      const rid = (await (fresh ? post('rounds', { name, netClasses: S.netClasses, netJoint: S.netJoint, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, ...days[0] } }))).id;
       if (logo !== undefined && (logo || S.logo)) await post(`rounds/${rid}/logo`, { png: logo && logo.split(',')[1] }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
@@ -136,7 +137,7 @@ async function roundView(pg, id) {
     return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div></div>`;
   };
-  const squad = () => `<h2>Kader (${d.squad.length})</h2>${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.groups ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(p.name)}</strong></td><td class="n">${hcp(p.hi)}</td><td>${p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.groups ? `<td>${d.groups.map[p.id] || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="edit" data-p="${p.id}">Ändern</button> <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button></td></tr>`).join('')}</table></div>${d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
+  const squad = () => `<h2>Kader (${d.squad.length})</h2>${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(p.name)}</strong></td><td class="n">${hcp(p.hi)}</td><td>${p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${d.groups?.map[p.id]?.slice(-1) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="edit" data-p="${p.id}">Ändern</button> <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button></td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
     <details id="person"${edit ? ' open' : ''}><summary>${edit ? `${esc(edit.name)} ändern` : 'Spieler selbst eintragen'}</summary><form data-submit="person" class="card"><div class="grid small"><label>Name<input name="name" maxlength="60" value="${esc(edit?.name)}" required></label><label>HCPI<input name="hi" placeholder="18,4" value="${hcp(edit?.hi)}" required></label><label>Wertung<select name="gender">${opt('M', 'Herren', edit?.gender)}${opt('W', 'Damen', edit?.gender)}</select></label><label>E-Mail (freiwillig)<input name="email" type="email" value="${esc(edit?.email)}"></label></div><div class="row" style="margin-top:12px"><button>${edit ? 'Speichern' : 'In den Kader'}</button>${edit ? '<button type="button" class="sec" data-act="cancel">Abbrechen</button>' : ''}</div></form></details>`;
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
