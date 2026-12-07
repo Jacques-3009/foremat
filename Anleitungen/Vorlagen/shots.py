@@ -15,7 +15,7 @@ A = c('POST', 'setup', {'pin': 'test-pin-lokal'})['token']
 demo = [x for x in c('GET', 'courses', t=A) if x['id'] == 'demo'][0]
 cid = c('POST', 'courses', dict(demo, name='Golfclub Musterland'), A)['id']
 O = c('POST', 'register', dict(first='Olga', last='Beispiel', email='olga@example.org', password='geheim-123', consent=True))['token']
-D = lambda n: dict(date=f'2027-05-{n}', course=cid, format='both', scoring='mixed', allowance=95)
+D = lambda n: dict(date=f'2027-05-{n}', course=cid, format='both', scoring='mixed', allowance=95, time='10:00', gap=10)
 P = [('Anna', 'Adler', 8.4, 'W'), ('Ben', 'Busch', 12.1, 'M'), ('Cora', 'Dorn', 15.7, 'W'), ('Dirk', 'Ernst', 18.2, 'M'), ('Eva', 'Frey', 21.5, 'W'), ('Finn', 'Hahn', 24.9, 'M'), ('Gina', 'Lang', 5.2, 'W'), ('Hans', 'Roth', 28.3, 'M')]
 
 
