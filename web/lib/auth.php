@@ -207,7 +207,8 @@ function login_user(array $d): never
     $try = throttle("login:$mail");
     $u = row('SELECT id,hash,verified,blocked FROM foremat_users WHERE email=?', [$mail]);
     // auch ohne Konto rechnen, damit die Antwortzeit nichts verrät
-    $ok = password_verify(secret($d['password'] ?? null, 1, 'Passwort'), $u['hash'] ?? '$2y$10$abcdefghijklmnopqrstuuQ0oO5Yw0X8lq8m1Zp1m0yF8c9G6y3qK');
+    $pw = secret($d['password'] ?? null, 1, 'Passwort');
+    $ok = $u ? password_verify($pw, $u['hash']) : password_hash($pw, PASSWORD_DEFAULT) === '';
     if (!$u || !$ok) fail(403, 'E-Mail-Adresse oder Passwort stimmt nicht.');
     if (!$u['verified']) fail(403, 'Bitte bestätige zuerst den Link in der E-Mail, die wir dir geschickt haben.');
     if ($u['blocked']) fail(403, 'Dieses Konto ist gesperrt. Bitte wende dich an den Admin.');
