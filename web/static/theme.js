@@ -46,6 +46,12 @@ const Theme = (() => {
     return { main: readable(color(first)), soft: tint(color(second || first), .89) };
   }
 
+  // kräftige Akzentfarbe aus der zweiten Logofarbe; ist die grau, aus der Hauptfarbe
+  function accent(t) {
+    const [a, s] = hsl(rgb(t.soft)), [b, z] = hsl(rgb(t.main));
+    return s > .12 ? hex(fromHsl(a, Math.max(s, .6), .5)) : hex(fromHsl(b, z, .55));
+  }
+
   let now = '';
   function apply(t) {
     const key = t ? t.main + t.soft : '';
@@ -55,6 +61,10 @@ const Theme = (() => {
     set('--navy', t && readable(t.main));
     set('--sand', t && tint(t.soft, .89));
     set('--sand-l', t && tint(t.soft, .96));
+    const a = t && accent(t);
+    set('--accent', a);
+    set('--accent-l', a && tint(a, .93));
+    set('--accent-d', t && readable(t.main));
     document.querySelector('meta[name=theme-color]').content = t ? readable(t.main) : '#00375d';
   }
   return { fromPixels, apply, readable, tint };

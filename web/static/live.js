@@ -76,9 +76,9 @@ function live(code, pg, mode) {
     const sk = b.type === 'skins', side = b[net] ? net : b.netto ? 'netto' : 'brutto', typeOf = s => (s === 'brutto' && b.grossType) || b.type, stroke = typeOf(side) === 'stroke', rows = sk ? b[side].rows : b[side];
     const classes = byClass(rows, side === 'netto' && st.groups);
     return `${sk ? '' : st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : ''}${!b.netto || !b.brutto ? '' : `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
-    ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte'}</th></tr>
+    ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2 class="cls">${title}</h2>` : ''}<table class="rank"><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte'}</th></tr>
     ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${medalIcon(won.get(r))}${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
-      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : toPar(r.toPar)}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
+      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : parMark(r.toPar)}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
     ${sk ? skinLog(b[side]) : ''}`;
   }
   const skinLog = s => `<h2>Skins je Loch</h2>${s.pot ? `<p>Im Topf: <strong>${s.pot}</strong></p>` : ''}
@@ -104,9 +104,12 @@ function live(code, pg, mode) {
 
   // im Zählspiel zählt kein Loch mehr als MAX_SCORE, ein gestrichenes genau so viel
   const counted = v => v === null ? 0 : v === 0 ? MAX_SCORE : st.board?.type === 'stroke' || st.board?.grossType === 'stroke' ? Math.min(v, MAX_SCORE) : v;
-  const card = () => sheet(), sheet = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
-    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</td>`; }).join('')}</tr>`).join('')}
-    <tr><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>`;
+  // Farbe und Form je Ergebnis: Kreise unter Par, Ecken über Par
+  const mark = (v, par) => v === 0 ? 'str' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
+  const legend = `<p class="legend">${[['eagle', 'Eagle'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey und mehr'], ['str', 'gestrichen']].map(([k, t]) => `<span><i class="sc ${k}"></i>${t}</span>`).join('')}</p>`;
+  const card = () => sheet(), sheet = () => `<div class="scroll"><table class="scard"><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
+    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : `<span class="sc ${mark(v, st.course.holes[h].par)}">${v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`}</td>`; }).join('')}</tr>`).join('')}
+    <tr class="sum"><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>${legend}`;
 
   // Speichern und Bestätigen des Flight-Ergebnisses
   function result() {

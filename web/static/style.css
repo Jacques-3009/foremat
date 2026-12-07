@@ -3,7 +3,7 @@
 @font-face{font-family:"Source Sans 3";src:url(fonts/source-sans-3-latin-wght-normal.woff2);font-weight:200 900;font-display:swap}
 @font-face{font-family:"Source Sans 3";src:url(fonts/source-sans-3-latin-ext-wght-normal.woff2);font-weight:200 900;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F}
 /* Farben und Schriften nach tema.golf */
-:root{--navy:#00375d;--sand:#eae1c8;--sand-l:#f7f3e8;--grey:#f4f4f4;--line:#d0d5d2;--text:#333;--mute:#5f6468;--red:#a8232f}
+:root{--navy:#00375d;--sand:#eae1c8;--sand-l:#f7f3e8;--grey:#f4f4f4;--line:#d0d5d2;--text:#333;--mute:#5f6468;--red:#a8232f;--accent:#86c332;--accent-l:#f0f8e2;--accent-d:#3d6b0c}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;font:17px/1.45 "Source Sans 3",sans-serif;color:var(--text);background:#fff;-webkit-text-size-adjust:100%;overflow-x:hidden;min-height:100vh;display:flex;flex-direction:column}
@@ -157,6 +157,42 @@ button.good,.btn.good{background:#1d7a43;border-color:#1d7a43;color:#fff}
 input[type=file]{color:transparent}
 input[type=file]::file-selector-button{color:var(--text);font:600 16px "Source Sans 3",sans-serif;cursor:pointer}
 
+/* Ranglisten und Scorekarte: Navy, Grün und Fahnenrot aus dem Foremat-Logo, mit Turnierlogo dessen Farben (theme.js) */
+.rank th,.scard th{background:var(--navy);color:#fff;border-bottom:4px solid var(--accent)}
+.rank tr:nth-child(odd) td{background:var(--sand-l)}
+.rank tr:has(.p1) td{background:var(--accent-l)}
+.rank tr:has(.p1) td:first-child{box-shadow:inset 5px 0 var(--accent)}
+.rank td:first-child,.rank th:first-child{padding-left:12px;white-space:nowrap}
+.pos{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 5px;border-radius:99px;background:var(--sand);color:var(--navy);font-weight:700}
+.pos.p1{background:var(--accent-d);color:#fff}
+.under{color:#c0021a;font-weight:700}
+.even{color:#3d6b0c;font-weight:700}
+.over{font-weight:600}
+h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9px 12px;margin-bottom:0}
+.winners{border-top:0;padding-top:0}
+.winners.final{border-top:0}
+.winners h2{background:var(--navy);color:#fff;border-bottom:4px solid var(--accent);margin:0 -16px 14px;padding:10px 16px}
+.winners h3{border-bottom:3px solid var(--accent);padding-bottom:4px}
+.tabs button[aria-pressed=true]{box-shadow:inset 0 -4px var(--accent);background:var(--accent-l)}
+.card.vs{border-top:4px solid var(--accent)}
+.vs .big{background:var(--navy);color:#fff}
+.vs .win{color:var(--accent-d)}
+.scard td{padding-block:5px}
+.scard td:first-child{font-weight:700;color:var(--navy)}
+.scard td:nth-child(2){background:var(--accent-l)}
+.scard .sum td{background:var(--sand);border-top:3px solid var(--accent)}
+/* die Ergebnisfarben bleiben in jedem Turnier gleich */
+.sc{display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 6px;font-weight:700;font-style:normal;white-space:nowrap}
+.sc.eagle{background:#f0b323;color:#222;border-radius:99px}
+.sc.birdie{background:#d0021b;color:#fff;border-radius:99px}
+.sc.par{background:#dcefbd;color:#24400a;border-radius:6px}
+.sc.bogey{background:#d3e3f0;color:#00375d}
+.sc.double{background:#00375d;color:#fff}
+.sc.str{background:#5f6468;color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 14px;font-size:14px;max-width:none}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend .sc{min-width:16px;width:16px;height:16px;padding:0}
+
 /* Druckansicht: auf dem Bildschirm als Blatt, beim Drucken A4 ohne Bedienelemente */
 .sheet{background:#fff;border:1px solid var(--line);box-shadow:0 2px 10px #0002;padding:28px;margin:0 0 24px}
 .sheethead{background:none;color:inherit;padding:0 0 12px;margin:0 0 16px;border-bottom:3px solid var(--navy);align-items:flex-start}
@@ -177,11 +213,14 @@ input[type=file]::file-selector-button{color:var(--text);font:600 16px "Source S
   .sheet thead{display:table-header-group}
   .sheet td,.sheet th{padding:2.5px 6px}
   .sheet h3{margin-top:12px}
-  .winners{padding:10px 14px}
+  .winners{padding:0 14px 10px}
   .winners td{padding:1px 6px}
   .winners th{padding:5px 6px 1px}
   .sheet tr,.winners{break-inside:avoid}
   .sheet h3{break-after:avoid}
   .winners .grid{grid-template-columns:1fr 1fr}
-  .winners,.sheethead{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .winners h2{margin:0 -14px 8px;padding:5px 14px}
+  .pos{min-width:19px;height:19px;font-size:10pt}
+  .rank th{border-bottom-width:3px}
+  .winners,.sheethead,.rank{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

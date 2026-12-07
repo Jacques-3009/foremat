@@ -11,7 +11,7 @@ async function printView(pg, code) {
   const many = total.days.length > 1, pick = new Set([...days.map(d => d.id), ...(many && (total.netto || total.brutto) ? ['total'] : [])]);
   Theme.apply(total.theme);
 
-  const table = (head, rows) => `<table><thead><tr>${head.map(([t, n]) => `<th${n ? ' class="n"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i][1] ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const table = (head, rows) => `<table class="rank"><thead><tr>${head.map(([t, n]) => `<th${n ? ' class="n"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i][1] ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const classes = (title, rows, groups, head, row, pick = () => new Map()) => byClass(rows, groups).map(([t, list, won = pick(list)]) => `<section><h3>${groups && t ? esc(t) : title + (t ? ', ' + esc(t) : '')}</h3>${table(head, list.map(r => row(r, medalIcon(won.get(r)))))}</section>`).join('');
   const sheet = (title, sub, final, host, body) => `<article class="sheet"><header class="sheethead"><div><h1>${esc(total.name)}</h1><h2>${title}</h2><p>${sub}<br>${final ? 'Endstand' : 'Zwischenstand'}, erstellt am ${esc(now)}${host ? `<br>Organisator: ${esc(host.name)}` : ''}</p></div>${logoImg(total.logo)}</header>${body}</article>`;
 
@@ -23,7 +23,7 @@ async function printView(pg, code) {
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
       return classes(title, skins ? b[key].rows : b[key], key === 'netto' && st.groups,
         [['Pl.'], ['Name'], ['Flight', 1], ...(key === 'netto' ? [['Vorgabe', 1]] : []), ['Löcher', 1], ...(stroke ? [['zu Par', 1]] : []), [stroke ? 'Schläge' : skins ? 'Skins' : 'Punkte', 1]],
-        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? toPar(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
     };
     const typeOf = k => (k === 'brutto' && b.grossType) || b.type;
     return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', 'Brutto') + side('netto', 'Netto') + tieNote(st.tiebreak);

@@ -34,7 +34,8 @@ const shots = (n, par) => `${n} <small class="mute">(${toPar(par)})</small>`;
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
 const byLast = p => p.first ? `${p.last}, ${p.first}` : p.last; // "Müller, Anna"
 // Platz, mit Hinweis, wenn erst das Stechen über die Scorekarte entschieden hat
-const place = r => `${r.pos ?? '–'}${r.tb ? ' <small class="mute" title="nach Stechen">St.</small>' : ''}`;
+const parMark = v => `<span class="${v < 0 ? 'under' : v ? 'over' : 'even'}">${toPar(v)}</span>`;
+const place = r => `${r.pos ? `<span class="pos${r.pos === 1 ? ' p1' : ''}">${r.pos}</span>` : '–'}${r.tb ? ' <small class="mute" title="nach Stechen">St.</small>' : ''}`;
 const TIEBREAK = { hard: 'die schwersten 9, 6, 3 und 1 Löcher nach Stroke Index', last: 'die letzten 9, 6, 3 und 1 Löcher' };
 const tieNote = t => t ? `<p class="mute" style="margin-top:12px">Bei Gleichstand entscheidet das Stechen über die Scorekarte (St.): ${TIEBREAK[t]}.</p>` : '';
 // Medaillen der Netto-Wertung: Plätze 1 bis 3 einer Klasse. Bruttosieger (skip, bei "Brutto vor Netto") zählen nicht mit.
