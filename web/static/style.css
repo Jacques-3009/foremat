@@ -104,6 +104,9 @@ button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .winners.final{border:2px solid #c99a2e}
 .winners h2{margin:0 0 10px}
 .winners td{padding:6px 8px}
+.winners th{padding:10px 8px 4px;color:var(--navy)}
+.winners tbody td:first-child{width:1%;white-space:nowrap}
+.medal{font-size:1.25em;line-height:1}
 .themebox{margin-top:14px;max-width:360px;background:var(--sand)}
 .themebox b{display:block;background:var(--navy);color:#fff;padding:12px 14px;font:500 18px Alexandria,sans-serif}
 .themebox span{display:block;padding:12px 14px;color:var(--navy);font-weight:600}
@@ -172,6 +175,8 @@ input[type=file]::file-selector-button{color:var(--text);font:600 16px "Source S
   .sheet td,.sheet th{padding:2.5px 6px}
   .sheet h3{margin-top:12px}
   .winners{padding:10px 14px}
+  .winners td{padding:1px 6px}
+  .winners th{padding:5px 6px 1px}
   .sheet tr,.winners{break-inside:avoid}
   .sheet h3{break-after:avoid}
   .winners .grid{grid-template-columns:1fr 1fr}

@@ -32,11 +32,18 @@ const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B',
 // Zählspiel: Schlagzahl als Hauptwert, dahinter das Ergebnis zu Par
 const shots = (n, par) => `${n} <small class="mute">(${toPar(par)})</small>`;
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
-// Erste jeder Wertung auf einen Blick: Brutto und Netto nebeneinander. value(r) liefert das Ergebnis als Text
+// Medaillen der Netto-Wertung: Plätze 1 bis 3 einer Klasse. Bruttosieger (skip, bei "Brutto vor Netto") zählen nicht mit.
+// Bei Gleichstand gibt es die Medaille mehrfach, die nächste entfällt (zweimal Gold, dann Bronze).
+const MEDALS = [['🥇', 'Gold'], ['🥈', 'Silber'], ['🥉', 'Bronze']];
+const medals = list => { const free = list.filter(r => r.pos && !r.skip); return new Map(free.map(r => [r, MEDALS[free.findIndex(x => x.pos === r.pos)]]).filter(x => x[1])); };
+const medalIcon = m => m ? `<span class="medal" role="img" aria-label="${m[1]}" title="${m[1]}">${m[0]}</span>` : '';
+// Preisträger auf einen Blick: Bruttosieger und Netto-Plätze 1 bis 3. value(r) liefert das Ergebnis als Text
 // noDouble (Brutto vor Netto): Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach
 const winners = (b, groups, final, value, noDouble) => {
-  const part = (title, rows, g) => `<div><h3>${title}</h3><table>${byClass(rows, g).map(([t, list]) => { const free = list.filter(r => r.pos && !r.skip), w = free.filter(r => r.pos === free[0].pos); return `<tr><td class="mute">${esc((t || 'Gesamt').replace(/ \(.*/, ''))}</td><td><strong>${w.map(r => esc(r.name)).join(', ') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
-  return b?.netto && b.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${part('Brutto', b.brutto.rows || b.brutto)}${part('Netto', b.netto.rows || b.netto, groups)}</div>${noDouble ? '<p class="mute" style="margin:10px 0 0">Brutto vor Netto: Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach.</p>' : ''}</div>` : '';
+  const label = t => esc((t || 'Gesamt').replace(/ \(.*/, ''));
+  const gross = rows => `<div><h3>Brutto</h3><table>${byClass(rows).map(([t, list]) => { const w = list.filter(r => r.pos === 1); return `<tr><td class="mute">${label(t)}</td><td><strong>${w.map(r => esc(r.name)).join(', ') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
+  const net = rows => `<div><h3>Netto</h3><table>${byClass(rows, groups).map(([t, list]) => `<tbody><tr><th colspan="3">${label(t)}</th></tr>${[...medals(list)].map(([r, m]) => `<tr><td>${medalIcon(m)}</td><td><strong>${esc(r.name)}</strong></td><td class="n">${value(r)}</td></tr>`).join('') || '<tr><td></td><td>–</td><td></td></tr>'}</tbody>`).join('')}</table></div>`;
+  return b?.netto || b?.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${b.brutto ? gross(b.brutto.rows || b.brutto) : ''}${b.netto ? net(b.netto.rows || b.netto) : ''}</div>${noDouble && b.netto && b.brutto ? '<p class="mute" style="margin:10px 0 0">Brutto vor Netto: Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach.</p>' : ''}</div>` : '';
 };
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;
