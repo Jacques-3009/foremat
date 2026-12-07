@@ -98,7 +98,7 @@ function nav() {
 }
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
-const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList };
+const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, druck: printView };
 const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
@@ -109,7 +109,6 @@ async function route() {
   nav();
   if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
-  if (a === 'druck') { app.innerHTML = '<p class="mute">Wird geladen …</p>'; return printView(id, decodeURIComponent(b).toUpperCase()); }
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
   app.innerHTML = '<p class="mute">Wird geladen …</p>';
   try {

@@ -1,5 +1,6 @@
 'use strict';
 // Druckansicht: Tageswertungen und Gesamtwertung auf A4, zum Drucken oder Speichern als PDF. Nutzt die Helfer aus app.js.
+// Drucken kann nur der Organisator des Turniers (und der Admin): Beide Ansichten laden zuerst rounds/ID, das gibt der Server nur ihnen.
 const printHelp = '<p class="mute" style="margin-top:12px">Es öffnet sich der Druckdialog. Wähle dort als Drucker „Als PDF speichern“ oder deinen Drucker. Auf dem iPhone tippst du in der Vorschau auf Teilen und dann auf „In Dateien sichern“.</p><h2>Vorschau</h2>';
 // der Seitentitel wird zum vorgeschlagenen Dateinamen
 async function printPage(title) {
@@ -8,13 +9,10 @@ async function printPage(title) {
   window.print();
 }
 
-async function printView(pg, code) {
+async function printView(pg, id) {
   const now = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-  let total, days;
-  try {
-    total = await api('total/' + code);
-    days = await Promise.all(total.days.filter(d => d.state !== 'draft').map(async d => ({ ...d, st: await api('live/' + d.code) })));
-  } catch (e) { if (pg === page) app.innerHTML = `<div class="note">${esc(e.message)}</div><button data-act="again">Erneut versuchen</button>`; return; }
+  const total = await api('total/' + (await api('rounds/' + id)).code);
+  const days = await Promise.all(total.days.filter(d => d.state !== 'draft').map(async d => ({ ...d, st: await api('live/' + d.code) })));
   if (pg !== page) return;
   const many = total.days.length > 1, pick = new Set([...days.map(d => d.id), ...(many && (total.netto || total.brutto) ? ['total'] : [])]);
   Theme.apply(total.theme);
@@ -50,7 +48,7 @@ async function printView(pg, code) {
   function show() {
     const box = (id, t) => `<label class="check"><input type="checkbox" data-change="pick" data-id="${id}"${pick.has(id) ? ' checked' : ''}><span>${t}</span></label>`;
     draw(`<div class="noprint"><h1>PDF und Drucken</h1>${days.length ? `${many ? `<div class="card sand"><h3>Was soll enthalten sein?</h3>${days.map(d => box(d.id, `Tageswertung Tag ${d.nr}, ${fdate(d.date)}, ${esc(d.course)}`)).join('')}${total.netto || total.brutto ? box('total', 'Gesamtwertung') : ''}</div>` : ''}
-      <div class="row"><button data-act="print"${pick.size ? '' : ' disabled'}>Als PDF speichern oder drucken</button><a class="btn sec" href="#/live/${esc(code)}/tag">Zurück zur Rangliste</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
+      <div class="row"><button data-act="print"${pick.size ? '' : ' disabled'}>Als PDF speichern oder drucken</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
     ${pick.has('total') ? sheet('Gesamtwertung', `${fdate(total.days[0].date)} bis ${fdate(total.days.at(-1).date)}, ${total.days.length} Tage`, total.state === 'done', total.host, totalBody()) : ''}
     ${days.filter(d => pick.has(d.id)).map(d => sheet(many ? `Tageswertung Tag ${d.nr}` : 'Ergebnisse', `${fdate(d.date)}, ${esc(d.course)}, ${esc(d.st.format)}`, d.st.finished, d.st.host, dayBody(d.st))).join('')}`);
   }
