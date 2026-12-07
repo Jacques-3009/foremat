@@ -59,6 +59,7 @@ function db(): PDO
     if ($schema < 4) upgrade_4($db);
     if ($schema < 5) upgrade_5($db);
     if ($schema < 6) upgrade_6($db);
+    if ($schema < 7) upgrade_7($db);
     return $db;
 }
 
@@ -151,6 +152,22 @@ function upgrade_6(PDO $db): void
         }
     }
     $db->exec("UPDATE foremat_meta SET v='6' WHERE k='schema'");
+}
+
+/* Version 7: Organisator-Profil und Werbe-Einwilligungen. confirmed = Zeitpunkt, zu dem die E-Mail-Adresse per Link bestätigt wurde */
+function upgrade_7(PDO $db): void
+{
+    [$id, $mail, $end] = is_mysql() ? ['VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin', 'VARCHAR(190) CHARACTER SET ascii COLLATE ascii_bin', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'] : ['TEXT', 'TEXT', ''];
+    foreach (['first_name VARCHAR(250)', 'last_name VARCHAR(250)', 'club VARCHAR(250)', 'phone VARCHAR(60)', 'kind VARCHAR(20)', 'confirmed BIGINT'] as $c) {
+        try {
+            $db->exec("ALTER TABLE foremat_users ADD COLUMN $c");
+        } catch (PDOException $e) {
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("CREATE TABLE IF NOT EXISTS foremat_consents(id $id NOT NULL PRIMARY KEY, user_id $id NOT NULL, email $mail NOT NULL, granted INT NOT NULL, wording VARCHAR(1000) NOT NULL, created DOUBLE PRECISION NOT NULL)$end");
+    if (!empty(config()['mail_from']) && !empty(config()['url'])) $db->exec('UPDATE foremat_users SET confirmed=created WHERE verified=1 AND confirmed IS NULL');
+    $db->exec("UPDATE foremat_meta SET v='7' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

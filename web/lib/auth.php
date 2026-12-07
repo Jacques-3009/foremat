@@ -162,9 +162,71 @@ function use_token(mixed $t, string $kind): string
 
 // ---------- Organisatoren ----------
 
+const KINDS = ['', 'privat', 'club', 'firma', 'reise'];
+
+/* Wortlaut der Werbe-Einwilligung. Er wird genau so angezeigt und mit jeder Zustimmung gespeichert. */
+function ads_text(): string
+{
+    return (config()['ads_text'] ?? '') ?: 'Ja, TEMA Golf darf mir per E-Mail Angebote zu Golfreisen und Turnieren schicken. Das kann ich jederzeit in meinem Konto oder per E-Mail an ' . (config()['admin_mail'] ?? 'anfrage@foremat.de') . ' widerrufen.';
+}
+
+/* Letzte Entscheidung zur Werbung, null = nie zugestimmt */
+function ads_of(string $user): ?array
+{
+    return row('SELECT granted,wording,created FROM foremat_consents WHERE user_id=? ORDER BY created DESC LIMIT 1', [$user]);
+}
+
+/* Hält Zustimmung oder Widerruf als eigenen Eintrag fest, frühere bleiben als Nachweis stehen. */
+function set_ads(string $user, string $mail, bool $on, string $how = 'Widerruf im Konto'): void
+{
+    if ((bool)(ads_of($user)['granted'] ?? false) === $on) return;
+    run('INSERT INTO foremat_consents(id,user_id,email,granted,wording,created) VALUES(?,?,?,?,?,?)', [code(16), $user, $mail, $on ? 1 : 0, $on ? ads_text() : $how, microtime(true)]);
+}
+
+/* [Vorname, Nachname]; name allein stammt aus älteren Versionen */
+function person_name(array $d): array
+{
+    return isset($d['last']) ? [text($d['first'] ?? null, 40, 'Vorname'), text($d['last'], 40, 'Nachname')] : split_name(text($d['name'] ?? null, 60, 'Name'));
+}
+
+function profile_of(string $id): array
+{
+    $u = row('SELECT name,first_name AS first,last_name AS last,club,phone,kind FROM foremat_users WHERE id=?', [$id]);
+    if ((string)$u['last'] === '') [$u['first'], $u['last']] = split_name($u['name']);
+    return ['ads' => (bool)(ads_of($id)['granted'] ?? false)] + $u;
+}
+
+/* Freiwillige Angaben im Konto */
+function save_profile(array $d): never
+{
+    $me = need_user();
+    if ($me['role'] !== 'org') fail(403, 'Nur für Organisatoren.');
+    [$first, $last] = person_name($d);
+    $opt = fn($k, $max, $what) => trim(is_string($d[$k] ?? null) ? $d[$k] : '') === '' ? null : text($d[$k], $max, $what);
+    $phone = $opt('phone', 30, 'Telefon');
+    if ($phone !== null && !preg_match('~^[0-9+()/ .-]{5,30}$~D', $phone)) fail(422, FIELD . 'Telefon');
+    run('UPDATE foremat_users SET name=?, first_name=?, last_name=?, club=?, phone=?, kind=? WHERE id=?', [trim("$first $last"), $first, $last, $opt('club', 80, 'Golfclub oder Firma'), $phone, choice($d['kind'] ?? '', KINDS, 'Art des Organisators') ?: null, $me['id']]);
+    set_ads($me['id'], $me['email'], choice($d['ads'] ?? null, [true, false], 'Einwilligung'));
+    out(profile_of($me['id']));
+}
+
+/* Für den Admin: nur gültige Einwilligungen von Organisatoren, die ihre E-Mail-Adresse per Link bestätigt haben */
+function ads_list(): array
+{
+    $out = [];
+    foreach (rows('SELECT id,email,confirmed FROM foremat_users WHERE confirmed IS NOT NULL AND blocked=0') as $u) {
+        $a = ads_of($u['id']);
+        if (!$a || !$a['granted']) continue;
+        $p = profile_of($u['id']);
+        $out[] = ['first' => $p['first'], 'last' => $p['last'], 'email' => $u['email'], 'club' => $p['club'], 'kind' => $p['kind'], 'granted' => (int)$a['created'], 'confirmed' => (int)$u['confirmed'], 'wording' => $a['wording']];
+    }
+    return $out;
+}
+
 function register(array $d): never
 {
-    $name = text($d['name'] ?? null, 60, 'Name');
+    [$first, $last] = person_name($d);
+    $name = trim("$first $last");
     $mail = email($d['email'] ?? null);
     $hash = password_hash(secret($d['password'] ?? null, 8, 'Passwort'), PASSWORD_DEFAULT);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
@@ -179,9 +241,11 @@ function register(array $d): never
         out(['verify' => true]);
     }
     $id = $u['id'] ?? code(12);
-    $vals = [$name, $hash, mail_on() ? 0 : 1, time(), $id];
-    if ($u) run('UPDATE foremat_users SET name=?, hash=?, verified=?, created=? WHERE id=? AND verified=0', $vals);
-    else run('INSERT INTO foremat_users(name,hash,verified,created,id,email,blocked) VALUES(?,?,?,?,?,?,0)', [...$vals, $mail]);
+    $vals = [$name, $first, $last, $hash, mail_on() ? 0 : 1, time(), $id];
+    if ($u) run('UPDATE foremat_users SET name=?, first_name=?, last_name=?, hash=?, verified=?, created=? WHERE id=? AND verified=0', $vals);
+    else run('INSERT INTO foremat_users(name,first_name,last_name,hash,verified,created,id,email,blocked) VALUES(?,?,?,?,?,?,?,?,0)', [...$vals, $mail]);
+    if ($u) run('DELETE FROM foremat_consents WHERE user_id=?', [$id]); // neue Registrierung ersetzt die unbestätigte
+    set_ads($id, $mail, ($d['ads'] ?? null) === true);
     if (!mail_on()) new_session($id);
     send_mail($mail, 'Bitte bestätige dein Foremat-Konto', "Hallo,\n\nbitte bestätige deine Registrierung als Organisator bei Foremat:\n" . app_link('bestaetigen/' . new_token($id, 'verify', 48)) . "\n\nDer Link gilt 48 Stunden. Wenn du dich nicht registriert hast, kannst du diese E-Mail ignorieren.\n");
     out(['verify' => true]);
@@ -197,7 +261,7 @@ function verify_user(array $d): never
     if (!password_verify(secret($d['password'] ?? null, 1, 'Passwort'), $u['hash'])) fail(403, 'Das Passwort stimmt nicht. Nimm das Passwort von deiner Registrierung.');
     forgive($try);
     $id = use_token($d['token'], 'verify');
-    run('UPDATE foremat_users SET verified=1 WHERE id=?', [$id]);
+    run('UPDATE foremat_users SET verified=1, confirmed=? WHERE id=?', [time(), $id]);
     new_session($id);
 }
 
@@ -239,7 +303,7 @@ function reset_password(array $d): never
 function delete_user(string $id): void
 {
     foreach (rows('SELECT id FROM foremat_rounds WHERE owner=?', [$id]) as $r) delete_round($r['id']);
-    foreach (['sessions', 'tokens'] as $t) run("DELETE FROM foremat_$t WHERE user_id=?", [$id]);
+    foreach (['sessions', 'tokens', 'consents'] as $t) run("DELETE FROM foremat_$t WHERE user_id=?", [$id]);
     run('DELETE FROM foremat_logos WHERE round_id=?', ["user-$id"]);
     run('DELETE FROM foremat_users WHERE id=?', [$id]);
 }
@@ -272,6 +336,9 @@ function manage_user(string $id, string $what): never
             break;
         case 'unblock':
             run('UPDATE foremat_users SET blocked=0, verified=1 WHERE id=?', [$id]);
+            break;
+        case 'noads': // Widerruf per E-Mail oder Telefon
+            set_ads($id, row('SELECT email FROM foremat_users WHERE id=?', [$id])['email'], false, 'Widerruf, vom Admin eingetragen');
             break;
         case 'delete':
             delete_user($id);

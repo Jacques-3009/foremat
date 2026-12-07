@@ -32,12 +32,15 @@ function signIn() {
   <p><a href="#/passwort-vergessen">Passwort vergessen?</a></p><p>Noch kein Konto? <a href="#/registrieren">Als Organisator registrieren</a></p>`);
   acts.go = submit(async f => enter(await post('login-user', { email: f.email.value, password: f.password.value }), '#/turniere'));
 }
+const nameFields = p => `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40" value="${esc(p?.last)}" required></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40" value="${esc(p?.first)}" required></label>`;
+const adsField = on => `<label class="check"><input name="ads" type="checkbox"${on ? ' checked' : ''}><span>${esc(me.adsText)} <span class="mute">(freiwillig)</span></span></label>`;
+const KIND = { '': 'keine Angabe', privat: 'Privat oder Freundeskreis', club: 'Golfclub', firma: 'Firma', reise: 'Reisegruppe' };
 function register() {
-  draw(`<h1>Als Organisator registrieren</h1><form data-submit="go" class="card narrow"><label>Name<input name="name" autocomplete="name" maxlength="60" required></label><label>E-Mail-Adresse<input name="email" type="email" autocomplete="username" required></label>${passField('Passwort (mindestens 8 Zeichen)', 'password', true)}
-  <label class="check"><input name="consent" type="checkbox" required><span>Ich bin einverstanden, dass mein Name und meine E-Mail-Adresse für mein Konto gespeichert werden. Meinen Namen sehen auch die Spieler, die ich einlade.${privacy()}</span></label><button>Registrieren</button></form>
+  draw(`<h1>Als Organisator registrieren</h1><form data-submit="go" class="card narrow">${nameFields()}<label>E-Mail-Adresse<input name="email" type="email" autocomplete="username" required></label>${passField('Passwort (mindestens 8 Zeichen)', 'password', true)}
+  <label class="check"><input name="consent" type="checkbox" required><span>Ich bin einverstanden, dass mein Name und meine E-Mail-Adresse für mein Konto gespeichert werden. Meinen Namen sehen auch die Spieler, die ich einlade.${privacy()}</span></label>${adsField(false)}<button>Registrieren</button></form>
   <p>Schon registriert? <a href="#/anmelden">Anmelden</a></p>`);
   acts.go = submit(async f => {
-    const r = await post('register', { name: f.name.value, email: f.email.value, password: f.password.value, consent: f.consent.checked });
+    const r = await post('register', { last: f.last.value, first: f.first.value, email: f.email.value, password: f.password.value, consent: f.consent.checked, ads: f.ads.checked });
     if (r.token) return enter(r, '#/turniere');
     draw(`<h1>Fast geschafft</h1><p>Wir haben dir eine E-Mail an <strong>${esc(f.email.value)}</strong> geschickt. Öffne den Link darin, um dein Konto zu bestätigen. Schau auch im Spam-Ordner nach.</p>`);
   });
@@ -58,11 +61,14 @@ function newPassword(_, token) {
 function account() {
   if (me.role !== 'org') return home();
   draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="card sand"><h3>Profilbild</h3><div class="host">${me.photo ? photoImg(me.photo, 'large') : ''}<span>Dein Bild erscheint mit deinem Namen auf der Einladung und in der Rangliste aller deiner Turniere. Jeder mit dem Link kann es sehen.</span></div>
-  <div class="row" style="margin-top:12px"><label>${me.photo ? 'Anderes Bild wählen' : 'Bild wählen (freiwillig)'}<input type="file" accept="image/*" data-change="photo"></label>${me.photo ? '<button class="del" data-act="noPhoto">Bild entfernen</button>' : ''}</div></div><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
+  <div class="row" style="margin-top:12px"><label>${me.photo ? 'Anderes Bild wählen' : 'Bild wählen (freiwillig)'}<input type="file" accept="image/*" data-change="photo"></label>${me.photo ? '<button class="del" data-act="noPhoto">Bild entfernen</button>' : ''}</div></div>
+  <form data-submit="profile" class="card"><h3>Meine Angaben</h3><div class="grid">${nameFields(me.profile)}<label>Golfclub oder Firma (freiwillig)<input name="club" autocomplete="organization" maxlength="80" value="${esc(me.profile.club)}"></label><label>Telefon (freiwillig)<input name="phone" type="tel" autocomplete="tel" maxlength="30" value="${esc(me.profile.phone)}"></label>
+  <label>Ich organisiere als (freiwillig)<select name="kind">${Object.entries(KIND).map(([k, t]) => opt(k, t, me.profile.kind)).join('')}</select></label></div><p class="mute" style="margin-top:10px">Club, Telefon und Art sieht nur der Admin.${privacy()}</p>${adsField(me.profile.ads)}<button>Angaben speichern</button></form><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
   <form data-submit="del" class="card"><h3>Konto löschen</h3><p>Löscht dein Konto und alle deine Turniere mit Kader und Scores endgültig.</p>${passField('Passwort', 'password')}<button class="del">Konto löschen</button></form></div>`);
   const photo = async png => { try { me.photo = (await post('photo', { png })).photo; account(); toast(png ? 'Profilbild gespeichert.' : 'Profilbild entfernt.'); } catch (e) { toast(e.message); } };
   acts.photo = async el => { try { if (el.files[0]) await photo(await readPhoto(el.files[0])); } catch (e) { toast(e.message); } };
   acts.noPhoto = () => photo(null);
+  acts.profile = submit(async f => { const e = f.elements; me.profile = await post('profile', { last: e.last.value, first: e.first.value, club: e.club.value, phone: e.phone.value, kind: e.kind.value, ads: e.ads.checked }); me.name = me.profile.name; account(); toast('Angaben gespeichert.'); });
   acts.pw = submit(async f => { await post('account', { password: f.password.value, new: f.neu.value }); f.reset(); toast('Passwort geändert. Andere Geräte wurden abgemeldet.'); });
   acts.del = submit(async f => { if (!confirm('Konto und alle Turniere endgültig löschen?')) return; await post('account', { password: f.password.value, delete: true }); localStorage.removeItem('token'); go('#/'); });
 }
@@ -87,12 +93,12 @@ async function admin(pg) {
     const open = d.rounds.filter(r => r.state !== 'done');
     return open.map(roundCard).join('') || '<p>Gerade gibt es kein offenes Turnier.</p>';
   };
-  const users = () => d.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>E-Mail</th><th class="n">Turniere</th><th></th></tr>${d.users.map(u => `<tr><td>${esc(u.name)}${+u.blocked ? ' <span class="off-air">gesperrt</span>' : +u.verified ? '' : ' <span class="mute">nicht bestätigt</span>'}</td><td>${esc(u.email)}</td><td class="n">${u.rounds}</td>
+  const users = () => d.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>E-Mail</th><th>Werbung</th><th class="n">Turniere</th><th></th></tr>${d.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${+u.blocked ? ' <span class="off-air">gesperrt</span>' : +u.verified ? '' : ' <span class="mute">nicht bestätigt</span>'}${u.club || u.kind ? `<br><small class="mute">${[u.club, u.kind && KIND[u.kind]].filter(Boolean).map(esc).join(', ')}</small>` : ''}</td><td>${esc(u.email)}${u.phone ? `<br><small>${esc(u.phone)}</small>` : ''}</td><td>${u.ads ? `<span class="okmark">✓ ja</span> <button class="link" data-act="user" data-id="${u.id}" data-do="noads">Widerruf</button>` : 'nein'}</td><td class="n">${u.rounds}</td>
     <td class="n"><button class="link" data-act="user" data-id="${u.id}" data-do="${+u.blocked || !+u.verified ? 'unblock' : 'block'}">${+u.blocked ? 'Entsperren' : +u.verified ? 'Sperren' : 'Freischalten'}</button> <button class="link" data-act="reset" data-id="${u.id}">Passwort-Link</button> <button class="link red" data-act="user" data-id="${u.id}" data-do="delete">Löschen</button></td></tr>`).join('')}</table></div>` : '<p>Noch hat sich niemand registriert.</p>';
   app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Neues Turnier anlegen</a></div>
   <p style="margin-top:14px"><a href="#/turniere">${count(d.rounds.length, 'Turnier', 'Turniere')}</a> und <a href="#/plaetze">${count(d.courses, 'Golfplatz', 'Golfplätze')}</a> gespeichert.</p>
   <h2>Offene Turniere</h2><div id="open">${live()}</div>
-  <h2>Organisatoren</h2><div id="users">${users()}</div>
+  <h2>Organisatoren</h2><div id="users">${users()}</div><p style="margin-top:12px"><button class="sec" data-act="ads" data-wait>Werbe-Einwilligungen herunterladen</button></p><p class="mute">Enthält nur Organisatoren, die zugestimmt und ihre E-Mail-Adresse bestätigt haben, mit Zeitpunkt und Wortlaut. Lade die Liste vor jedem Versand neu, damit Widerrufe berücksichtigt sind.</p>
   <h2>Zugang</h2><div class="grid">
   <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><button>PIN ändern</button></form>`}</div>
   <div class="card"><h3>Angemeldete Geräte</h3><p id="devices"></p><button class="sec" data-act="others" data-wait>Andere Geräte abmelden</button></div></div>
@@ -112,11 +118,25 @@ async function admin(pg) {
     user: async b => {
       const u = d.users.find(u => u.id === b.dataset.id), what = b.dataset.do;
       if (what === 'delete' && !confirm(`${u.name} mit allen Turnieren endgültig löschen?`)) return;
+      if (what === 'noads' && !confirm(`Hat ${u.name} die Werbe-Einwilligung widerrufen? Nur der Organisator selbst kann sie danach wieder erteilen.`)) return;
       if (what === 'block' && !confirm(`${u.name} sperren? Laufende Turniere bleiben erhalten.`)) return;
       await post(`users/${u.id}/${what}`);
       await refresh();
     },
     reset: async b => { const r = await post(`users/${b.dataset.id}/reset`); copy(`${baseUrl()}#/passwort/${r.token}`, 'Link kopiert. Er gilt 48 Stunden. Schick ihn nur an diesen Organisator.'); },
+    ads: async () => {
+      const list = await api('ads');
+      if (!list.length) return toast('Es gibt noch keine gültigen Einwilligungen.');
+      const time = t => new Date(t * 1000).toLocaleString('de-DE');
+      // Zeichen, die Excel als Formel lesen würde, werden entschärft
+      const cell = v => `"${String(v ?? '').replace(/^[=+@\t-]/, "'$&").replace(/"/g, '""')}"`;
+      const rows = [['Nachname', 'Vorname', 'E-Mail', 'Golfclub/Firma', 'Art', 'Zugestimmt am', 'E-Mail bestätigt am', 'Wortlaut'], ...list.map(x => [x.last, x.first, x.email, x.club, x.kind && KIND[x.kind], time(x.granted), time(x.confirmed), x.wording])];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv' }));
+      a.download = `foremat-einwilligungen-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    },
     backup: async () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(await api('backup'))], { type: 'application/json' }));

@@ -476,7 +476,12 @@ function show_round(string $id): array
 
 function admin_state(): array
 {
-    $users = rows('SELECT u.id,u.name,u.email,u.verified,u.blocked,u.created,(SELECT COUNT(*) FROM foremat_rounds r WHERE r.owner=u.id AND r.parent IS NULL) AS rounds FROM foremat_users u ORDER BY u.created DESC');
+    $users = rows('SELECT u.id,u.name,u.first_name AS first,u.last_name AS last,u.club,u.phone,u.kind,u.email,u.verified,u.blocked,u.created,(SELECT COUNT(*) FROM foremat_rounds r WHERE r.owner=u.id AND r.parent IS NULL) AS rounds FROM foremat_users u ORDER BY u.created DESC');
+    foreach ($users as &$u) {
+        $u['ads'] = (bool)(ads_of($u['id'])['granted'] ?? false);
+        $u['name'] = display_name($u);
+    }
+    unset($u);
     return ['rounds' => list_rounds(), 'users' => $users, 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
         'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE user_id IS NULL AND created>?', [time() - SESSION_DAYS * 86400])['n'],
         'pinInConfig' => !empty(config()['pin']), 'claude' => has_claude(), 'mysql' => is_mysql(), 'mail' => mail_on()];

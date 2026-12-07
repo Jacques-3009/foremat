@@ -10,5 +10,6 @@ return [
     'url' => '',          // Adresse der App, z. B. https://foremat.de
     'mail_from' => '',    // Absender für Bestätigungs- und Passwort-Mails, z. B. noreply@foremat.de (Postfach muss bei STRATO existieren)
     'admin_mail' => 'anfrage@foremat.de', // hierhin schreiben Organisatoren, wenn ein Golfplatz fehlt
+    'ads_text' => '',     // freiwillig: eigener Wortlaut der Werbe-Einwilligung, muss die werbende Firma nennen
     'claude_key' => '',   // freiwillig: API-Schlüssel für Scans und Fotos
 ];

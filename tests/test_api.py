@@ -421,6 +421,33 @@ ok('steht nicht in der Vorgabentabelle' in o2('POST', f'rounds/{x}/start')[1]['d
 for bad in (dict(demo, holes=demo['holes'][:10]), dict(demo, country='de'), dict(demo, name=['x']), dict(demo, tees=[]), dict(demo, name='a\nb')):
     ok(adm('POST', 'courses', bad)[0] == 422, bad)
 
+# ---------- Organisator-Profil und Werbe-Einwilligung ----------
+pr = dict(first='Olga', last='von Au', club='GC Test', phone='+49 6151 123-45', kind='reise', ads=True)
+ok(call('POST', 'profile', pr)[0] == 401 and adm('POST', 'profile', pr)[0] == 403 and o1('GET', 'ads')[0] == 403 and call('GET', 'ads')[0] == 401, 'Profil nur selbst, Liste nur Admin')
+for bad in (dict(pr, phone='=1+1abc'), dict(pr, kind='x'), dict(pr, ads='ja'), dict(pr, last='')):
+    ok(o1('POST', 'profile', bad)[0] == 422, bad)
+ok(o1('GET', 'me')[1]['profile']['ads'] is False and m1 not in str(adm('GET', 'ads')[1]), 'Werbung ist aus')
+s, d = o1('POST', 'profile', pr)
+ok(s == 200 and d['ads'] and (d['first'], d['last'], d['name'], d['club']) == ('Olga', 'von Au', 'Olga von Au', 'GC Test'), d)
+mine = [x for x in adm('GET', 'ads')[1] if x['email'] == m1]
+ok(mine and mine[0]['wording'] == o1('GET', 'me')[1]['adsText'] if LOG else mine == [], ('nur mit bestätigter E-Mail', mine))
+ok(o1('POST', 'profile', dict(pr, ads=False, club='', phone=''))[1]['club'] is None and m1 not in str(adm('GET', 'ads')[1]), 'Widerruf')
+u1 = [u for u in adm('GET', 'admin')[1]['users'] if u['email'] == m1][0]
+ok(u1['name'] == 'von Au, Olga' and not u1['ads'], 'Admin-Liste')
+o1('POST', 'profile', pr)
+ok(o1('POST', f"users/{u1['id']}/noads")[0] == 403 and adm('POST', f"users/{u1['id']}/noads")[0] == 200 and not o1('GET', 'me')[1]['profile']['ads'], 'Widerruf durch Admin eingetragen')
+if LOG:  # Zustimmung bei der Registrierung zählt erst nach der Bestätigung; Freischalten durch den Admin reicht nicht
+    m3 = f'werbung{R}@example.org'
+    call('POST', 'register', dict(first='W', last='Erbung', email=m3, password='geheim-123', consent=True, ads=True))
+    u3 = [u['id'] for u in adm('GET', 'admin')[1]['users'] if u['email'] == m3][0]
+    ok(m3 not in str(adm('GET', 'ads')[1]), 'unbestätigt')
+    adm('POST', f'users/{u3}/unblock')
+    ok(m3 not in str(adm('GET', 'ads')[1]), 'nur freigeschaltet')
+    ok(call('POST', 'verify', {'token': mail_token('bestaetigen'), 'password': 'geheim-123'})[0] == 200 and m3 in str(adm('GET', 'ads')[1]), 'bestätigt')
+    adm('POST', f'users/{u3}/block')
+    ok(m3 not in str(adm('GET', 'ads')[1]), 'gesperrt')
+    adm('POST', f'users/{u3}/delete')
+
 # ---------- Konten verwalten ----------
 d = adm('GET', 'admin')[1]
 u2 = [u for u in d['users'] if u['email'] == m2][0]['id']
