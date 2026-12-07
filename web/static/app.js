@@ -86,13 +86,14 @@ const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten:
 const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
-  timer = null; S = null; draw.last = null; $('#status').textContent = '';
+  timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';
   acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route };
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
-  if (!['f', 'live', 'gesamt', 'einladung', 'turnier'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
+  if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
+  if (a === 'druck') { app.innerHTML = '<p class="mute">Wird geladen …</p>'; return printView(id, decodeURIComponent(b).toUpperCase()); }
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
   app.innerHTML = '<p class="mute">Wird geladen …</p>';
   try {
