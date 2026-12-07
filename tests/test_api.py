@@ -133,6 +133,14 @@ logo(o1, png(40, 20))
 lg = call('GET', 'join/' + inv)[1]['logo']
 ok(logo(o1, None)[0] == 200 and call('GET', 'join/' + inv)[1]['logo'] is None and call('GET', 'logo/' + lg)[0] == 404 and logo(o1, png(4, 4))[0] == 200, 'Logo entfernen')
 
+# ---------- Profilbild ----------
+ph_ = lambda who, p: who('POST', 'photo', {'png': p})
+ok(ph_(lambda *x: call(*x), png(9, 9))[0] == 401 and ph_(adm, png(9, 9))[0] == 403 and ph_(o1, 'xx')[0] == 422 and call('GET', 'join/' + inv)[1]['photo'] is None and call('GET', f"live/{r['code']}")[1]['host'] is None, 'Profilbild prüfen')
+pc = ph_(o1, png(30, 30))[1]['photo']
+ok(pc and o1('GET', 'me')[1]['photo'] == pc and o2('GET', 'me')[1]['photo'] is None and call('GET', 'join/' + inv)[1]['photo'] == pc and call('GET', f"live/{r['code']}")[1]['host'] == {'name': 'olga', 'photo': pc} and call('GET', f"total/{r['code']}")[1]['host']['photo'] == pc, 'Profilbild')
+ok(ph_(o1, None)[1]['photo'] is None and call('GET', 'logo/' + pc)[0] == 404 and call('GET', f"live/{r['code']}")[1]['host'] is None, 'Profilbild entfernen')
+pc2 = ph_(o2, png(30, 30))[1]['photo']
+
 # ---------- Flights und Start ----------
 ok(o1('POST', f'rounds/{rid}/start')[0] == 422, 'Start ohne Flights')
 fl = lambda *g: o1('POST', f'rounds/{rid}/flights', {'flights': [dict(id=i, players=[dict(id=sq[n]['id']) for n in ns]) for i, ns in g]})
@@ -378,7 +386,7 @@ if LOG:
     ok(call('POST', 'forgot', {'email': m2})[0] == 200 and call('POST', 'forgot', {'email': 'niemand@example.org'})[0] == 200, 'Passwort vergessen')
     ok(call('POST', 'reset', {'token': mail_token('passwort'), 'password': 'neues-pw-1'})[0] == 200, 'Passwort per Mail')
     O2 = call('POST', 'login-user', {'email': m2, 'password': 'neues-pw-1'})[1]['token']
-ok(o2('POST', 'account', {'password': 'falsch', 'delete': True})[0] == 403 and o2('POST', 'account', {'password': 'neues-pw-1', 'delete': True})[0] == 200 and o2('GET', 'rounds')[0] == 401 and adm('GET', f'rounds/{x}')[0] == 404, 'Konto löschen')
+ok(o2('POST', 'account', {'password': 'falsch', 'delete': True})[0] == 403 and o2('POST', 'account', {'password': 'neues-pw-1', 'delete': True})[0] == 200 and o2('GET', 'rounds')[0] == 401 and adm('GET', f'rounds/{x}')[0] == 404 and call('GET', 'logo/' + pc2)[0] == 404, 'Konto löschen')
 ok(o1('DELETE', f'rounds/{rid}')[0] == 200 and call('GET', 'join/' + inv)[0] == 404 and call('GET', f'live/{f1}')[0] == 404, 'Turnier löschen')
 adm('POST', f"users/{[u for u in d['users'] if u['email'] == m1][0]['id']}/delete")
 for p in (cid, tab):

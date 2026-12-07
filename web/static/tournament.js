@@ -42,6 +42,22 @@ async function readLogo(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+// Profilbild: quadratischer Ausschnitt aus der Bildmitte
+async function readPhoto(file) {
+  const img = new Image(), url = URL.createObjectURL(file);
+  try {
+    img.src = url;
+    await img.decode().catch(() => { throw new Error('Dieses Bild kann der Browser nicht öffnen. Bitte nimm JPG, PNG oder WebP.'); });
+    const s = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+    c.width = c.height = Math.min(320, s);
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png').split(',')[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+
 // ---------- Anlegen und Bearbeiten ----------
 // id: Tag bearbeiten; add: Tag zum Turnier id hinzufügen; sonst neues Turnier
 async function roundForm(pg, id, add = false) {
@@ -92,7 +108,7 @@ async function roundForm(pg, id, add = false) {
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
-    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an.</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
+    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an.${me.role === 'org' ? ` Dein Profilbild ${me.photo ? 'änderst' : 'ergänzt'} du im <a href="#/konto">Konto</a>.` : ''}</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
     <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div>
     ${hasLogo() ? `<div class="row" style="align-items:flex-end">${theme ? `<label>Hauptfarbe<input type="color" data-change="color" data-k="main" value="${esc(theme.main)}"></label><label>Helle Flächen<input type="color" data-change="color" data-k="soft" value="${esc(theme.soft)}"></label>` : ''}<button class="sec" data-act="${theme ? 'plain' : 'colorful'}">${theme ? 'Standardfarben verwenden' : 'Eigene Farben wählen'}</button></div>
     ${theme ? `<div class="themebox" style="--navy:${Theme.readable(theme.main)};--sand:${Theme.tint(theme.soft, .89)}"><b>${esc(S.name || 'Dein Turnier')}</b><span>So sehen die Farben aus</span></div>` : ''}` : ''}</div>
@@ -252,7 +268,7 @@ function totalView(pg, code) {
     Theme.apply(d.theme);
     const side = d[net] ? net : d.netto ? 'netto' : 'brutto', b = d[side], stroke = b?.type === 'stroke';
     const cell = (r, n) => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : stroke ? shots(r.shots[n], r.days[n]) : r.days[n], sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort);
-    draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${err ? `<div class="note">${esc(err)}</div>` : ''}
+    draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${hostLine(d.host)}${err ? `<div class="note">${esc(err)}</div>` : ''}
     ${winners(d, d.groups, d.state === 'done', r => (d.brutto.rows.includes(r) ? d.brutto : d.netto).type === 'stroke' ? sum(r) : r.sort, d.noDouble)}${!b ? '<p>Die Gesamtwertung erscheint, sobald der erste Tag begonnen hat, der dafür zählt.</p>' : `${d.netto && d.brutto ? `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>` : ''}
     ${byClass(b.rows, side === 'netto' && d.groups).map(([t, rows]) => `${t ? `<h2>${esc(t)}</h2>` : ''}<div class="scroll"><table><tr><th>Pl.</th><th>Name</th>${b.days.map(n => `<th class="n">Tag ${n}</th>`).join('')}<th class="n">Gesamt</th></tr>
       ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong></td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}`}`);
@@ -270,7 +286,7 @@ async function invitation(pg, code) {
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
   let d = await get();
   if (pg !== page) return;
-  const head = () => `<section class="hero">${logoImg(d.logo)}<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p><h1>${esc(d.name)}</h1>${d.days.length > 1 ? `<p>${d.days.map(x => `<strong>Tag ${x.nr}</strong>, ${fdate(x.date)}: ${esc(x.course)}, ${esc(x.format)}`).join('<br>')}</p>` : `<p>${fdate(d.date)}, ${esc(d.course)}, ${esc(country(d.country))}<br>${esc(d.format)}: ${esc(d.info)}</p>`}</section>`;
+  const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1>${d.days.length > 1 ? `<p>${d.days.map(x => `<strong>Tag ${x.nr}</strong>, ${fdate(x.date)}: ${esc(x.course)}, ${esc(x.format)}`).join('<br>')}</p>` : `<p>${fdate(d.date)}, ${esc(d.course)}, ${esc(country(d.country))}<br>${esc(d.format)}: ${esc(d.info)}</p>`}</section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
     ${d.state === 'draft' ? `<label>Name<input name="name" autocomplete="name" maxlength="60"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>

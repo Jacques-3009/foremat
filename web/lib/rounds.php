@@ -199,9 +199,7 @@ function save_logo(string $id, array $d): never
         }
     }
     if (($d['png'] ?? null) !== null) {
-        $png = is_string($d['png']) && strlen($d['png']) < 1_000_000 ? base64_decode($d['png'], true) : false;
-        $info = $png && str_starts_with($png, "\x89PNG\r\n\x1a\n") ? @getimagesizefromstring($png) : false;
-        if (!$info || $info[2] !== IMAGETYPE_PNG || $info[0] > 1000 || $info[1] > 1000) fail(422, 'Dieses Bild lässt sich nicht als Logo verwenden.');
+        $png = read_png($d['png']);
     }
     $root = root_id(my_round($id));
     tx(function () use ($root, $png, $keep, $theme) {
@@ -212,6 +210,37 @@ function save_logo(string $id, array $d): never
         foreach (days($root, true) as $x) save_round($x['id'], ['logo' => $logo, 'theme' => $logo ? $theme : null] + $x['rd']);
     });
     out(['id' => $id]);
+}
+
+/* Nimmt nur kleine PNG-Bilder an. Der Browser erzeugt sie neu, dabei gehen auch Aufnahmeort und Kameradaten verloren. */
+function read_png(mixed $b64): string
+{
+    $png = is_string($b64) && strlen($b64) < 1_000_000 ? base64_decode($b64, true) : false;
+    $info = $png && str_starts_with($png, "\x89PNG\r\n\x1a\n") ? @getimagesizefromstring($png) : false;
+    return $info && $info[2] === IMAGETYPE_PNG && $info[0] <= 1000 && $info[1] <= 1000 ? $png : fail(422, 'Dieses Bild lässt sich nicht verwenden.');
+}
+
+/* Profilbild eines Organisators; liegt in derselben Tabelle wie die Turnierlogos. png null = entfernen */
+function save_photo(array $d): never
+{
+    $me = need_user();
+    if ($me['role'] !== 'org') fail(403, 'Nur für Organisatoren.');
+    if (($d['png'] ?? null) === null) run('DELETE FROM foremat_logos WHERE round_id=?', ["user-{$me['id']}"]);
+    else put('foremat_logos', ['round_id' => "user-{$me['id']}"], ['logo' => code(16), 'png' => base64_encode(read_png($d['png']))]);
+    run('UPDATE foremat_rounds SET version=version+1 WHERE owner=?', [$me['id']]); // offene Ranglisten laden neu
+    out(['photo' => photo_of($me['id'])]);
+}
+
+function photo_of(?string $user): ?string
+{
+    return $user === null ? null : row('SELECT logo FROM foremat_logos WHERE round_id=?', ["user-$user"])['logo'] ?? null;
+}
+
+/* Name und Bild des Organisators für die Rangliste, nur wenn er ein Profilbild hochgeladen hat */
+function host_of(?string $user): ?array
+{
+    $photo = photo_of($user);
+    return $photo ? ['name' => row('SELECT name FROM foremat_users WHERE id=?', [$user])['name'], 'photo' => $photo] : null;
 }
 
 function send_logo(string $logo): never
@@ -465,7 +494,7 @@ function invite_state(array $root, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
-        'organizer' => $owner['name'] ?? null, 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
     foreach ($days as $k => $x) {
@@ -561,7 +590,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
-        'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null];
+        'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner'])];
     if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
     if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_column($f['players'], 'name'), $rd['flights'])];
     $units = build_units($rd);
@@ -678,7 +707,7 @@ function total_state(string $id): array
     $r = get_round($id);
     $days = days(root_id($r));
     $state = state_all($days);
-    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'theme' => $days[0]['rd']['theme'] ?? null, 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
+    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'theme' => $days[0]['rd']['theme'] ?? null, 'host' => host_of($r['owner']), 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
 }
 
 // ---------- Ergebnis speichern und bestätigen ----------

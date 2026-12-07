@@ -12,7 +12,7 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds'] as $f) requir
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo'];
 
 function share_url(): string
 {
@@ -31,7 +31,7 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'GET me':
             $set = !empty(config()['pin']) || pin_hash_stored();
             $me = who();
-            out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
+            out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'photo' => photo_of($me['id'] ?? null), 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
                 'claude' => has_claude(), 'mail' => mail_on(), 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS]);
 
         // Anmeldung
@@ -50,6 +50,8 @@ function handle(string $method, string $a, string $b, string $c): never
             forgot(body());
         case 'POST reset':
             reset_password(body());
+        case 'POST photo':
+            save_photo(body());
         case 'POST account':
             account(body());
         case 'POST logout':

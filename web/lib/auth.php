@@ -240,6 +240,7 @@ function delete_user(string $id): void
 {
     foreach (rows('SELECT id FROM foremat_rounds WHERE owner=?', [$id]) as $r) delete_round($r['id']);
     foreach (['sessions', 'tokens'] as $t) run("DELETE FROM foremat_$t WHERE user_id=?", [$id]);
+    run('DELETE FROM foremat_logos WHERE round_id=?', ["user-$id"]);
     run('DELETE FROM foremat_users WHERE id=?', [$id]);
 }
 

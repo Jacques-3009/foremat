@@ -57,8 +57,12 @@ function newPassword(_, token) {
 }
 function account() {
   if (me.role !== 'org') return home();
-  draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
+  draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="card sand"><h3>Profilbild</h3><div class="host">${me.photo ? photoImg(me.photo, 'large') : ''}<span>Dein Bild erscheint mit deinem Namen auf der Einladung und in der Rangliste aller deiner Turniere. Jeder mit dem Link kann es sehen.</span></div>
+  <div class="row" style="margin-top:12px"><label>${me.photo ? 'Anderes Bild wählen' : 'Bild wählen (freiwillig)'}<input type="file" accept="image/*" data-change="photo"></label>${me.photo ? '<button class="del" data-act="noPhoto">Bild entfernen</button>' : ''}</div></div><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
   <form data-submit="del" class="card"><h3>Konto löschen</h3><p>Löscht dein Konto und alle deine Turniere mit Kader und Scores endgültig.</p>${passField('Passwort', 'password')}<button class="del">Konto löschen</button></form></div>`);
+  const photo = async png => { try { me.photo = (await post('photo', { png })).photo; account(); toast(png ? 'Profilbild gespeichert.' : 'Profilbild entfernt.'); } catch (e) { toast(e.message); } };
+  acts.photo = async el => { try { if (el.files[0]) await photo(await readPhoto(el.files[0])); } catch (e) { toast(e.message); } };
+  acts.noPhoto = () => photo(null);
   acts.pw = submit(async f => { await post('account', { password: f.password.value, new: f.neu.value }); f.reset(); toast('Passwort geändert. Andere Geräte wurden abgemeldet.'); });
   acts.del = submit(async f => { if (!confirm('Konto und alle Turniere endgültig löschen?')) return; await post('account', { password: f.password.value, delete: true }); localStorage.removeItem('token'); go('#/'); });
 }

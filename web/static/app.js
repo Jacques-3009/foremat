@@ -22,6 +22,8 @@ async function api(path, { method = 'GET', body, player } = {}) {
   throw new ApiError(d?.detail || 'Der Server antwortet nicht richtig. Bitte noch einmal versuchen.', r.ok ? 500 : r.status);
 }
 const logoImg = (logo, cls = '') => logo ? `<img class="tlogo ${cls}" src="api.php?p=logo/${esc(logo)}" alt="Logo des Turniers">` : '';
+const photoImg = (photo, cls = '') => photo ? `<img class="photo ${cls}" src="api.php?p=logo/${esc(photo)}" alt="">` : '';
+const hostLine = h => h ? `<p class="host">${photoImg(h.photo)}<span>Organisator<br><strong>${esc(h.name)}</strong></span></p>` : '';
 // Umschalter zwischen Turniertagen und Gesamtwertung
 const dayTabs = (days, active, href, total) => days?.length > 1 ? `<div class="days" role="navigation" aria-label="Turniertage">${days.map(d => `<a href="${href(d)}"${d.id === active ? ' class="on" aria-current="page"' : ''}>Tag ${d.nr}<small>${d.state === 'live' ? '<b class="off-air">live</b>' : d.state === 'done' ? 'beendet' : fdate(d.date).slice(0, 6)}</small></a>`).join('')}${total ? `<a href="${total}"${active === 'total' ? ' class="on" aria-current="page"' : ''}>Gesamt<small>Wertung</small></a>` : ''}</div>` : '';
 const CLASSES = { W: 'Damen', M: 'Herren' };

@@ -130,10 +130,10 @@ function live(code, pg, mode) {
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
     Theme.apply(st.theme);
     const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
-    if (st.state === 'draft') return draw(`${title}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
+    if (st.state === 'draft') return draw(`${title}${hostLine(st.host)}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
     if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
-    draw(`${title}
+    draw(`${title}${st.flight ? '' : hostLine(st.host)}
     ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
     ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}`);
