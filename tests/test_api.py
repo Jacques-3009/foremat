@@ -60,8 +60,22 @@ def register(name):
 m1, O1 = register('olga')
 m2, O2 = register('otto')
 ok(call('POST', 'login-user', {'email': m1, 'password': 'falsch-123'})[0] == 403, 'falsches Passwort')
-o1 = lambda m, p, b=None: call(m, p, b, O1)
-o2 = lambda m, p, b=None: call(m, p, b, O2)
+ok(call('POST', 'rounds', dict(name='X'), O1)[0] == 422, 'Turnier ohne Angaben')
+
+
+def org(tok, m, p, b=None):
+    """Der Organisator ist immer im Kader. Die meisten Tests rechnen ohne ihn, deshalb wird er hier ausgeblendet."""
+    if m == 'POST' and p == 'rounds' and b:
+        b = dict(b, me=dict(hi=54, gender='M'))
+    s, d = call(m, p, b, tok)
+    if s == 200 and m == 'GET' and p.startswith('rounds/'):
+        ok(d['squad'][0]['host'] and not any(x['host'] for x in d['squad'][1:]) and not d['needHost'], 'Organisator zuerst im Kader')
+        d['squad'] = d['squad'][1:]
+    return s, d
+
+
+o1 = lambda m, p, b=None: org(O1, m, p, b)
+o2 = lambda m, p, b=None: org(O2, m, p, b)
 me = o1('GET', 'me')[1]
 ok(me['role'] == 'org' and me['email'] == m1, me)
 demo = [c for c in adm('GET', 'courses')[1] if c['id'] == 'demo'][0]
@@ -252,8 +266,31 @@ ok(o1('POST', f'rounds/{rid}/squad', dict(id=a, name='A', hi=25, gender='M', ema
 # Organisator springt ein (Flight mit nur einem Spieler); mit derselben E-Mail kann er nicht als Spieler bestätigen
 call('POST', f'live/{f2}/scores', {'items': [dict(unit=c, hole=h, strokes=4) for h in range(18)]})
 ok(card('save', tok=O1, code=f2)[1]['card']['by'] == 'Organisator' and card('override', tok=O1, code=f2)[1]['card']['okOrg'] and card('reopen', tok=O1, code=f2)[0] == 200, 'Organisator')
-o1('POST', f'rounds/{rid}/squad', dict(id=b, name='B', hi=12.4, gender='W', email=m1))
-ok(card('save', tok=O1)[0] == 200 and card('confirm', sec['B'])[0] == 403 and card('confirm', sec['A'])[0] == 200, 'Organisator ist selbst Spieler')
+ok(o1('POST', f'rounds/{rid}/squad', dict(id=b, name='B', hi=12.4, gender='W', email=m1))[0] == 409, 'Adresse des Organisators ist vergeben')
+# Organisator als Spieler: steht schon im Kader, braucht keinen zweiten Login, kann aber nicht sein eigenes Ergebnis bestätigen
+hr = call('POST', 'rounds', dict(body, name='Host'), O1)[1]['id']
+hd = call('GET', f'rounds/{hr}', token=O1)[1]
+H = hd['squad'][0]
+ok(len(hd['squad']) == 1 and H['host'] and H['email'] == m1 and H['hi'] == 54, hd['squad'])
+ok(call('POST', f'rounds/{hr}/unsquad', {'id': H['id']}, O1)[0] == 409 and call('POST', f"join/{hd['invite']}/me", {'leave': True}, O1)[0] == 409, 'Organisator bleibt im Kader')
+ok(call('GET', 'join/' + hd['invite'], token=O1)[1]['me']['host'] and call('GET', 'join/' + hd['invite'], token=O2)[1]['me'] is None and call('GET', 'join/' + hd['invite'])[1]['me'] is None, 'Einladung erkennt Organisator')
+g1 = call('POST', 'join/' + hd['invite'], P('Aal', 9))[1]['secret']
+call('POST', f'rounds/{hr}/squad', dict(id=H['id'], first='Olga', last='Zett', hi=20, gender='W', email='fremd@example.org'), O1)
+q = call('GET', f'rounds/{hr}', token=O1)[1]['squad']
+ok([p['name'] for p in q] == ['Olga Zett', 'Aal'] and q[0]['email'] == m1 and call('GET', 'me', token=O1)[1]['profile']['hi'] == 20, q)
+ok(call('POST', 'golf', dict(hi=21.5, gender='W'))[0] == 401 and adm('POST', 'golf', dict(hi=21.5, gender='W'))[0] == 403 and o1('POST', 'golf', dict(hi=21.5, gender='x'))[0] == 422 and o1('POST', 'golf', dict(hi=60, gender='W'))[0] == 422 and o1('POST', 'golf', dict(hi=21.5, gender='W'))[1]['hi'] == 21.5, 'HCPI im Konto')
+ok(call('GET', f'rounds/{hr}', token=O1)[1]['squad'][0]['hi'] == 21.5 and call('GET', f'rounds/{rid}', token=O1)[1]['squad'][0]['hi'] == 54, 'neuer HCPI nur vor dem Start')
+call('POST', f'rounds/{hr}/flights', {'flights': [dict(players=[dict(id=x['id']) for x in q])]}, O1)
+call('POST', f'rounds/{hr}/start', token=O1)
+hf = call('GET', f'rounds/{hr}', token=O1)[1]['round']['flights'][0]['code']
+call('POST', f'live/{hf}/scores', {'items': [dict(unit=x['id'], hole=h, strokes=5) for x in q for h in range(18)]})
+s, d = card('save', tok=O1, code=hf)
+ok(s == 200 and d['card']['by'] == 'olga' and card('confirm', tok=O1, code=hf)[0] == 403 and card('confirm', g1, code=hf)[0] == 200, d)
+ok(card('reopen', tok=O1, code=hf)[0] == 200 and card('save', g1, code=hf)[0] == 200 and card('confirm', tok=O1, code=hf)[0] == 200, 'Organisator bestätigt als Mitspieler')
+o1('DELETE', f'rounds/{hr}')
+at = adm('POST', 'rounds', dict(body, name='Admin'))[1]['id']
+ok(adm('GET', f'rounds/{at}')[1]['squad'] == [] and not adm('GET', f'rounds/{at}')[1]['needHost'], 'Turnier vom Admin ohne Organisator')
+adm('DELETE', f'rounds/{at}')
 
 # ---------- Mehrere Tage, Gesamtwertung, Netto A/B/C ----------
 D = lambda d, **k: dict(dict(date=f'2026-12-{d:02}', course=cid, format='both', scoring='stableford', allowance=0), **k)

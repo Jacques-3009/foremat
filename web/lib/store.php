@@ -60,6 +60,7 @@ function db(): PDO
     if ($schema < 5) upgrade_5($db);
     if ($schema < 6) upgrade_6($db);
     if ($schema < 7) upgrade_7($db);
+    if ($schema < 8) upgrade_8($db);
     return $db;
 }
 
@@ -168,6 +169,19 @@ function upgrade_7(PDO $db): void
     $db->exec("CREATE TABLE IF NOT EXISTS foremat_consents(id $id NOT NULL PRIMARY KEY, user_id $id NOT NULL, email $mail NOT NULL, granted INT NOT NULL, wording VARCHAR(1000) NOT NULL, created DOUBLE PRECISION NOT NULL)$end");
     if (!empty(config()['mail_from']) && !empty(config()['url'])) $db->exec('UPDATE foremat_users SET confirmed=created WHERE verified=1 AND confirmed IS NULL');
     $db->exec("UPDATE foremat_meta SET v='7' WHERE k='schema'");
+}
+
+/* Version 8: HCPI und Wertung (M/W) des Organisators, er ist immer der erste Spieler im Kader */
+function upgrade_8(PDO $db): void
+{
+    foreach (['hi DOUBLE PRECISION', 'gender VARCHAR(1)'] as $c) {
+        try {
+            $db->exec("ALTER TABLE foremat_users ADD COLUMN $c");
+        } catch (PDOException $e) {
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("UPDATE foremat_meta SET v='8' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

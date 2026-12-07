@@ -191,9 +191,9 @@ function person_name(array $d): array
 
 function profile_of(string $id): array
 {
-    $u = row('SELECT name,first_name AS first,last_name AS last,club,phone,kind FROM foremat_users WHERE id=?', [$id]);
+    $u = row('SELECT name,first_name AS first,last_name AS last,club,phone,kind,hi,gender FROM foremat_users WHERE id=?', [$id]);
     if ((string)$u['last'] === '') [$u['first'], $u['last']] = split_name($u['name']);
-    return ['ads' => (bool)(ads_of($id)['granted'] ?? false)] + $u;
+    return ['ads' => (bool)(ads_of($id)['granted'] ?? false), 'hi' => $u['hi'] === null ? null : (float)$u['hi']] + $u;
 }
 
 /* Freiwillige Angaben im Konto */
@@ -205,8 +205,12 @@ function save_profile(array $d): never
     $opt = fn($k, $max, $what) => trim(is_string($d[$k] ?? null) ? $d[$k] : '') === '' ? null : text($d[$k], $max, $what);
     $phone = $opt('phone', 30, 'Telefon');
     if ($phone !== null && !preg_match('~^[0-9+()/ .-]{5,30}$~D', $phone)) fail(422, FIELD . 'Telefon');
+    $golf = isset($d['hi']) ? golf_fields($d) : null;
+    $old = profile_of($me['id']);
     run('UPDATE foremat_users SET name=?, first_name=?, last_name=?, club=?, phone=?, kind=? WHERE id=?', [trim("$first $last"), $first, $last, $opt('club', 80, 'Golfclub oder Firma'), $phone, choice($d['kind'] ?? '', KINDS, 'Art des Organisators') ?: null, $me['id']]);
     set_ads($me['id'], $me['email'], choice($d['ads'] ?? null, [true, false], 'Einwilligung'));
+    if ($golf) save_golf($me['id'], $golf);
+    host_sync($me['id'], $old);
     out(profile_of($me['id']));
 }
 

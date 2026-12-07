@@ -12,7 +12,7 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds'] as $f) requir
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf'];
 
 function share_url(): string
 {
@@ -52,6 +52,8 @@ function handle(string $method, string $a, string $b, string $c): never
             reset_password(body());
         case 'POST profile':
             save_profile(body());
+        case 'POST golf':
+            set_golf(body());
         case 'GET ads':
             out(ads_list());
         case 'POST photo':
@@ -80,7 +82,7 @@ function handle(string $method, string $a, string $b, string $c): never
             out(['app' => 'Foremat', 'date' => date('c'), 'courses' => array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')),
                 'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'owner' => $r['owner'], 'parent' => $r['parent'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,owner,parent,json FROM foremat_rounds')),
                 'squad' => rows('SELECT round_id,id,name,first_name,last_name,email,hi,gender FROM foremat_squad'), 'scores' => rows('SELECT round_id,unit,hole,strokes FROM foremat_scores'),
-                'organizers' => rows('SELECT id,name,first_name,last_name,email,club,phone,kind FROM foremat_users')]);
+                'organizers' => rows('SELECT id,name,first_name,last_name,email,club,phone,kind,hi,gender FROM foremat_users')]);
 
         // Golfplätze
         case 'GET courses':
