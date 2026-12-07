@@ -1,0 +1,6 @@
+/data/
+/web/config.php
+/web/lib/vendor/
+claude-key.txt
+/.claude/
+Thumbs.db

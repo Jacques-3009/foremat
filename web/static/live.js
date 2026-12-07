@@ -1,0 +1,114 @@
+'use strict';
+// Live-Ansicht: Score-Eingabe im Flight und Rangliste. Nutzt die Helfer aus app.js.
+// Eingaben landen zuerst in einer Warteschlange auf dem Handy und überstehen so jedes Funkloch.
+function live(code, pg) {
+  const K = 'live:' + code, Q = 'queue:' + code;
+  const queue = load(Q, {});
+  let st = load(K), tab = null, net = 'netto', hole = null, busy = false, err = '', online = true;
+
+  const val = (u, h) => { const q = queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
+  const take = d => { if (!d.same) { st = d; save(K, d); } };
+  const poll = () => api(`live/${code}?v=${st?.version || 0}&d=${device}`);
+
+  async function sync() {
+    if (busy) return;
+    busy = true;
+    try {
+      const batch = Object.entries(queue).slice(0, 200);
+      take(await poll());
+      if (batch.length && !st.finished) {
+        const items = batch.map(([k, q]) => {
+          const [unit, h] = k.split('|');
+          return { unit, hole: +h, strokes: q.strokes, age: Math.max(0, (Date.now() - q.t) / 1000) };
+        });
+        const d = await api(`live/${code}/scores`, { method: 'POST', body: { items } });
+        batch.forEach(([k, q]) => { if (queue[k] === q) delete queue[k]; });
+        save(Q, queue);
+        take(d);
+      }
+      online = true; err = '';
+    } catch (e) {
+      online = e.status !== 0;
+      err = e.status ? e.message : '';
+      if (e.status === 404) { localStorage.removeItem(K); st = null; }
+    }
+    busy = false;
+    if (pg !== page) return;
+    show();
+    if (online && !err && !st.finished && Object.keys(queue).length) setTimeout(sync, 150); // inzwischen Eingetipptes gleich nachsenden
+  }
+
+  function set(u, h, v) {
+    queue[u.id + '|' + h] = { strokes: v, t: Date.now() };
+    save(Q, queue);
+    show();
+    sync();
+  }
+
+  const full = h => st.units.length && st.units.every(u => val(u, h) !== null);
+  const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
+  const thru = t => t === st.played.length ? 'fertig' : t || '–';
+
+  function board() {
+    const b = st.board;
+    if (b.type === 'match') return b.matches.map(m => `<div class="card vs">
+      <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${esc(m.status)}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
+      <small class="mute">Flight ${m.flight}, ${m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
+    const sk = b.type === 'skins', stroke = b.type === 'stroke', rows = sk ? b[net].rows : b[net];
+    return `<div class="tabs">${[['netto', 'Netto'], ['brutto', 'Brutto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${net === k}">${t}</button>`).join('')}</div>
+    <table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">Schläge</th>' : ''}<th class="n">${stroke ? 'zu Par' : sk ? 'Skins' : 'Punkte'}</th></tr>
+    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong><br><small class="mute">Flight ${r.flight}, Vorgabe ${esc(r.ph)}</small></td><td class="n">${thru(r.thru)}</td>
+      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : r.total}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? toPar(r.toPar) : r.points}</td></tr>`).join('')}</table>
+    ${sk ? skinLog(b[net]) : ''}`;
+  }
+  const skinLog = s => `<h2>Skins je Loch</h2>${s.pot ? `<p>Im Topf: <strong>${s.pot}</strong></p>` : ''}
+    <table>${s.log.map(l => `<tr><td>Loch ${l.hole}</td><td>${l.name ? esc(l.name) : '<span class="mute">geteilt, wandert weiter</span>'}</td><td class="n">${l.name ? l.skins : ''}</td></tr>`).join('')
+      || '<tr><td>Ein Skin wird vergeben, sobald alle das Loch eingetragen haben.</td></tr>'}</table>`;
+
+  function entry() {
+    const i = st.played.indexOf(hole), h = st.course.holes[hole], n = st.played.length;
+    const lens = [...new Map(st.units.filter(u => u.lengths[hole]).map(u => [u.tee, u.lengths[hole]]))];
+    return `<div class="holes">${st.played.map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}">${x + 1}</button>`).join('')}</div>
+    <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
+      <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${esc(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
+      <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
+    ${st.units.map(u => {
+      const v = val(u, hole), s = u.shots[i], name = esc(u.name);
+      const btn = (act, label, text, cls = '') => `<button ${st.finished ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
+      const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
+      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">Vorgabe ${esc(u.ph)}${shots}</span></div><div class="step">
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null ? 'Loch streichen' : 'Eingabe löschen', v === null ? 'Str.' : '⌫', 'x')}</div></div>`;
+    }).join('')}
+    <p class="mute" style="margin-top:12px">Tippe auf den Punkt, um Par einzutragen. „Str.“ streicht das Loch.</p>`;
+  }
+
+  const card = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
+    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : v || '×'}</td>`; }).join('')}</tr>`).join('')}
+    <tr><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + (val(u, h) || 0), 0) || ''}</strong></td>`).join('')}</tr></table></div>`;
+
+  function show() {
+    const wait = Object.keys(queue).length;
+    $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st?.finished ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Live' : '';
+    if (!st) return draw(`<h1>Runde</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
+    tab ||= st.flight ? 'entry' : 'board';
+    if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
+    draw(`<h1 style="margin-bottom:4px">${esc(st.name)}</h1><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>
+    ${st.finished ? '<div class="note">Die Runde ist abgeschlossen.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
+    ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
+    ${{ entry, board, card }[tab]()}`);
+  }
+
+  const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
+  Object.assign(acts, {
+    tab: b => { tab = b.dataset.v; show(); },
+    net: b => { net = b.dataset.v; show(); },
+    hole: b => { hole = +b.dataset.h; show(); },
+    inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
+    dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
+    par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
+    x: b => { const u = unit(b); set(u, hole, val(u, hole) === null ? 0 : null); },
+  });
+  show();
+  sync();
+  timer = setInterval(() => document.hidden || sync(), 5000);
+}
