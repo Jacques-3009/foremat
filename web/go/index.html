@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Kurze Links für Einladung (?e=), Flight (?f=) und Rangliste (?l=). Eine spätere Store-App öffnet alle Adressen unter /go/ direkt. -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Foremat</title>
+<meta property="og:title" content="Foremat: Golfturnier">
+<meta property="og:description" content="Anmelden, Scores eintragen und die Rangliste live verfolgen.">
+<meta property="og:image" content="https://foremat.de/static/icon-512.png">
+<script>
+const q = new URLSearchParams(location.search), to = { e: 'einladung', f: 'f', l: 'live' };
+const k = Object.keys(to).find(k => /^[A-Za-z0-9]{4,20}$/.test(q.get(k) || ''));
+location.replace('../#/' + (k ? to[k] + '/' + q.get(k) : ''));
+</script>
+</head>
+<body><noscript>Foremat braucht JavaScript. Bitte schalte es in deinem Browser ein.</noscript></body>
+</html>

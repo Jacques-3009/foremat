@@ -53,3 +53,10 @@ Nach einem frischen Klon von GitHub vorher in `web/lib` den Befehl `composer ins
 ## Tests
 
 `php tests/engine_test.php` und, bei laufendem Server, `python tests/test_api.py http://127.0.0.1:8000 PIN`
+
+Push-Verschlüsselung: `php tests/push_test.php`
+
+## Benachrichtigungen
+
+Spieler schalten sie auf ihrer Einladungsseite ein. Der Server verschickt sie selbst (`web/lib/push.php`), die Schlüssel entstehen beim ersten Gebrauch in der Datenbank.
+Die Erinnerung vor dem Start wird bei jedem Aufruf der App geprüft, höchstens einmal je Minute. Damit sie auch kommt, wenn gerade niemand Foremat offen hat, ruft ein Zeitdienst alle 5 Minuten `https://foremat.de/api.php?p=tick` auf.

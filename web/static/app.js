@@ -97,7 +97,7 @@ function nav() {
   $('#nav').hidden = !me.role;
 }
 // offen für alle / nur angemeldet / nur Admin
-const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
+const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
 const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, druck: printView };
 const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
@@ -107,6 +107,8 @@ async function route() {
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
+  // iPhone/iPad: Das Symbol auf dem Home-Bildschirm soll das Turnier öffnen. Es hat dort einen eigenen Speicher und kennt die zuletzt geöffneten Turniere nicht.
+  if ('standalone' in navigator) $('link[rel=manifest]').href = ['einladung', 'f', 'live', 'gesamt', 'turnier'].includes(a) && /^\w{4,20}$/.test(b) ? `api.php?p=manifest/${a}-${b}` : 'static/manifest.json';
   if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
@@ -271,9 +273,7 @@ async function courseForm(pg, id) {
   show();
 }
 
-// iPhone/iPad: ohne Manifest öffnet das Symbol auf dem Home-Bildschirm genau die Seite, auf der es angelegt wurde (das Turnier).
-// Das ist dort nötig, weil das Symbol einen eigenen Speicher hat und die zuletzt geöffneten Turniere nicht kennt.
-if ('standalone' in navigator) $('link[rel=manifest]')?.remove();
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.open === 'string') go(e.data.open); }); // angetippte Push-Nachricht
 addEventListener('hashchange', route);
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();

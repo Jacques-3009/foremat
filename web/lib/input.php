@@ -7,6 +7,7 @@ const FIELD = 'Bitte prüfe: ';
 function out(mixed $data): never
 {
     echo json_encode($data, JSON_THROW_ON_ERROR);
+    if ((int)http_response_code() < 400) after_response();
     exit;
 }
 

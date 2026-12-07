@@ -60,7 +60,7 @@ function newPassword(_, token) {
 }
 function account() {
   if (me.role !== 'org') return home();
-  draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="card sand"><h3>Profilbild</h3><div class="host">${me.photo ? photoImg(me.photo, 'large') : ''}<span>Dein Bild erscheint mit deinem Namen auf der Einladung und in der Rangliste aller deiner Turniere. Jeder mit dem Link kann es sehen.</span></div>
+  draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="card sand"><h3>Profilbild</h3><div class="host">${me.photo ? photoImg(me.photo, 'large') : ''}<span>Dein Bild erscheint mit deinem Namen auf der Einladung und in der Rangliste aller deiner Turniere. Jeder mit dem Link kann es sehen. Nimm nur Bilder, die du verwenden darfst.</span></div>
   <div class="row" style="margin-top:12px"><label>${me.photo ? 'Anderes Bild wählen' : 'Bild wählen (freiwillig)'}<input type="file" accept="image/*" data-change="photo"></label>${me.photo ? '<button class="del" data-act="noPhoto">Bild entfernen</button>' : ''}</div></div>
   <form data-submit="profile" class="card"><h3>Meine Angaben</h3><div class="grid">${nameFields(me.profile)}<label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile.hi)}"></label><label>Wertung<select name="gender">${opt('', 'Bitte wählen', me.profile.gender || '')}${opt('M', 'Herren', me.profile.gender)}${opt('W', 'Damen', me.profile.gender)}</select></label><label>Golfclub oder Firma (freiwillig)<input name="club" autocomplete="organization" maxlength="80" value="${esc(me.profile.club)}"></label><label>Telefon (freiwillig)<input name="phone" type="tel" autocomplete="tel" maxlength="30" value="${esc(me.profile.phone)}"></label>
   <label>Ich organisiere als (freiwillig)<select name="kind">${Object.entries(KIND).map(([k, t]) => opt(k, t, me.profile.kind)).join('')}</select></label></div><p class="mute" style="margin-top:10px">Du stehst in deinen Turnieren automatisch an erster Stelle im Kader. Ein neuer HCPI gilt für alle Turniere, die noch nicht gestartet sind. Club, Telefon und Art sieht nur der Admin.${privacy()}</p>${adsField(me.profile.ads)}<button>Angaben speichern</button></form><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
@@ -71,6 +71,14 @@ function account() {
   acts.profile = submit(async f => { const e = f.elements; me.profile = await post('profile', { last: e.last.value, first: e.first.value, ...(e.hi.value.trim() || e.gender.value ? { hi: num(e.hi.value) ?? '', gender: e.gender.value } : {}), club: e.club.value, phone: e.phone.value, kind: e.kind.value, ads: e.ads.checked }); me.name = me.profile.name; account(); toast('Angaben gespeichert.'); });
   acts.pw = submit(async f => { await post('account', { password: f.password.value, new: f.neu.value }); f.reset(); toast('Passwort geändert. Andere Geräte wurden abgemeldet.'); });
   acts.del = submit(async f => { if (!confirm('Konto und alle Turniere endgültig löschen?')) return; await post('account', { password: f.password.value, delete: true }); localStorage.removeItem('token'); go('#/'); });
+}
+
+// ---------- Inhalt melden ----------
+const reportLink = code => `<p class="foot"><a href="#/melden/${esc(code)}">Inhalt melden</a></p>`;
+function report(_, code) {
+  draw(`<h1>Inhalt melden</h1><p>Ist dir ein Logo, ein Bild oder ein Name in diesem Turnier unangenehm aufgefallen? Wir prüfen deine Meldung und entfernen unzulässige Inhalte.</p>
+  <form data-submit="go" class="card narrow"><label>Grund<select name="reason" required>${opt('', 'Bitte wählen', '')}${Object.entries(me.reasons).map(([k, t]) => opt(k, t, '')).join('')}</select></label><label>Was genau? (freiwillig)<textarea name="text" rows="4" maxlength="1000"></textarea></label><label>Deine E-Mail für Rückfragen (freiwillig)<input name="email" type="email" autocomplete="email"></label><p class="mute">Der Organisator erfährt nicht, wer gemeldet hat.${privacy()}</p><button>Meldung senden</button></form>`);
+  acts.go = submit(async f => { await post('report/' + code, { reason: f.reason.value, text: f.text.value, email: f.email.value }); draw('<h1>Danke für deine Meldung</h1><p>Wir sehen uns den Inhalt an.</p><a class="btn sec" href="#/">Zur Startseite</a>'); });
 }
 
 // ---------- Admin ----------
@@ -95,9 +103,11 @@ async function admin(pg) {
   };
   const users = () => d.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>E-Mail</th><th>Werbung</th><th class="n">Turniere</th><th></th></tr>${d.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${+u.blocked ? ' <span class="off-air">gesperrt</span>' : +u.verified ? '' : ' <span class="mute">nicht bestätigt</span>'}${u.club || u.kind ? `<br><small class="mute">${[u.club, u.kind && KIND[u.kind]].filter(Boolean).map(esc).join(', ')}</small>` : ''}</td><td>${esc(u.email)}${u.phone ? `<br><small>${esc(u.phone)}</small>` : ''}</td><td>${u.ads ? `<span class="okmark">✓ ja</span> <button class="link" data-act="user" data-id="${u.id}" data-do="noads">Widerruf</button>` : 'nein'}</td><td class="n">${u.rounds}</td>
     <td class="n"><button class="link" data-act="user" data-id="${u.id}" data-do="${+u.blocked || !+u.verified ? 'unblock' : 'block'}">${+u.blocked ? 'Entsperren' : +u.verified ? 'Sperren' : 'Freischalten'}</button> <button class="link" data-act="reset" data-id="${u.id}">Passwort-Link</button> <button class="link red" data-act="user" data-id="${u.id}" data-do="delete">Löschen</button></td></tr>`).join('')}</table></div>` : '<p>Noch hat sich niemand registriert.</p>';
+  const reports = () => d.reports.length ? `<h2>Gemeldete Inhalte (${d.reports.length})</h2>${d.reports.map(r => `<div class="card"><h3>${esc(r.reason)}</h3><p>${esc(r.name)}, Organisator: ${esc(r.organizer)}, gemeldet am ${new Date(r.created * 1000).toLocaleString('de-DE')}${r.message ? `<br>„${esc(r.message)}“` : ''}${r.email ? `<br>Rückfragen: <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ''}</p>
+    <div class="row">${logoImg(r.logo, 'small')}${photoImg(r.photo, 'large')}</div><div class="row" style="margin-top:12px"><a class="btn sec" href="#/turnier/${esc(r.round_id)}">Turnier ansehen</a>${r.logo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="logo">Logo entfernen</button>` : ''}${r.photo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="photo">Profilbild entfernen</button>` : ''}<button data-act="report" data-id="${r.id}" data-do="done">Erledigt</button></div></div>`).join('')}` : '';
   app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Neues Turnier anlegen</a></div>
   <p style="margin-top:14px"><a href="#/turniere">${count(d.rounds.length, 'Turnier', 'Turniere')}</a> und <a href="#/plaetze">${count(d.courses, 'Golfplatz', 'Golfplätze')}</a> gespeichert.</p>
-  <h2>Offene Turniere</h2><div id="open">${live()}</div>
+  <div id="reports"></div><h2>Offene Turniere</h2><div id="open">${live()}</div>
   <h2>Organisatoren</h2><div id="users">${users()}</div><p style="margin-top:12px"><button class="sec" data-act="ads" data-wait>Werbe-Einwilligungen herunterladen</button></p><p class="mute">Enthält nur Organisatoren, die zugestimmt und ihre E-Mail-Adresse bestätigt haben, mit Zeitpunkt und Wortlaut. Lade die Liste vor jedem Versand neu, damit Widerrufe berücksichtigt sind.</p>
   <h2>Zugang</h2><div class="grid">
   <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><button>PIN ändern</button></form>`}</div>
@@ -108,12 +118,13 @@ async function admin(pg) {
   <h2>System</h2><p>Datenbank: ${d.mysql ? 'MySQL' : 'lokal auf diesem PC'}. E-Mail-Versand: ${d.mail ? 'eingerichtet' : 'nicht eingerichtet, Konten gelten ohne Bestätigung'}. Scans und Fotos einlesen: ${d.claude ? 'eingerichtet' : 'nicht eingerichtet'}.</p>`;
   // aktualisiert nur die Statusteile, damit Eingaben in den Formularen erhalten bleiben
   const last = {}, put = (id, h) => { if (last[id] !== h) $(id).innerHTML = last[id] = h; };
-  const paint = () => { put('#open', live()); put('#users', users()); $('#devices').textContent = d.devices === 1 ? 'Nur dieses Gerät ist als Admin angemeldet.' : `${d.devices} Geräte sind als Admin angemeldet.`; };
+  const paint = () => { put('#reports', reports()); put('#open', live()); put('#users', users()); $('#devices').textContent = d.devices === 1 ? 'Nur dieses Gerät ist als Admin angemeldet.' : `${d.devices} Geräte sind als Admin angemeldet.`; };
   const refresh = async () => { const x = await api('admin'); if (pg !== page) return; d = x; paint(); };
   paint();
   timer = setInterval(() => document.hidden || refresh().catch(() => {}), 8000);
   Object.assign(acts, {
     pin: submit(async f => { await post('pin', { old: f.old.value, new: f.neu.value }); f.reset(); toast('PIN geändert. Andere Geräte wurden abgemeldet.'); await refresh(); }),
+    report: async b => { if (b.dataset.do !== 'done' && !confirm('Bild wirklich entfernen?')) return; await post(`reports/${b.dataset.id}/${b.dataset.do}`); await refresh(); },
     others: async () => { await post('logout-others'); await refresh(); toast('Andere Geräte wurden abgemeldet.'); },
     user: async b => {
       const u = d.users.find(u => u.id === b.dataset.id), what = b.dataset.do;

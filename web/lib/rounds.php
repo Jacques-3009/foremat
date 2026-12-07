@@ -85,7 +85,7 @@ function delete_round(string $id): void
 {
     foreach (rows('SELECT id FROM foremat_rounds WHERE parent=?', [$id]) as $d) delete_round($d['id']);
     run('DELETE FROM foremat_phones WHERE code IN (SELECT code FROM foremat_flights WHERE round_id=?)', [$id]);
-    foreach (['scores', 'flights', 'squad', 'cards', 'logos'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
+    foreach (['scores', 'flights', 'squad', 'cards', 'logos', 'push', 'reports'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
     run('DELETE FROM foremat_rounds WHERE id=?', [$id]);
 }
 
@@ -480,6 +480,7 @@ function remove_player(string $id, array $d): never
         $mail = row('SELECT email FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id])['email'] ?? null;
         if ($mail !== null && $mail === host_mail($id)) fail(409, 'Der Organisator gehört immer zum Kader. Spielt er nicht mit, entferne den Haken über dem Kader.');
         run('DELETE FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id]);
+        run('DELETE FROM foremat_push WHERE player=? AND round_id=?', [$pid, $id]);
         foreach (days($id, true) as $x) run('DELETE FROM foremat_scores WHERE round_id=? AND unit=?', [$x['id'], $pid]);
         sync_days($id, fn($rd) => drop_player($rd, $pid), true);
     });
@@ -522,6 +523,7 @@ function save_flights(string $id, array $d): never
 
 function set_state(string $id, string $what): never
 {
+    if ($what === 'start') later(fn() => push_started($id));
     change_round($id, function ($rd) use ($what) {
         $was = state_of($rd);
         if ($what === 'start' && $was === 'draft') return ['started' => true] + $rd; // save_round prüft die Aufstellung
@@ -599,7 +601,7 @@ function admin_state(): array
     }
     unset($u);
     return ['rounds' => list_rounds(), 'users' => $users, 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
-        'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE user_id IS NULL AND created>?', [time() - SESSION_DAYS * 86400])['n'],
+        'reports' => report_list(), 'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE user_id IS NULL AND created>?', [time() - SESSION_DAYS * 86400])['n'],
         'pinInConfig' => !empty(config()['pin']), 'claude' => has_claude(), 'mysql' => is_mysql(), 'mail' => mail_on()];
 }
 
@@ -630,7 +632,7 @@ function invite_state(array $root, ?array $p): array
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
@@ -682,6 +684,7 @@ function update_self(string $code, array $d): never
         if (($d['leave'] ?? false) === true) {
             if ($host) fail(409, 'Der Organisator gehört immer zum Kader.');
             run('DELETE FROM foremat_squad WHERE id=?', [$p['id']]);
+            run('DELETE FROM foremat_push WHERE player=?', [$p['id']]);
             sync_days($id, fn($rd) => drop_player($rd, $p['id']));
             return;
         }
@@ -948,6 +951,7 @@ function change_card(string $code, array $d): array
             if (!card_complete($rd, $units, load_scores($id), $fi)) fail(409, 'Es fehlen noch Ergebnisse. Bitte zuerst alle Löcher eintragen.');
             put('foremat_cards', $key, ['card' => code(10), 'sig' => card_sig($rd, $units, $fi), 'by_player' => $who['player']['id'] ?? null, 'by_email' => $who['email'],
                 'by_name' => $who['player']['name'] ?? 'Organisator', 'ok_name' => null, 'ok_org' => null, 'created' => time()]);
+            later(fn() => push_confirm($id, $flight));
         } elseif (!$c || $c['card'] !== ($d['id'] ?? null)) {
             fail(409, 'Das Ergebnis wurde inzwischen geändert. Bitte noch einmal prüfen.');
         } elseif ($do === 'reopen') {

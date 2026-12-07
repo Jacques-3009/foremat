@@ -61,6 +61,7 @@ function db(): PDO
     if ($schema < 6) upgrade_6($db);
     if ($schema < 7) upgrade_7($db);
     if ($schema < 8) upgrade_8($db);
+    if ($schema < 9) upgrade_9($db);
     return $db;
 }
 
@@ -182,6 +183,21 @@ function upgrade_8(PDO $db): void
         }
     }
     $db->exec("UPDATE foremat_meta SET v='8' WHERE k='schema'");
+}
+
+/* Version 9: Push-Nachrichten, gemeldete Inhalte */
+function upgrade_9(PDO $db): void
+{
+    [$id, $mail, $txt, $end] = is_mysql() ? ['VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin', 'VARCHAR(190) CHARACTER SET ascii COLLATE ascii_bin', 'VARCHAR(1000) CHARACTER SET ascii COLLATE ascii_bin', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'] : ['TEXT', 'TEXT', 'TEXT', ''];
+    foreach ([
+        "push(id $id NOT NULL PRIMARY KEY, player $id NOT NULL, round_id $id NOT NULL, endpoint $txt NOT NULL, p256dh VARCHAR(120) NOT NULL, auth VARCHAR(40) NOT NULL, tz VARCHAR(60), created BIGINT NOT NULL)",
+        "sent(id $id NOT NULL PRIMARY KEY, created BIGINT NOT NULL)",
+        "reports(id $id NOT NULL PRIMARY KEY, round_id $id NOT NULL, reason $id NOT NULL, message TEXT NOT NULL, email $mail, created BIGINT NOT NULL)",
+    ] as $t) {
+        $db->exec("CREATE TABLE IF NOT EXISTS foremat_$t$end");
+    }
+    $db->exec((is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . " INTO foremat_meta(k,v) VALUES('tick','0')");
+    $db->exec("UPDATE foremat_meta SET v='9' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

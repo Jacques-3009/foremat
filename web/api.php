@@ -6,11 +6,12 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
-foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds'] as $f) require __DIR__ . "/lib/$f.php";
+foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds', 'push', 'report'] as $f) require __DIR__ . "/lib/$f.php";
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
-    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*'];
+    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*',
+    'POST join/*/push', 'POST report/*', 'GET tick', 'GET manifest/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host',
     'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf'];
 
@@ -32,7 +33,7 @@ function handle(string $method, string $a, string $b, string $c): never
             $set = !empty(config()['pin']) || pin_hash_stored();
             $me = who();
             out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'photo' => photo_of($me['id'] ?? null), 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
-                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS]);
+                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS, 'reasons' => REASONS]);
 
         // Anmeldung
         case 'POST setup':
@@ -78,6 +79,10 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'POST users/*/delete':
         case 'POST users/*/reset':
             manage_user($b, $c);
+        case 'POST reports/*/logo':
+        case 'POST reports/*/photo':
+        case 'POST reports/*/done':
+            handle_report($b, $c);
         case 'GET backup':
             out(['app' => 'Foremat', 'date' => date('c'), 'courses' => array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')),
                 'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'owner' => $r['owner'], 'parent' => $r['parent'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,owner,parent,json FROM foremat_rounds')),
@@ -141,6 +146,16 @@ function handle(string $method, string $a, string $b, string $c): never
             join_round($b, body());
         case 'POST join/*/me':
             update_self($b, body());
+        case 'POST join/*/push':
+            set_push($b, body());
+        case 'POST report/*':
+            add_report($b, body());
+        case 'GET tick': // für einen Zeitdienst, der Foremat alle paar Minuten aufruft: Erinnerungen laufen nach jeder Antwort mit
+            out(['ok' => true]);
+        case 'GET manifest/*': // iPhone: Symbol auf dem Home-Bildschirm öffnet genau diese Seite
+            $go = preg_match('/^(einladung|f|live|gesamt|turnier)-([A-Za-z0-9]{4,20})$/D', $b, $m) ? "./#/$m[1]/$m[2]" : fail(404, 'Nicht gefunden.');
+            header('Content-Type: application/manifest+json');
+            out(['id' => "./?$b", 'start_url' => $go, 'scope' => './', 'icons' => array_map(fn($n) => ['src' => "static/icon-$n.png", 'sizes' => "{$n}x$n", 'type' => 'image/png'], [192, 512])] + json_decode(file_get_contents(__DIR__ . '/static/manifest.json'), true));
         case 'GET total/*':
             out(total_state(resolve($b)[0]));
         case 'GET live/*':
@@ -161,7 +176,7 @@ try {
     $method = $_SERVER['REQUEST_METHOD'];
     if ($method === 'POST' && in_array($_GET['m'] ?? '', ['PUT', 'DELETE'], true)) $method = $_GET['m'];
     $p = array_pad(explode('/', is_string($_GET['p'] ?? null) ? $_GET['p'] : '', 3), 3, '');
-    handle($method, $p[0], in_array($p[0], ['live', 'join', 'total'], true) ? strtoupper($p[1]) : $p[1], $p[2]);
+    handle($method, $p[0], in_array($p[0], ['live', 'join', 'total', 'report'], true) ? strtoupper($p[1]) : $p[1], $p[2]);
 } catch (Problem $e) {
     http_response_code($e->getCode() ?: 422);
     out(['detail' => $e->getMessage()]);

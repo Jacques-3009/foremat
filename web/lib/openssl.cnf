@@ -1,0 +1,5 @@
+# Mindestangaben für openssl_pkey_new (lib/push.php), weil nicht jeder Server eine eigene Datei mitbringt
+[req]
+default_bits = 2048
+distinguished_name = dn
+[dn]

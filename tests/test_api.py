@@ -525,6 +525,26 @@ if LOG:  # Zustimmung bei der Registrierung zählt erst nach der Bestätigung; F
     ok(m3 not in str(adm('GET', 'ads')[1]), 'gesperrt')
     adm('POST', f'users/{u3}/delete')
 
+# ---------- Push-Nachrichten, Meldungen, Manifest ----------
+key = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'
+sub = lambda end, k=key, on=True: dict(sub=dict(endpoint=end, keys=dict(p256dh=k, auth='BTBZMqHH6r4Tts7J_aSIgg')), tz='Europe/Berlin', on=on)
+psh = lambda b, sec: call('POST', f'join/{inv}/push', b, player=sec)[0]
+good = 'https://web.push.apple.com/test' + R
+ok(len(call('GET', 'join/' + inv, player=sec['A'])[1]['me']['pushKey']) == 87 and psh(sub(good), '') == 401, 'Push nur für angemeldete Spieler')
+for bad in (sub('https://evil.example/x'), sub('http://127.0.0.1/x'), sub(good, 'AAAA'), dict(on=True), dict(sub='x', on=True)):
+    ok(psh(bad, sec['A']) == 422, bad)
+ok(psh(sub(good), sec['A']) == 200 and psh(sub(good), sec['A']) == 200 and psh(sub(good, on=False), sec['A']) == 200, 'Push ein und aus')
+ok(call('GET', 'tick')[0] == 200 and call('GET', 'manifest/einladung-' + inv)[1]['start_url'] == './#/einladung/' + inv and call('GET', 'manifest/x-' + inv)[0] == 404, 'Manifest')
+rep = dict(reason='bild', text='Test ' + R, email='')
+ok(call('POST', 'report/' + inv, dict(rep, reason='x'))[0] == 422 and call('POST', 'report/' + inv, dict(rep, email='x'))[0] == 422 and call('POST', 'report/XXXXXXXX', rep)[0] == 404, 'Meldung prüfen')
+ok(call('POST', 'report/' + inv, rep)[0] == 200 and call('POST', 'report/' + r['code'].lower(), rep)[0] == 200, 'melden')
+o1('POST', f'rounds/{rid}/logo', {'png': png(40, 40)})
+mine = [x for x in adm('GET', 'admin')[1]['reports'] if R in x['message']]
+ok(len(mine) == 2 and mine[0]['round_id'] == rid and mine[0]['logo'] and mine[0]['reason'].startswith('Anst'), mine)
+ok(o1('POST', f"reports/{mine[0]['id']}/done")[0] == 403 and call('POST', f"reports/{mine[0]['id']}/logo")[0] == 401, 'Meldungen nur für den Admin')
+ok(adm('POST', f"reports/{mine[0]['id']}/logo")[0] == 200 and adm('POST', f"reports/{mine[0]['id']}/photo")[0] == 200 and call('GET', 'logo/' + mine[0]['logo'])[0] == 404, 'Bilder entfernen')
+ok(adm('POST', f"reports/{mine[0]['id']}/done")[0] == 200 and adm('POST', f"reports/{mine[0]['id']}/done")[0] == 404, 'erledigt')
+
 # ---------- Konten verwalten ----------
 d = adm('GET', 'admin')[1]
 u2 = [u for u in d['users'] if u['email'] == m2][0]['id']

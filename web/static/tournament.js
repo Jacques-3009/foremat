@@ -1,6 +1,7 @@
 'use strict';
 // Turniere: anlegen, einladen, Kader, Flights, Start. Dazu die Einladungsseite für Spieler. Nutzt die Helfer aus app.js.
-const baseUrl = () => me.shareUrl || location.origin + location.pathname;
+const baseUrl = () => me.shareUrl || location.origin + location.pathname.replace(/[^/]*$/, '');
+const shareLink = (kind, code) => `${baseUrl()}go/?${kind}=${code}`; // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
 async function copy(text, done = 'Link kopiert.') { try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Link kopieren:', text); } }
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
 const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${r.days > 1 ? `${r.days} Tage, ${fdate(r.date)} bis ${fdate(r.until)}` : `${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}`}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}` : ''}</span></div></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
@@ -114,7 +115,7 @@ async function roundForm(pg, id, add = false) {
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
     ${asHost ? `<h2>Organisator</h2><p>Du stehst automatisch an erster Stelle im Kader.</p><label class="check"><input type="checkbox" data-change="plays"${S.plays ? ' checked' : ''}><span><strong>Ich spiele mit</strong></span></label>${S.plays ? `<div class="grid"><label>Dein aktueller HCPI<input data-b="hi" placeholder="z. B. 18,4" autocomplete="off" value="${esc(S.hi)}"></label><label>Deine Wertung<select data-b="gender">${opt('', 'Bitte wählen', S.gender || '')}${opt('M', 'Herren', S.gender)}${opt('W', 'Damen', S.gender)}</select></label></div>` : '<p class="mute">Du bleibst im Kader, wirst aber keinem Flight zugeteilt.</p>'}` : ''}
-    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an.${me.role === 'org' ? ` Dein Profilbild ${me.photo ? 'änderst' : 'ergänzt'} du im <a href="#/konto">Konto</a>.` : ''}</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
+    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an. Nimm nur Bilder, die du verwenden darfst.${me.role === 'org' ? ` Dein Profilbild ${me.photo ? 'änderst' : 'ergänzt'} du im <a href="#/konto">Konto</a>.` : ''}</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
     <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div>
     ${hasLogo() ? `<div class="row" style="align-items:flex-end">${theme ? `<label>Hauptfarbe<input type="color" data-change="color" data-k="main" value="${esc(theme.main)}"></label><label>Helle Flächen<input type="color" data-change="color" data-k="soft" value="${esc(theme.soft)}"></label>` : ''}<button class="sec" data-act="${theme ? 'plain' : 'colorful'}">${theme ? 'Standardfarben verwenden' : 'Eigene Farben wählen'}</button></div>
     ${theme ? `<div class="themebox" style="--navy:${Theme.readable(theme.main)};--sand:${Theme.tint(theme.soft, .89)}"><b>${esc(S.name || 'Dein Turnier')}</b><span>So sehen die Farben aus</span></div>` : ''}` : ''}</div>
@@ -199,7 +200,7 @@ So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
 
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
   const invite = () => {
-    const url = `${baseUrl()}#/einladung/${d.invite}`, text = `Du bist eingeladen: ${d.round.name} ${many() ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
+    const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many() ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
     return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><button class="sec" data-act="wa" aria-expanded="${wa}">WhatsApp</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div>${wa ? `<div class="watext"><h3>Einladungstext für WhatsApp</h3><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></div>` : ''}</div>`;
   };
@@ -219,10 +220,10 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
     <div class="savebar"${dirty ? '' : ' hidden'}><span>Einteilung noch nicht gespeichert</span><button data-act="saveFlights" data-wait>Speichern</button><button class="sec" data-act="undo">Verwerfen</button></div>`;
   };
   const phones = () => `<h2>Live-Scoring</h2><p>In jedem Flight trägt mindestens ein Handy die Scores ein. Angemeldete Spieler finden die Eingabe über ihren Einladungslink, alle anderen scannen den QR-Code.</p>
-    ${d.round.flights.map((f, i) => { const s = d.status[i], url = `${baseUrl()}#/f/${f.code}`; return `<div class="card flight"><div class="qr">${qrSvg(url)}</div><div><h3>Flight ${i + 1}${startText(s.start, ': ')}</h3><p><span class="${s.phones ? 'on-air' : 'off-air'}">${s.phones ? `${s.phones} ${s.phones > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'}</span>, ${s.done ?? 0} von ${d.holes} Löchern eingetragen<br>${cardText(s.card)}</p>
+    ${d.round.flights.map((f, i) => { const s = d.status[i], url = shareLink('f', f.code); return `<div class="card flight"><div class="qr">${qrSvg(url)}</div><div><h3>Flight ${i + 1}${startText(s.start, ': ')}</h3><p><span class="${s.phones ? 'on-air' : 'off-air'}">${s.phones ? `${s.phones} ${s.phones > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'}</span>, ${s.done ?? 0} von ${d.holes} Löchern eingetragen<br>${cardText(s.card)}</p>
     <table>${s.units.map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.tee)}</td><td class="n">${fmt().gross ? 'Brutto' : `Vorgabe <strong>${hcp(u.ph)}</strong>`}</td></tr>`).join('')}</table>
     <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}${s.card || d.state === 'done' ? '/korrigieren' : ''}">${s.card || d.state === 'done' ? 'Scores korrigieren' : 'Scores öffnen'}</a><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div></div>`; }).join('')}`;
-  const watch = () => { const url = `${baseUrl()}#/live/${d.code}`; return `<h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${d.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div>`; };
+  const watch = () => { const url = shareLink('l', d.code); return `<h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${d.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div>`; };
 
   function show() {
     const r = d.round, st = d.state;
@@ -337,7 +338,7 @@ function totalView(pg, code) {
     draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${hostLine(d.host)}${err ? `<div class="note">${esc(err)}</div>` : ''}
     ${winners(d, d.groups, d.state === 'done', r => (d.brutto?.rows.includes(r) ? d.brutto : d.netto).type === 'stroke' ? sum(r) : r.sort, d.noDouble)}${!b ? '<p>Die Gesamtwertung erscheint, sobald der erste Tag begonnen hat, der dafür zählt.</p>' : `${d.netto && d.brutto ? `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>` : ''}
     ${byClass(b.rows, side === 'netto' && d.groups).map(([t, rows, won = side === 'netto' ? medals(rows) : gold(rows)]) => `${t ? `<h2 class="cls">${esc(t)}</h2>` : ''}<div class="scroll"><table class="rank"><tr><th>Pl.</th><th>Name</th>${b.days.map(n => `<th class="n">Tag ${n}</th>`).join('')}<th class="n">Gesamt</th></tr>
-      ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${medalIcon(won.get(r))}</td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}${tieNote(d.tiebreak)}`}`);
+      ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${medalIcon(won.get(r))}</td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}${tieNote(d.tiebreak)}`}${reportLink(code)}`);
   }
   const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); } catch (e) { err = e.message; } if (pg === page) show(); };
   acts.net = b => { net = b.dataset.v; show(); };
@@ -370,7 +371,29 @@ async function invitation(pg, code) {
     ${d.state === 'draft' ? `<p>Sobald das Turnier gestartet ist, kannst du hier Scores eintragen. Lass die Seite offen oder öffne den Link später noch einmal.</p>
       <form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form>${d.me.host ? '' : '<button class="del" data-act="leave">Vom Turnier abmelden</button>'}`
     : `${d.me.card?.canConfirm && d.state === 'live' ? `<div class="result"><h3>Bitte Ergebnis bestätigen</h3><p>${esc(d.me.card.by)} hat das Ergebnis von Flight ${d.me.flight} gespeichert.</p><a class="btn good" href="#/f/${d.me.scorer}">Prüfen und bestätigen</a></div>` : d.me.card?.state === 'confirmed' ? `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3></div>` : ''}<div class="row">${d.me.scorer && d.state === 'live' && d.days.length === 1 ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">${d.days.length > 1 ? 'Tageswertung' : 'Rangliste'}</a>${d.days.length > 1 ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}</div>`}`;
-  const show = () => { Theme.apply(d.theme); draw(head() + (d.me ? mine() : form())); };
+  // Benachrichtigungen: on, off, denied (im Gerät gesperrt), install (iPhone: erst auf den Home-Bildschirm legen) oder '' (geht hier nicht)
+  const P = 'push:' + code;
+  let push = '';
+  const pushState = async () => {
+    if (!d.me?.pushKey || d.state === 'done') return '';
+    if ('standalone' in navigator && !navigator.standalone) return 'install';
+    if (!isSecureContext || !navigator.serviceWorker || !window.PushManager || !window.Notification) return '';
+    if (Notification.permission === 'denied') return 'denied';
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    return sub && load(P) === sub.endpoint ? 'on' : 'off';
+  };
+  const worker = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('Das klappt gerade nicht. Bitte lade die Seite neu und versuche es noch einmal.')), 10000))]);
+  const pushBox = () => !push ? '' : `<div class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Erinnerung vor deinem Start, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
+    : push === 'install' ? '<p>Foremat kann dich an deinen Start erinnern. Auf dem iPhone geht das, wenn Foremat auf dem Home-Bildschirm liegt: Tippe in Safari auf Teilen, dann auf „Zum Home-Bildschirm“. Öffne Foremat danach über das Symbol und melde dich dort an.</p>'
+    : push === 'denied' ? '<p>Benachrichtigungen sind für Foremat auf diesem Gerät gesperrt. Du kannst sie in den Einstellungen des Browsers oder Handys erlauben.</p>'
+    : '<p>Foremat erinnert dich vor deinem Start, meldet den Turnierstart und sagt Bescheid, wenn du ein Ergebnis bestätigen sollst.</p><button data-act="pushOn" data-wait>Einschalten</button>'}</div>`;
+  const tellPush = (sub, more) => api(`join/${code}/push`, { method: 'POST', player: load(K, ''), body: { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...more } });
+  const checkPush = async () => {
+    push = await pushState().catch(() => '');
+    if (push === 'on') (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription().then(s => tellPush(s, { on: true })).catch(() => {}); // hält Zeitzone und Adresse aktuell
+    if (pg === page) show();
+  };
+  const show = () => { Theme.apply(d.theme); draw(head() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     join: submit(async f => {
@@ -378,12 +401,30 @@ async function invitation(pg, code) {
       const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, consent: e.consent?.checked });
       save(K, r.secret);
       await reload();
+      checkPush();
       scrollTo(0, 0);
     }),
     hi: submit(async f => { await api(`join/${code}/me`, { method: 'POST', body: { hi: num(f.elements.hi.value) }, player: load(K, '') }); toast('HCPI gespeichert.'); await reload(); }),
     leave: async () => { if (confirm('Wirklich vom Turnier abmelden?')) { await api(`join/${code}/me`, { method: 'POST', body: { leave: true }, player: load(K, '') }); localStorage.removeItem(K); save('mine', others()); await reload(); } },
+    pushOn: async () => {
+      if (await Notification.requestPermission() !== 'granted') return checkPush();
+      const reg = await worker(), key = Uint8Array.from(atob(d.me.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const opt = { userVisibleOnly: true, applicationServerKey: key };
+      // ein altes Abo mit anderem Schlüssel steht dem neuen im Weg
+      const sub = await reg.pushManager.subscribe(opt).catch(async () => { await (await reg.pushManager.getSubscription())?.unsubscribe(); return reg.pushManager.subscribe(opt); }).catch(() => { throw new Error('Die Benachrichtigungen lassen sich auf diesem Gerät gerade nicht einschalten.'); });
+      await tellPush(sub, { on: true, hello: true });
+      save(P, sub.endpoint);
+      await checkPush();
+    },
+    pushOff: async () => {
+      const sub = await (await worker()).pushManager.getSubscription();
+      if (sub) await tellPush(sub, { on: false }); // das Abo selbst bleibt, es kann noch zu anderen Turnieren gehören
+      localStorage.removeItem(P);
+      await checkPush();
+    },
   });
   show();
+  checkPush();
   // nur angemeldete Spieler warten hier auf Einteilung und Start
   timer = setInterval(() => document.hidden || !d.me || document.activeElement?.tagName === 'INPUT' || reload().catch(() => {}), 6000);
 }
