@@ -20,10 +20,11 @@ Turnier anlegen, Link verschicken, Spieler sammeln sich im Kader, Flights eintei
 
 1. Im STRATO-Kundenlogin unter „Datenbanken und Webspace“ PHP 8.2 oder 8.3 einstellen und eine Datenbank anlegen.
    Achtung: Die PHP-Version kann auch andere Websites im selben Paket betreffen.
-2. In `web` die Datei `config.example.php` als `config.php` kopieren und Datenbankdaten und PIN eintragen.
+2. Den Ordner `STRATO-Upload` verwenden: eine Kopie von `web` ohne `lib/vendor`, dazu `config.php` (Vorlage: `web/config.example.php`) mit Datenbankdaten und PIN.
+   `config.php` nicht in `web` legen, sonst nutzt auch der lokale Start die Serverdatenbank.
    Für Bestätigungs- und Passwort-Mails außerdem `url` und `mail_from` (ein vorhandenes Postfach). Ohne sie gelten neue Konten ohne Bestätigung, das ist im Internet nicht zu empfehlen.
    Impressum und Datenschutz sind in `web/index.html` auf tema.golf verlinkt.
-3. Den **Inhalt** von `web` per SFTP in einen eigenen Ordner auf dem Webspace laden, z. B. `foremat`.
+3. Den **Inhalt** von `STRATO-Upload` per SFTP in einen eigenen Ordner auf dem Webspace laden, z. B. `foremat`.
    `lib/vendor` (über 5.000 Dateien) wird nur für Scans und Fotos gebraucht und kann sonst wegbleiben.
    Auch die Dateien `.htaccess` und `lib/.htaccess` müssen mit.
 4. Eine Subdomain mit SSL-Zertifikat auf den Ordner legen und öffnen. Die Tabellen (`foremat_…`) entstehen von selbst.
