@@ -13,7 +13,7 @@ const FORMATS = [
     'brutto' => ['name' => 'Brutto', 'kind' => 'single', 'allowance' => 0, 'scoring' => ['stroke', 'stableford'], 'classes' => true, 'gross' => true,
         'info' => 'Einzelwertung ohne Vorgabe, Damen und Herren getrennt.'],
     'stableford' => ['name' => 'Netto (Stableford)', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
-        'info' => 'Stableford-Punkte mit Vorgabe, Damen und Herren getrennt. Die Brutto-Punkte siehst du in der Rangliste ebenfalls.'],
+        'info' => 'Stableford-Punkte mit Vorgabe. Die Brutto-Punkte siehst du in der Rangliste ebenfalls.'],
     'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
         'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand gibt es keinen Punkt.'],
     'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 85, 4 => 75],
