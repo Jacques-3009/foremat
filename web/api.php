@@ -10,9 +10,9 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds'] as $f) requir
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
-    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card'];
+    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST account'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST account'];
 
 function share_url(): string
 {
@@ -106,6 +106,8 @@ function handle(string $method, string $a, string $b, string $c): never
             my_round($b);
             tx(fn() => delete_round($b));
             out(['ok' => true]);
+        case 'POST rounds/*/logo':
+            save_logo($b, body());
         case 'POST rounds/*/squad':
             save_player($b, body());
         case 'POST rounds/*/unsquad':
@@ -118,6 +120,8 @@ function handle(string $method, string $a, string $b, string $c): never
             set_state($b, $c);
 
         // Einladung und Live-Scoring
+        case 'GET logo/*':
+            send_logo($b);
         case 'GET join/*':
             $r = invited($b);
             out(invite_state($r, invited_player($r)));

@@ -89,6 +89,11 @@ footer a{display:inline-block;padding:6px 12px}
 .tabs button[aria-pressed=true]{color:var(--navy);box-shadow:inset 0 -3px var(--navy)}
 .holes{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin-bottom:14px}
 .holes button{padding:0;min-height:40px;background:#fff;color:var(--navy);border:1px solid var(--line)}
+.tlogo{display:block;max-width:min(100%,360px);max-height:150px;width:auto;height:auto;object-fit:contain;background:#fff;padding:8px;margin:0 0 16px}
+.tlogo.small{max-width:110px;max-height:56px;padding:0;margin:0}
+.withlogo{display:flex;gap:14px;align-items:center}
+.step .val.hint{color:#9aa3aa}
+button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .holes button span{display:grid;line-height:1.15}
 .holes small{font-size:11px;font-weight:400}
 .result{border:2px solid #c99a2e;background:#fff8e4;padding:16px;margin:0 0 16px}

@@ -100,6 +100,25 @@ ts = [threading.Thread(target=lambda: res.append(call('POST', 'join/' + inv, P('
 [t.start() for t in ts]; [t.join() for t in ts]
 ok([p['name'] for p in o1('GET', f'rounds/{rid}')[1]['squad']].count('E') == 1 and 500 not in res, res)
 
+# ---------- Logo ----------
+import base64, struct, zlib
+def png(w, h):
+    k = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    return base64.b64encode(b'\x89PNG\r\n\x1a\n' + k(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) + k(b'IDAT', zlib.compress((b'\0' + b'\x80' * w) * h)) + k(b'IEND', b'')).decode()
+
+
+logo = lambda who, p: who('POST', f'rounds/{rid}/logo', {'png': p})
+ok(logo(o2, png(9, 9))[0] == 404 and logo(lambda *x: call(*x), png(9, 9))[0] == 401, 'fremdes Logo')
+for bad in ('', 'xx', base64.b64encode(b'<svg onload=alert(1)>').decode(), base64.b64encode(b'\x89PNG\r\n\x1a\n<script>').decode(), png(1200, 5), 5):
+    ok(logo(o1, bad)[0] == 422, 'ungültiges Logo')
+ok(logo(o1, png(40, 20))[0] == 200, 'Logo')
+lg = call('GET', 'join/' + inv)[1]['logo']
+with urllib.request.urlopen(f"{BASE.split(',')[0]}/api.php?p=logo/{lg}") as x:
+    ok(x.headers['Content-Type'] == 'image/png' and x.read() == base64.b64decode(png(40, 20)), 'Logo abrufen')
+o1('PUT', f'rounds/{rid}', body)
+ok(o1('GET', f'rounds/{rid}')[1]['round']['logo'] == lg and call('GET', f"live/{r['code']}")[1]['logo'] == lg, 'Logo bleibt beim Bearbeiten')
+ok(logo(o1, None)[0] == 200 and call('GET', 'join/' + inv)[1]['logo'] is None and call('GET', 'logo/' + lg)[0] == 404 and logo(o1, png(4, 4))[0] == 200, 'Logo entfernen')
+
 # ---------- Flights und Start ----------
 ok(o1('POST', f'rounds/{rid}/start')[0] == 422, 'Start ohne Flights')
 fl = lambda *g: o1('POST', f'rounds/{rid}/flights', {'flights': [dict(id=i, players=[dict(id=sq[n]['id']) for n in ns]) for i, ns in g]})
@@ -133,6 +152,14 @@ post(f1, unit=a, hole=17, strokes=9, age=3, base=5)
 ok(sc() == 6, 'ältere fremde Eingabe')
 post(f1, unit=a, hole=17, strokes=7, age=3, base=6)
 ok(sc() == 7, 'eigene spätere Eingabe')
+# Par-Vorschlag füllt nur Lücken und weicht auch einer nachgesendeten echten Eingabe
+post(f1, unit=a, hole=17, strokes=4, soft=True)
+ok(sc() == 7, 'Vorschlag überschreibt nichts')
+post(f1, unit=a, hole=17, strokes=None)
+post(f1, unit=a, hole=17, strokes=4, soft=True)
+ok(sc() == 4, 'Vorschlag füllt Lücke')
+post(f1, unit=a, hole=17, strokes=8, age=600)
+ok(sc() == 8, 'echte Eingabe aus dem Funkloch gewinnt')
 post(f1, unit=a, hole=17, strokes=None)
 ok(post(f1, unit=a, hole=1, strokes=99)[0] == 422, 'unsinniger Score')
 v = call('GET', f"live/{r['code']}")[1]

@@ -28,7 +28,7 @@ function live(code, pg, fix = false) {
         const items = batch.map(([k, q]) => {
           const [unit, h] = k.split('|');
           q.sent = true;
-          return { unit, hole: +h, strokes: q.strokes, ...('base' in q ? { base: q.base } : {}), age: Math.max(0, (Date.now() - q.t) / 1000) };
+          return { unit, hole: +h, strokes: q.strokes, ...(q.soft ? { soft: true } : {}), ...('base' in q ? { base: q.base } : {}), age: Math.max(0, (Date.now() - q.t) / 1000) };
         });
         const d = await api(`live/${code}/scores`, { method: 'POST', body: { items, correct: closed() }, player: player() });
         batch.forEach(([k, q]) => { if (queue[k] === q) delete queue[k]; });
@@ -47,15 +47,18 @@ function live(code, pg, fix = false) {
     if (online && !err && !locked() && Object.keys(queue).length) setTimeout(sync, 150); // inzwischen Eingetipptes gleich nachsenden
   }
 
-  function set(u, h, v) {
+  function set(u, h, v, soft) {
     const k = u.id + '|' + h, prev = queue[k];
     // wird gerade noch die vorige Eingabe gesendet, merken wir uns deren Wert (siehe base in save_scores)
-    queue[k] = { strokes: v, t: Date.now(), ...(prev?.sent ? { base: prev.strokes } : prev && 'base' in prev ? { base: prev.base } : {}) };
+    queue[k] = { strokes: v, t: Date.now(), ...(soft ? { soft } : {}), ...(prev?.sent ? { base: prev.strokes } : prev && 'base' in prev ? { base: prev.base } : {}) };
     save(Q, queue);
     show();
     sync();
   }
 
+  // übernimmt den Par-Vorschlag für alle, bei denen an diesem Loch noch nichts steht
+  const fill = h => { if (!locked()) st.units.filter(u => val(u, h) === null).forEach(u => set(u, h, st.course.holes[h].par, true)); };
+  const touched = h => st.units.some(u => val(u, h) !== null);
   const full = h => st.units.length && st.units.every(u => val(u, h) !== null);
   const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
   const thru = t => t === st.played.length ? 'fertig' : t || '–';
@@ -89,9 +92,9 @@ function live(code, pg, fix = false) {
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
-        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : h.par : v === 0 ? '×' : v, v === null ? 'val hint' : 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
-    <p class="mute" style="margin-top:12px">Tippe auf den Punkt, um Par einzutragen. „Str.“ streicht das Loch.</p>`;
+    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par ist voreingestellt. Passe die Schläge mit + und − an und trage dann das Loch ein. „Str.“ streicht das Loch.</p>`}`;
   }
 
   const card = () => sheet(), sheet = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
@@ -118,7 +121,7 @@ function live(code, pg, fix = false) {
     const wait = Object.keys(queue).length;
     $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
-    const title = `<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
+    const title = `${logoImg(st.logo)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
     if (st.state === 'draft') return draw(`${title}<div class="note">Das Turnier ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
     if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
@@ -132,7 +135,14 @@ function live(code, pg, fix = false) {
   Object.assign(acts, {
     tab: b => { tab = b.dataset.v; show(); },
     net: b => { net = b.dataset.v; show(); },
-    hole: b => { hole = +b.dataset.h; show(); },
+    hole: b => { if (touched(hole)) fill(hole); hole = +b.dataset.h; show(); }, // nur blättern trägt nichts ein
+    next: () => {
+      fill(hole);
+      const i = st.played.indexOf(hole), n = st.played.length;
+      hole = Array.from({ length: n }, (_, k) => st.played[(i + 1 + k) % n]).find(h => !full(h)) ?? hole;
+      show();
+      scrollTo(0, 0);
+    },
     inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
     dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
     par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },

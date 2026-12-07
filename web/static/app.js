@@ -21,6 +21,7 @@ async function api(path, { method = 'GET', body, player } = {}) {
   if (r.ok && d) return d;
   throw new ApiError(d?.detail || 'Der Server antwortet nicht richtig. Bitte noch einmal versuchen.', r.ok ? 500 : r.status);
 }
+const logoImg = (logo, cls = '') => logo ? `<img class="tlogo ${cls}" src="api.php?p=logo/${esc(logo)}" alt="Logo des Turniers">` : '';
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 6000); }

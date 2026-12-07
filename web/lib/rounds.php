@@ -41,7 +41,7 @@ function change_round(string $id, callable $fn): never
 function delete_round(string $id): void
 {
     run('DELETE FROM foremat_phones WHERE code IN (SELECT code FROM foremat_flights WHERE round_id=?)', [$id]);
-    foreach (['scores', 'flights', 'squad', 'cards'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
+    foreach (['scores', 'flights', 'squad', 'cards', 'logos'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
     run('DELETE FROM foremat_rounds WHERE id=?', [$id]);
 }
 
@@ -74,7 +74,7 @@ function settings(array $d, ?array $old = null): array
         'scoring' => is_array($fmt['scoring'] ?? null) ? choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise') : 'stableford',
         'teamSize' => isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
-        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false];
+        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null];
     $teams = $old && ($old['format'] !== $format || $old['teamSize'] !== $rd['teamSize']);
     $tees = array_column($course['tees'], 'id');
     foreach ($rd['flights'] as &$f) {
@@ -93,6 +93,33 @@ function create_round(array $d): never
     $id = code(10);
     run('INSERT INTO foremat_rounds(id,code,json,version,created,owner,invite) VALUES(?,?,?,1,?,?,?)', [$id, code(6), json_encode($rd, JSON_THROW_ON_ERROR), time(), need_user()['id'], code(12)]);
     out(['id' => $id]);
+}
+
+/* Logo des Turniers: ein kleines PNG, das der Browser aus dem gewählten Bild erzeugt. Leer = entfernen. */
+function save_logo(string $id, array $d): never
+{
+    $png = null;
+    if (($d['png'] ?? null) !== null) {
+        $png = is_string($d['png']) && strlen($d['png']) < 1_000_000 ? base64_decode($d['png'], true) : false;
+        $info = $png && str_starts_with($png, "\x89PNG\r\n\x1a\n") ? @getimagesizefromstring($png) : false;
+        if (!$info || $info[2] !== IMAGETYPE_PNG || $info[0] > 1000 || $info[1] > 1000) fail(422, 'Dieses Bild lässt sich nicht als Logo verwenden.');
+    }
+    change_round($id, function ($rd) use ($id, $png) {
+        $logo = $png === null ? null : code(16);
+        if ($logo) put('foremat_logos', ['round_id' => $id], ['logo' => $logo, 'png' => base64_encode($png)]);
+        else run('DELETE FROM foremat_logos WHERE round_id=?', [$id]);
+        return ['logo' => $logo] + $rd;
+    });
+}
+
+function send_logo(string $logo): never
+{
+    $r = row('SELECT png FROM foremat_logos WHERE logo=?', [$logo]) ?? fail(404, 'Kein Logo.');
+    header('Content-Type: image/png');
+    header("Content-Security-Policy: default-src 'none'");
+    header('Cache-Control: public, max-age=31536000, immutable'); // jedes neue Logo bekommt eine neue Adresse
+    echo base64_decode($r['png']);
+    exit;
 }
 
 /* Prüft, ob die Aufstellung zur Spielform passt. */
@@ -248,7 +275,7 @@ function list_rounds(): array
     return array_map(function ($r) {
         $rd = json_decode($r['json'], true);
         return ['id' => $r['id'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'],
-            'state' => state_of($rd), 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'];
+            'state' => state_of($rd), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'];
     }, $list);
 }
 
@@ -308,7 +335,7 @@ function invite_state(array $r, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
-        'organizer' => $owner['name'] ?? null, 'state' => state_of($rd), 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'state' => state_of($rd), 'logo' => $rd['logo'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
     foreach ($rd['flights'] as $i => $f) {
@@ -400,7 +427,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $user = $who ? ['name' => $who['player']['name'] ?? ($who['org'] ? 'Organisator' : null), 'org' => $who['org']] : null;
     if ($known === $r['version']) return ['version' => $known, 'same' => true, 'user' => $user];
     $c = $rd['course'];
-    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'],
+    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null];
@@ -554,7 +581,10 @@ function save_scores(string $c, array $list, bool $correct = false): array
             // base: Wert, den dieses Handy unmittelbar davor selbst geschickt hat. Steht er noch da, ist die neue Eingabe auf jeden Fall die jüngere,
             // auch wenn die Laufzeit im Mobilfunk schwankt.
             $mine = $old && array_key_exists('base', $s) && $s['base'] === ($old['strokes'] === null ? null : (int)$old['strokes']);
-            if (!$old || $mine || $ts >= (float)$old['ts']) put('foremat_scores', $key, ['strokes' => $strokes, 'ts' => $ts]);
+            // soft: übernommener Par-Vorschlag. Er füllt nur Lücken und weicht jeder echten Eingabe, auch einer später nachgesendeten.
+            $soft = ($s['soft'] ?? false) === true;
+            if ($soft) $ts = 0.0;
+            if ($soft ? !$old || $old['strokes'] === null : !$old || $mine || $ts >= (float)$old['ts']) put('foremat_scores', $key, ['strokes' => $strokes, 'ts' => $ts]);
         }
         // Korrektur vermerken; die neue Kennung verhindert, dass jemand noch den alten Stand bestätigt
         if ($card) run('UPDATE foremat_cards SET card=?, ok_org=? WHERE round_id=? AND flight=?', [code(10), (int)$card['ok_org'] | CORRECTED, $id, $flight]);

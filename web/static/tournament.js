@@ -3,7 +3,7 @@
 const baseUrl = () => me.shareUrl || location.origin + location.pathname;
 async function copy(text, done = 'Link kopiert.') { try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Link kopieren:', text); } }
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
-const roundCard = r => `<div class="card row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}` : ''}</span></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
+const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}` : ''}</span></div></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
 
 const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}${+c.ok_org & 2 ? ', vom Organisator korrigiert' : ''}</span>`;
 
@@ -11,6 +11,34 @@ async function rounds(pg) {
   const list = await api('rounds');
   if (pg !== page) return;
   draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Neues Turnier anlegen</a></p>${list.map(roundCard).join('') || '<p>Noch keine Turniere.</p>'}`);
+}
+
+// Macht aus dem gewählten Bild ein kleines PNG. Helle Logos mit durchsichtigem Grund bekommen einen dunkelblauen Hintergrund.
+async function readLogo(file) {
+  const img = new Image(), url = URL.createObjectURL(file);
+  try {
+    img.src = url;
+    await img.decode().catch(() => { throw new Error('Dieses Bild kann der Browser nicht öffnen. Bitte nimm PNG, JPG, WebP oder SVG.'); });
+    const w = img.naturalWidth || 600, h = img.naturalHeight || 300;
+    for (let max = 800; max >= 200; max -= 150) {
+      const k = Math.min(max / w, max * .6 / h, file.type.includes('svg') ? 99 : 1), c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      x.drawImage(img, 0, 0, c.width, c.height);
+      const p = x.getImageData(0, 0, c.width, c.height).data;
+      let light = 0, solid = 0;
+      for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) { solid++; light += p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; }
+      if (!solid) throw new Error('Das Bild ist leer.');
+      if (solid < p.length / 4 * .9 && light / solid > 190) {
+        const pad = Math.round(c.width * .05), copy = document.createElement('canvas');
+        copy.width = c.width; copy.height = c.height; copy.getContext('2d').drawImage(c, 0, 0);
+        c.width += pad * 2; c.height += pad * 2;
+        x.fillStyle = '#00375d'; x.fillRect(0, 0, c.width, c.height); x.drawImage(copy, pad, pad);
+      }
+      const data = c.toDataURL('image/png');
+      if (data.length < 700000) return data;
+    }
+    throw new Error('Das Bild ist zu groß. Bitte nimm ein einfacheres Logo.');
+  } finally { URL.revokeObjectURL(url); }
 }
 
 // ---------- Anlegen und Bearbeiten ----------
@@ -24,12 +52,15 @@ async function roundForm(pg, id) {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
     S = { name: '', date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all' };
   }
+  let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
   const ask = `mailto:${me.adminMail}?subject=${encodeURIComponent('Foremat: Golfplatz fehlt')}&body=${encodeURIComponent('Hallo,\n\nbitte legt diesen Golfplatz an:\n\nName:\nLand:\n\nScorekarte und Vorgabentabelle hänge ich an, falls vorhanden.\n\nViele Grüße')}`;
   function show() {
     const c = course(), f = F[S.format], have = COUNTRIES.filter(k => list.some(c => c.country === k)), here = list.filter(c => c.country === S.country);
     draw(`<h1>${id ? 'Turnier bearbeiten' : 'Neues Turnier'}</h1>
     ${old && old.state !== 'draft' ? '<div class="note">Das Turnier läuft schon. Beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Foursome, Greensome) gehen eingetragene Scores nicht mit.</div>' : ''}
     <div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca Tag 1" maxlength="100" value="${esc(S.name)}"></label><label>Datum<input type="date" data-b="date" value="${esc(S.date)}"></label></div>
+    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste.</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
+    <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div></div>
     <h2>Golfplatz</h2><div class="grid">
     <label>Land<select data-change="country">${have.length ? `<optgroup label="Mit Golfplätzen">${have.map(k => opt(k, country(k), S.country)).join('')}</optgroup>` : ''}<optgroup label="Weitere Länder">${COUNTRIES.filter(k => !have.includes(k)).map(k => opt(k, country(k), S.country)).join('')}</optgroup></select></label>
     <label>Golfplatz<select data-change="course"${here.length ? '' : ' disabled'}>${here.map(c => opt(c.id, c.name, S.course)).join('') || '<option>Noch kein Platz</option>'}</select></label>
@@ -44,6 +75,8 @@ async function roundForm(pg, id) {
     <div class="row" style="margin-top:28px"><button data-act="save" data-wait>${id ? 'Änderungen speichern' : 'Turnier anlegen'}</button><a class="btn sec" href="#/${id ? 'turnier/' + id : 'turniere'}">Abbrechen</a></div>`);
   }
   Object.assign(acts, {
+    logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l; show(); } } catch (e) { toast(e.message); } },
+    noLogo: () => { logo = null; show(); },
     country: el => { S.country = el.value; S.course = list.find(c => c.country === S.country)?.id || ''; show(); },
     course: el => { S.course = el.value; show(); },
     format: el => { const f = F[S.format = el.value]; S.scoring = Array.isArray(f.scoring) ? f.scoring[0] : 'stableford'; S.teamSize = f.sizes ? 2 : null; S.allowance = f.allowance; show(); },
@@ -53,7 +86,9 @@ async function roundForm(pg, id) {
       const c = course();
       if (!c) throw new Error('Bitte einen Golfplatz wählen.');
       const body = { name: S.name.trim() || c.name, date: S.date, course: S.course, format: S.format, scoring: S.scoring, teamSize: S.teamSize, allowance: num(S.allowance), holes: c.holes.length === 18 ? S.holes : 'all' };
-      location.hash = '#/turnier/' + (await api(id ? 'rounds/' + id : 'rounds', { method: id ? 'PUT' : 'POST', body })).id;
+      const rid = (await api(id ? 'rounds/' + id : 'rounds', { method: id ? 'PUT' : 'POST', body })).id;
+      if (logo !== undefined && (logo || S.logo)) await post(`rounds/${rid}/logo`, { png: logo && logo.split(',')[1] }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
+      location.hash = '#/turnier/' + rid;
     },
   });
   show();
@@ -95,7 +130,7 @@ async function roundView(pg, id) {
 
   function show() {
     const r = d.round, st = d.state;
-    draw(`<div class="row between"><h1>${esc(r.name)}</h1>${badge(d)}</div><p>${fdate(r.date)}, ${esc(r.course.name)}, ${esc(fmt().name)}${r.teamSize ? ` im ${r.teamSize}er-Team` : ''}${r.scoring === 'match' ? ' als Lochspiel' : ''}${fmt().gross ? '' : `, ${r.allowance} % Vorgabenanteil`}</p>
+    draw(`${logoImg(r.logo)}<div class="row between"><h1>${esc(r.name)}</h1>${badge(d)}</div><p>${fdate(r.date)}, ${esc(r.course.name)}, ${esc(fmt().name)}${r.teamSize ? ` im ${r.teamSize}er-Team` : ''}${r.scoring === 'match' ? ' als Lochspiel' : ''}${fmt().gross ? '' : `, ${r.allowance} % Vorgabenanteil`}</p>
     <div class="row">${st === 'draft' ? `<button class="start" data-act="start" data-wait${dirty ? ' disabled' : ''}>Turnier starten</button>` : `<a class="btn" href="#/live/${d.code}">Rangliste</a>`}${st === 'live' ? '<button class="sec" data-act="finish" data-wait>Turnier beenden</button>' : st === 'done' ? '<button class="sec" data-act="reopen" data-wait>Wieder öffnen</button>' : ''}<a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><button class="del" data-act="remove">Löschen</button></div>
     ${st === 'draft' && d.problem && d.squad.length ? `<p class="mute" style="margin-top:12px">Vor dem Start: ${esc(d.problem)}</p>` : ''}
     ${st === 'draft' ? invite() + squad() + lineup() + watch() : phones() + watch() + squad() + (st === 'live' ? lineup() : '')}`);
@@ -170,7 +205,7 @@ async function invitation(pg, code) {
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
   let d = await get();
   if (pg !== page) return;
-  const head = () => `<section class="hero"><p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p><h1>${esc(d.name)}</h1><p>${fdate(d.date)}, ${esc(d.course)}, ${esc(country(d.country))}<br>${esc(d.format)}: ${esc(d.info)}</p></section>`;
+  const head = () => `<section class="hero">${logoImg(d.logo)}<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p><h1>${esc(d.name)}</h1><p>${fdate(d.date)}, ${esc(d.course)}, ${esc(country(d.country))}<br>${esc(d.format)}: ${esc(d.info)}</p></section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'live' ? 'läuft schon' : 'ist beendet'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
     ${d.state === 'draft' ? `<label>Name<input name="name" autocomplete="name" maxlength="60"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
