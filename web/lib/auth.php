@@ -191,9 +191,9 @@ function person_name(array $d): array
 
 function profile_of(string $id): array
 {
-    $u = row('SELECT name,first_name AS first,last_name AS last,club,phone,kind,hi,gender FROM foremat_users WHERE id=?', [$id]);
+    $u = row('SELECT name,first_name AS first,last_name AS last,club,phone,kind,hi,gender,terms FROM foremat_users WHERE id=?', [$id]);
     if ((string)$u['last'] === '') [$u['first'], $u['last']] = split_name($u['name']);
-    return ['ads' => (bool)(ads_of($id)['granted'] ?? false), 'hi' => $u['hi'] === null ? null : (float)$u['hi']] + $u;
+    return ['terms' => (int)$u['terms'] >= TERMS_SINCE, 'ads' => (bool)(ads_of($id)['granted'] ?? false), 'hi' => $u['hi'] === null ? null : (float)$u['hi']] + $u;
 }
 
 /* Freiwillige Angaben im Konto */
@@ -227,6 +227,24 @@ function ads_list(): array
     return $out;
 }
 
+/* Wer vor diesem Zeitpunkt zugestimmt hat, wird erneut gefragt. Bei wesentlichen Änderungen der Nutzungsbedingungen auf time() des Änderungstags setzen. */
+const TERMS_SINCE = 1;
+
+function need_terms(array $d): void
+{
+    if (($d['terms'] ?? null) !== true) fail(422, 'Bitte stimme den Nutzungsbedingungen zu. Fehlt das Feld dafür, lade die Seite neu.');
+}
+
+/* Organisator mit älterem Konto stimmt nachträglich zu */
+function accept_terms(array $d): never
+{
+    $me = need_user();
+    if ($me['role'] !== 'org') fail(403, 'Nur für Organisatoren.');
+    need_terms($d);
+    run('UPDATE foremat_users SET terms=? WHERE id=?', [time(), $me['id']]);
+    out(['ok' => true]);
+}
+
 function register(array $d): never
 {
     [$first, $last] = person_name($d);
@@ -234,6 +252,7 @@ function register(array $d): never
     $mail = email($d['email'] ?? null);
     $hash = password_hash(secret($d['password'] ?? null, 8, 'Passwort'), PASSWORD_DEFAULT);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
+    need_terms($d);
     throttle('register-ip:' . ip(), 10, 3600);
     throttle("register:$mail", 5, 3600);
     $u = row('SELECT id,verified FROM foremat_users WHERE email=?', [$mail]);
@@ -248,6 +267,7 @@ function register(array $d): never
     $vals = [$name, $first, $last, $hash, mail_on() ? 0 : 1, time(), $id];
     if ($u) run('UPDATE foremat_users SET name=?, first_name=?, last_name=?, hash=?, verified=?, created=? WHERE id=? AND verified=0', $vals);
     else run('INSERT INTO foremat_users(name,first_name,last_name,hash,verified,created,id,email,blocked) VALUES(?,?,?,?,?,?,?,?,0)', [...$vals, $mail]);
+    run('UPDATE foremat_users SET terms=? WHERE id=? AND verified=?', [time(), $id, mail_on() ? 0 : 1]);
     if ($u) run('DELETE FROM foremat_consents WHERE user_id=?', [$id]); // neue Registrierung ersetzt die unbestätigte
     set_ads($id, $mail, ($d['ads'] ?? null) === true);
     if (!mail_on()) new_session($id);

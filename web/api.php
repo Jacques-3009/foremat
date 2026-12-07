@@ -13,7 +13,7 @@ const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verif
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*',
     'POST join/*/push', 'POST report/*', 'GET tick', 'GET manifest/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
 
 function share_url(): string
 {
@@ -53,6 +53,8 @@ function handle(string $method, string $a, string $b, string $c): never
             reset_password(body());
         case 'POST profile':
             save_profile(body());
+        case 'POST terms':
+            accept_terms(body());
         case 'POST golf':
             set_golf(body());
         case 'GET ads':

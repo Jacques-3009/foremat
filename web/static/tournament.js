@@ -366,7 +366,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
     ${d.state === 'draft' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
-    <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>` : ''}<button>Anmelden</button></form>
+    <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>
     ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann reichen E-Mail und HCPI.</p>' : ''}`;
   // mehrtägig: Flight und Ergebnis je Tag
   const plan = () => d.days.map(x => `<div class="card"><div class="row between"><div><h3>Tag ${x.nr}, ${fdate(x.date)}</h3><span class="mute">${esc(x.course)}, ${esc(x.format)}</span></div>${x.scorer && x.state === 'live' ? `<a class="btn" href="#/f/${x.scorer}">Scores eintragen</a>` : `<span class="state">${STATE[x.state]}</span>`}</div>
@@ -404,7 +404,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   Object.assign(acts, {
     join: submit(async f => {
       const e = f.elements;
-      const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, consent: e.consent?.checked });
+      const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, terms: e.terms?.checked, consent: e.consent?.checked });
       save(K, r.secret);
       await reload();
       checkPush();

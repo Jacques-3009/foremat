@@ -34,16 +34,22 @@ function signIn() {
 }
 const nameFields = p => `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40" value="${esc(p?.last)}" required></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40" value="${esc(p?.first)}" required></label>`;
 const adsField = on => `<label class="check"><input name="ads" type="checkbox"${on ? ' checked' : ''}><span>${esc(me.adsText)} <span class="mute">(freiwillig)</span></span></label>`;
+const termsField = need => `<label class="check"><input name="terms" type="checkbox"${need ? ' required' : ''}><span>Ich stimme den <a href="nutzungsbedingungen/" target="_blank" rel="noopener">Nutzungsbedingungen</a> zu.</span></label>`;
 const KIND = { '': 'keine Angabe', privat: 'Privat oder Freundeskreis', club: 'Golfclub', firma: 'Firma', reise: 'Reisegruppe' };
 function register() {
   draw(`<h1>Als Organisator registrieren</h1><form data-submit="go" class="card narrow">${nameFields()}<label>E-Mail-Adresse<input name="email" type="email" autocomplete="username" required></label>${passField('Passwort (mindestens 8 Zeichen)', 'password', true)}
-  <label class="check"><input name="consent" type="checkbox" required><span>Ich bin einverstanden, dass mein Name und meine E-Mail-Adresse für mein Konto gespeichert werden. Meinen Namen sehen auch die Spieler, die ich einlade.${privacy()}</span></label>${adsField(false)}<button>Registrieren</button></form>
+  <label class="check"><input name="consent" type="checkbox" required><span>Ich bin einverstanden, dass mein Name und meine E-Mail-Adresse für mein Konto gespeichert werden. Meinen Namen sehen auch die Spieler, die ich einlade.${privacy()}</span></label>${termsField(true)}${adsField(false)}<button>Registrieren</button></form>
   <p>Schon registriert? <a href="#/anmelden">Anmelden</a></p>`);
   acts.go = submit(async f => {
-    const r = await post('register', { last: f.last.value, first: f.first.value, email: f.email.value, password: f.password.value, consent: f.consent.checked, ads: f.ads.checked });
+    const r = await post('register', { last: f.last.value, first: f.first.value, email: f.email.value, password: f.password.value, consent: f.consent.checked, terms: f.terms.checked, ads: f.ads.checked });
     if (r.token) return enter(r, '#/turniere');
     draw(`<h1>Fast geschafft</h1><p>Wir haben dir eine E-Mail an <strong>${esc(f.email.value)}</strong> geschickt. Öffne den Link darin, um dein Konto zu bestätigen. Schau auch im Spam-Ordner nach.</p>`);
   });
+}
+// Organisator mit älterem Konto: einmal zustimmen, danach geht es auf der gewünschten Seite weiter
+function askTerms() {
+  draw(`<h1>Nutzungsbedingungen</h1><p>Für Foremat gelten jetzt Nutzungsbedingungen. Bitte stimme ihnen einmal zu, dann geht es weiter.</p><form data-submit="go" class="card narrow">${termsField(true)}<button>Weiter</button></form><p class="mute">Deine Turniere und die Eingabe der Scores laufen unverändert weiter. Möchtest du nicht zustimmen, kannst du dein <a href="#/konto">Konto löschen</a>.</p>`);
+  acts.go = submit(async f => { await post('terms', { terms: f.terms.checked }); route(); });
 }
 function confirmAccount(_, token) {
   draw(`<h1>Konto bestätigen</h1><p>Gib das Passwort ein, das du bei der Registrierung gewählt hast.</p><form data-submit="go" class="card narrow">${passField('Passwort', 'password')}<button>Konto bestätigen</button></form>`);

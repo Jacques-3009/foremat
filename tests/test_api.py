@@ -40,8 +40,9 @@ for p in ('courses', 'rounds', 'admin', 'backup'):
 # ---------- Organisatoren ----------
 def register(name):
     mail = f'{name}{R}@example.org'
-    b = dict(name=name, email=mail.upper(), password='geheim-123', consent=True)
+    b = dict(name=name, email=mail.upper(), password='geheim-123', consent=True, terms=True)
     ok(call('POST', 'register', dict(b, consent=False))[0] == 422, 'ohne Einwilligung')
+    ok(call('POST', 'register', dict(b, terms=False))[0] == 422, 'ohne Nutzungsbedingungen')
     ok(call('POST', 'register', dict(b, password='kurz'))[0] == 422, 'kurzes Passwort')
     s, d = call('POST', 'register', b)
     ok(s == 200, d)
@@ -95,8 +96,8 @@ ok(rid not in str(o2('GET', 'rounds')[1]) and rid in str(adm('GET', 'rounds')[1]
 r = o1('GET', f'rounds/{rid}')[1]
 inv = r['invite']
 ok(call('GET', 'join/' + inv)[1]['me'] is None and 'email' not in str(call('GET', 'join/' + inv)[1]), 'Einladung')
-P = lambda n, hi=10, g='M': dict(name=n, email=f'{n}@example.org', hi=hi, gender=g, consent=True)
-ok(call('POST', 'join/' + inv, dict(P('A'), consent=False))[0] == 422 and call('POST', 'join/' + inv, dict(P('A'), hi=60))[0] == 422 and call('POST', 'join/' + inv, dict(P('A'), email='x'))[0] == 422, 'Anmeldung prüfen')
+P = lambda n, hi=10, g='M': dict(name=n, email=f'{n}@example.org', hi=hi, gender=g, consent=True, terms=True)
+ok(call('POST', 'join/' + inv, dict(P('A'), consent=False))[0] == 422 and call('POST', 'join/' + inv, dict(P('A'), terms=None))[0] == 422 and call('POST', 'join/' + inv, dict(P('A'), hi=60))[0] == 422 and call('POST', 'join/' + inv, dict(P('A'), email='x'))[0] == 422, 'Anmeldung prüfen')
 sec = {}
 for n, hi, g in (('A', 10, 'M'), ('B', 12.4, 'W'), ('C', -1.4, 'M')):
     s, d = call('POST', 'join/' + inv.lower(), P(n, hi, g))
@@ -161,7 +162,7 @@ iv = o1('GET', f'rounds/{nr_}')[1]['invite']
 for f_, l_ in (('Zoe', 'Adler'), ('Anna', 'Zimmer'), ('Uwe', 'Öztürk'), ('Ben', 'Otto'), ('Karl', 'von der Heide'), ('Al', 'Adler')):
     ok(o1('POST', f'rounds/{nr_}/squad', dict(first=f_, last=l_, hi=9, gender='M'))[0] == 200, l_)
 ok(o1('POST', f'rounds/{nr_}/squad', dict(first='', last='X', hi=9, gender='M'))[0] == 422, 'Vorname fehlt')
-ok(call('POST', 'join/' + iv, dict(email='n1@example.org', hi=5, gender='W', consent=True))[0] == 422 and call('POST', 'join/' + iv, dict(first='Eva', last='Nagel', email='n1@example.org', hi=5, gender='W', consent=True))[0] == 200, 'Anmeldung mit zwei Namensfeldern')
+ok(call('POST', 'join/' + iv, dict(email='n1@example.org', hi=5, gender='W', consent=True, terms=True))[0] == 422 and call('POST', 'join/' + iv, dict(first='Eva', last='Nagel', email='n1@example.org', hi=5, gender='W', consent=True, terms=True))[0] == 200, 'Anmeldung mit zwei Namensfeldern')
 o1('POST', f'rounds/{nr_}/squad', dict(name='Max Alt Muster', hi=9, gender='M'))  # Schreibweise älterer Versionen
 q_ = o1('GET', f'rounds/{nr_}')[1]['squad']
 ok([p['name'] for p in q_] == ['Al Adler', 'Zoe Adler', 'Max Alt Muster', 'Eva Nagel', 'Ben Otto', 'Uwe Öztürk', 'Karl von der Heide', 'Anna Zimmer'] and (q_[6]['first'], q_[6]['last']) == ('Karl', 'von der Heide'), [p['name'] for p in q_])
@@ -515,7 +516,7 @@ o1('POST', 'profile', pr)
 ok(o1('POST', f"users/{u1['id']}/noads")[0] == 403 and adm('POST', f"users/{u1['id']}/noads")[0] == 200 and not o1('GET', 'me')[1]['profile']['ads'], 'Widerruf durch Admin eingetragen')
 if LOG:  # Zustimmung bei der Registrierung zählt erst nach der Bestätigung; Freischalten durch den Admin reicht nicht
     m3 = f'werbung{R}@example.org'
-    call('POST', 'register', dict(first='W', last='Erbung', email=m3, password='geheim-123', consent=True, ads=True))
+    call('POST', 'register', dict(first='W', last='Erbung', email=m3, password='geheim-123', consent=True, terms=True, ads=True))
     u3 = [u['id'] for u in adm('GET', 'admin')[1]['users'] if u['email'] == m3][0]
     ok(m3 not in str(adm('GET', 'ads')[1]), 'unbestätigt')
     adm('POST', f'users/{u3}/unblock')
@@ -524,6 +525,8 @@ if LOG:  # Zustimmung bei der Registrierung zählt erst nach der Bestätigung; F
     adm('POST', f'users/{u3}/block')
     ok(m3 not in str(adm('GET', 'ads')[1]), 'gesperrt')
     adm('POST', f'users/{u3}/delete')
+
+ok(o1('GET', 'me')[1]['profile']['terms'] is True and o1('POST', 'terms', {})[0] == 422 and o1('POST', 'terms', {'terms': True})[0] == 200 and call('POST', 'terms', {'terms': True})[0] == 401, 'Nutzungsbedingungen')
 
 # ---------- Push-Nachrichten, Meldungen, Manifest ----------
 key = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'

@@ -662,11 +662,12 @@ function join_round(string $code, array $d): never
     if (trim((string)(is_string($d['last'] ?? $d['name'] ?? null) ? $d['last'] ?? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch Vorname und Nachname ein.');
     $p = player_fields($d);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
+    need_terms($d);
     throttle('join-ip:' . ip(), 60, 3600);
     $new = null;
     tx(function () use ($r, $p, $mail, &$new) {
         get_round($r['id'], true); // Sperre gegen doppelte Anmeldung
-        $new = add_player($r['id'], $p, $mail);
+        $new = add_player($r['id'], $p + ['terms' => time()], $mail);
     });
     out(['secret' => $new['secret']]);
 }

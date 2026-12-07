@@ -62,6 +62,7 @@ function db(): PDO
     if ($schema < 7) upgrade_7($db);
     if ($schema < 8) upgrade_8($db);
     if ($schema < 9) upgrade_9($db);
+    if ($schema < 10) upgrade_10($db);
     return $db;
 }
 
@@ -198,6 +199,19 @@ function upgrade_9(PDO $db): void
     }
     $db->exec((is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . " INTO foremat_meta(k,v) VALUES('tick','0')");
     $db->exec("UPDATE foremat_meta SET v='9' WHERE k='schema'");
+}
+
+/* Version 10: Zeitpunkt der Zustimmung zu den Nutzungsbedingungen */
+function upgrade_10(PDO $db): void
+{
+    foreach (['users', 'squad'] as $t) {
+        try {
+            $db->exec("ALTER TABLE foremat_$t ADD COLUMN terms BIGINT");
+        } catch (PDOException $e) {
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("UPDATE foremat_meta SET v='10' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

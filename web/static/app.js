@@ -119,6 +119,7 @@ async function route() {
     nav();
     if (Object.hasOwn(OPEN, a)) return await OPEN[a](id, b, c);
     if (!me.role) return signIn();
+    if (me.profile?.terms === false && a !== 'konto' && USER[a]) return askTerms();
     const v = USER[a] || (me.role === 'admin' && ADMIN[a]) || home;
     await v(id, b);
   } catch (e) {
