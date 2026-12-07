@@ -81,6 +81,8 @@ footer a{display:inline-block;padding:6px 12px}
 @keyframes blink{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.livebtn{animation:none}}
 .flight{display:grid;grid-template-columns:150px 1fr;gap:18px}
+.watext{grid-column:1/-1}
+.watext p{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;white-space:pre-line;overflow-wrap:anywhere;user-select:text}
 .qr svg{width:150px;height:150px;display:block}
 .on-air{color:#176b3a;font-weight:700}
 .off-air{color:var(--red);font-weight:700}

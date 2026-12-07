@@ -168,10 +168,26 @@ async function roundView(pg, id) {
   const move = (pid, label, cur) => `<select aria-label="${label}" data-change="move" data-p="${pid}">${opt('', cur < 0 ? 'Flight wählen' : 'nicht eingeteilt', '')}${flights.map((f, i) => f.players.length < 4 || i === cur ? opt(i, 'Flight ' + (i + 1), cur) : '').join('')}${opt('neu', 'neuer Flight', '')}</select>`;
 
   const many = () => d.days.length > 1, dayName = () => many() ? `Tag ${d.nr}` : 'Turnier';
+  let wa = false; // Einladungstext für WhatsApp ist aufgeklappt
+  const waText = url => `⛳ *Einladung zum Golfturnier*
+
+Hallo zusammen,
+
+ich lade euch herzlich ein zum Turnier
+*${d.round.name}*
+
+${many() ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}\n📍 ${d.round.course.name}\n🏌️ ${fmt().name}`}
+
+Meldet euch bitte hier mit E-Mail und aktuellem HCPI an:
+${url}
+
+Über den Link tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live. Eine App braucht ihr nicht.
+
+Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
   const invite = () => {
     const url = `${baseUrl()}#/einladung/${d.invite}`, text = `Du bist eingeladen: ${d.round.name} ${many() ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
     return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
-    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div></div>`;
+    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><button class="sec" data-act="wa" aria-expanded="${wa}">WhatsApp</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div>${wa ? `<div class="watext"><h3>Einladungstext für WhatsApp</h3><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></div>` : ''}</div>`;
   };
   let askHost = false; // Organisator will doch mitspielen, sein HCPI fehlt noch
   const out = p => p.host && d.hostOut;
@@ -223,6 +239,8 @@ async function roundView(pg, id) {
   const step = (what, question) => async () => { if (question && !confirm(question)) return; await post(`rounds/${id}/${what}`); await load(true); scrollTo(0, 0); };
   Object.assign(acts, {
     copy: b => copy(b.dataset.t),
+    wa: () => { wa = !wa; show(); app.querySelector('.watext')?.scrollIntoView({ block: 'nearest' }); },
+    copyWa: b => copy(b.dataset.t, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.'),
     start: async () => {
       const n = free().length;
       if (confirm(`${dayName()} jetzt starten? Danach können die Flights Scores eintragen.${n ? ` ${n} Spieler aus dem Kader ${n === 1 ? 'ist' : 'sind'} noch keinem Flight zugeteilt.` : ''}`)) await step('start')();
