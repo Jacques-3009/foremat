@@ -87,6 +87,7 @@ async function route() {
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
+  if (!['f', 'live', 'gesamt', 'einladung', 'turnier'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
   app.innerHTML = '<p class="mute">Wird geladen …</p>';

@@ -117,6 +117,20 @@ with urllib.request.urlopen(f"{BASE.split(',')[0]}/api.php?p=logo/{lg}") as x:
     ok(x.headers['Content-Type'] == 'image/png' and x.read() == base64.b64decode(png(40, 20)), 'Logo abrufen')
 o1('PUT', f'rounds/{rid}', body)
 ok(o1('GET', f'rounds/{rid}')[1]['round']['logo'] == lg and call('GET', f"live/{r['code']}")[1]['logo'] == lg, 'Logo bleibt beim Bearbeiten')
+# Farben: mit Logo speichern, allein ändern, prüfen, mit dem Logo entfernen
+th = lambda **k: o1('POST', f'rounds/{rid}/logo', k)[0]
+now = lambda: (call('GET', 'join/' + inv)[1]['theme'], call('GET', f"live/{r['code']}")[1]['theme'], call('GET', f"total/{r['code']}")[1]['theme'])
+T1, T2 = dict(main='#aa0011', soft='#ffeecc'), dict(main='#112233', soft='#ddeeff')
+ok(th(png=png(8, 8), theme=T1) == 200 and now() == (T1,) * 3, 'Farben mit Logo')
+lg = call('GET', 'join/' + inv)[1]['logo']
+ok(th(theme=T2) == 200 and now() == (T2,) * 3 and call('GET', 'join/' + inv)[1]['logo'] == lg, 'nur Farben ändern')
+for bad in ('rot', dict(main='#fff', soft='#ffffff'), dict(main='#aa0011'), dict(main='#aa0011;x', soft='#ffffff'), 5):
+    ok(th(theme=bad) == 422, 'ungültige Farben')
+o1('PUT', f'rounds/{rid}', body)
+ok(now() == (T2,) * 3, 'Farben bleiben beim Bearbeiten')
+ok(th(png=None, theme=T1) == 200 and now() == (None,) * 3 and th(theme=T1) == 200 and now() == (None,) * 3, 'ohne Logo Standardfarben')
+logo(o1, png(40, 20))
+lg = call('GET', 'join/' + inv)[1]['logo']
 ok(logo(o1, None)[0] == 200 and call('GET', 'join/' + inv)[1]['logo'] is None and call('GET', 'logo/' + lg)[0] == 404 and logo(o1, png(4, 4))[0] == 200, 'Logo entfernen')
 
 # ---------- Flights und Start ----------

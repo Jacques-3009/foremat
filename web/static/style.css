@@ -103,6 +103,10 @@ button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .winners.final{border:2px solid #c99a2e}
 .winners h2{margin:0 0 10px}
 .winners td{padding:6px 8px}
+.themebox{margin-top:14px;max-width:360px;background:var(--sand)}
+.themebox b{display:block;background:var(--navy);color:#fff;padding:12px 14px;font:500 18px Alexandria,sans-serif}
+.themebox span{display:block;padding:12px 14px;color:var(--navy);font-weight:600}
+input[type=color]{width:110px;padding:4px;cursor:pointer}
 .holes button span{display:grid;line-height:1.15}
 .holes small{font-size:11px;font-weight:400}
 .result{border:2px solid #c99a2e;background:#fff8e4;padding:16px;margin:0 0 16px}

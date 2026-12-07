@@ -125,6 +125,7 @@ function live(code, pg, mode) {
     const wait = Object.keys(queue).length;
     $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
+    Theme.apply(st.theme);
     const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
     if (st.state === 'draft') return draw(`${title}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';

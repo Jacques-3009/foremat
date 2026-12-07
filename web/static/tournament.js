@@ -13,7 +13,7 @@ async function rounds(pg) {
   draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Neues Turnier anlegen</a></p>${list.map(roundCard).join('') || '<p>Noch keine Turniere.</p>'}`);
 }
 
-// Macht aus dem gewählten Bild ein kleines PNG. Helle Logos mit durchsichtigem Grund bekommen einen dunkelblauen Hintergrund.
+// Macht aus dem gewählten Bild ein kleines PNG und liest die Farben aus. Helle Logos mit durchsichtigem Grund bekommen einen dunklen Hintergrund.
 async function readLogo(file) {
   const img = new Image(), url = URL.createObjectURL(file);
   try {
@@ -25,6 +25,7 @@ async function readLogo(file) {
       c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
       x.drawImage(img, 0, 0, c.width, c.height);
       const p = x.getImageData(0, 0, c.width, c.height).data;
+      const theme = Theme.fromPixels(p);
       let light = 0, solid = 0;
       for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) { solid++; light += p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; }
       if (!solid) throw new Error('Das Bild ist leer.');
@@ -32,10 +33,10 @@ async function readLogo(file) {
         const pad = Math.round(c.width * .05), copy = document.createElement('canvas');
         copy.width = c.width; copy.height = c.height; copy.getContext('2d').drawImage(c, 0, 0);
         c.width += pad * 2; c.height += pad * 2;
-        x.fillStyle = '#00375d'; x.fillRect(0, 0, c.width, c.height); x.drawImage(copy, pad, pad);
+        x.fillStyle = theme?.main || '#00375d'; x.fillRect(0, 0, c.width, c.height); x.drawImage(copy, pad, pad);
       }
       const data = c.toDataURL('image/png');
-      if (data.length < 700000) return data;
+      if (data.length < 700000) return { data, theme };
     }
     throw new Error('Das Bild ist zu groß. Bitte nimm ein einfacheres Logo.');
   } finally { URL.revokeObjectURL(url); }
@@ -58,6 +59,13 @@ async function roundForm(pg, id, add = false) {
     S = { name: '', netClasses: false, netJoint: false, grossJoint: false, noDouble: false, days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
   }
   let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
+  let theme = old?.round.theme || null, recolor = false; // Farben aus dem Logo, recolor = geändert
+  const hasLogo = () => logo || (logo === undefined && S.logo);
+  // Logo aus einer älteren Version: Farben nachträglich bestimmen
+  if (edit && S.logo && old.round.theme === undefined) {
+    try { theme = (await readLogo(new File([await (await fetch('api.php?p=logo/' + S.logo)).blob()], 'logo.png', { type: 'image/png' }))).theme; recolor = !!theme; } catch { /* dann eben Standardfarben */ }
+    if (pg !== page) return;
+  }
   const ask = `mailto:${me.adminMail}?subject=${encodeURIComponent('Foremat: Golfplatz fehlt')}&body=${encodeURIComponent('Hallo,\n\nbitte legt diesen Golfplatz an:\n\nName:\nLand:\n\nScorekarte und Vorgabentabelle hänge ich an, falls vorhanden.\n\nViele Grüße')}`;
   const kind = d => d.scoring === 'match' ? 'match' : F[d.format].kind, canCount = d => ['single', 'pair', 'oneball'].includes(kind(d));
   const have = COUNTRIES.filter(k => list.some(c => c.country === k));
@@ -84,8 +92,10 @@ async function roundForm(pg, id, add = false) {
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
-    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste.</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
-    <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div></div>
+    <h2>Logo</h2><div class="card sand"><p>Dein Logo erscheint auf der Einladung, bei der Scoreeingabe und in der Live-Rangliste. Foremat passt die Farben deines Turniers automatisch an das Logo an.</p>${logo ? `<img class="tlogo" src="${logo}" alt="Vorschau des Logos">` : logo === undefined ? logoImg(S.logo) : ''}
+    <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div>
+    ${hasLogo() ? `<div class="row" style="align-items:flex-end">${theme ? `<label>Hauptfarbe<input type="color" data-change="color" data-k="main" value="${esc(theme.main)}"></label><label>Helle Flächen<input type="color" data-change="color" data-k="soft" value="${esc(theme.soft)}"></label>` : ''}<button class="sec" data-act="${theme ? 'plain' : 'colorful'}">${theme ? 'Standardfarben verwenden' : 'Eigene Farben wählen'}</button></div>
+    ${theme ? `<div class="themebox" style="--navy:${Theme.readable(theme.main)};--sand:${Theme.tint(theme.soft, .89)}"><b>${esc(S.name || 'Dein Turnier')}</b><span>So sehen die Farben aus</span></div>` : ''}` : ''}</div>
     ${net || gross ? `<h2>Wertung</h2><div class="grid">${gross ? joint('grossJoint', 'Brutto') : ''}${net ? joint('netJoint', 'Netto') : ''}</div>` : ''}${net ? `<label class="check" style="margin-top:12px"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Netto A, B und C</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI automatisch in drei gleich große Gruppen${S.netJoint ? ', Damen und Herren gemeinsam' : ', für Damen und Herren jeweils einzeln'}. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>` : ''}${net && gross ? `<label class="check"><input type="checkbox" data-change="noDouble"${S.noDouble ? ' checked' : ''}><span><strong>Brutto vor Netto:</strong> Wer Brutto gewinnt, bekommt keinen Nettopreis. In der Siegerübersicht rückt der Nächste nach.</span></label>` : ''}`}
     ${S.days.map(dayFields).join('')}
     <p style="margin-top:12px">${me.role === 'admin' ? 'Ein Golfplatz fehlt? <a href="#/platz/neu">Golfplatz anlegen</a>' : `Ein Golfplatz fehlt? Neue Plätze legt der Admin an. Schreib eine E-Mail an <a href="${esc(ask)}">${esc(me.adminMail)}</a>, am besten mit Scorekarte und Vorgabentabelle.`}</p>
@@ -93,8 +103,11 @@ async function roundForm(pg, id, add = false) {
   }
   const on = fn => el => { const d = S.days[el.dataset.i]; fn(d, el.value, el); show(); };
   Object.assign(acts, {
-    logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l; show(); } } catch (e) { toast(e.message); } },
+    logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l.data; theme = l.theme; recolor = true; show(); } } catch (e) { toast(e.message); } },
     noLogo: () => { logo = null; show(); },
+    color: el => { theme = { ...theme, [el.dataset.k]: el.value }; recolor = true; show(); },
+    plain: () => { theme = null; recolor = true; show(); },
+    colorful: () => { theme = { main: '#00375d', soft: '#eae1c8' }; recolor = true; show(); },
     net: el => { S.netClasses = el.checked; show(); },
     noDouble: el => { S.noDouble = el.checked; },
     joint: el => { S[el.dataset.k] = !!el.value; show(); },
@@ -114,7 +127,7 @@ async function roundForm(pg, id, add = false) {
         return { date: d.date, course: d.course, format: d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts };
       });
       const rid = (await (fresh ? post('rounds', { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, ...days[0] } }))).id;
-      if (logo !== undefined && (logo || S.logo)) await post(`rounds/${rid}/logo`, { png: logo && logo.split(',')[1] }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
+      if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1] }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
   });
@@ -158,6 +171,7 @@ async function roundView(pg, id) {
 
   function show() {
     const r = d.round, st = d.state;
+    Theme.apply(r.theme);
     draw(`${logoImg(r.logo)}<div class="row between"><h1>${esc(r.name)}</h1>${badge(d)}</div>${dayTabs(d.days, id, x => `#/turnier/${x.id}`)}<p>${many() ? `<strong>Tag ${d.nr} von ${d.days.length}</strong>, ` : ''}${fdate(r.date)}, ${esc(r.course.name)}, ${esc(fmt().name)}${r.teamSize ? ` im ${r.teamSize}er-Team` : ''}${r.scoring === 'match' ? ' als Lochspiel' : ''}${fmt().gross ? '' : `, ${r.allowance} % Vorgabenanteil`}</p>
     <div class="row">${st === 'draft' ? `<button class="start" data-act="start" data-wait${dirty ? ' disabled' : ''}>${dayName()} starten</button>` : `<a class="btn" href="#/live/${d.code}">Rangliste</a>`}${st === 'live' ? '<button class="sec" data-act="finish" data-wait>' + dayName() + ' beenden</button>' : st === 'done' ? '<button class="sec" data-act="reopen" data-wait>Wieder öffnen</button>' : ''}${many() && d.all !== 'draft' ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}<a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><a class="btn sec" href="#/tag/${id}">Tag hinzufügen</a>${many() && id !== d.root ? `<button class="del" data-act="removeDay">Tag ${d.nr} löschen</button>` : ''}<button class="del" data-act="remove">${many() ? 'Ganzes Turnier löschen' : 'Löschen'}</button></div>
     ${st === 'draft' && d.problem && d.squad.length ? `<p class="mute" style="margin-top:12px">Vor dem Start: ${esc(d.problem)}</p>` : ''}
@@ -235,6 +249,7 @@ function totalView(pg, code) {
   let d = load(K), net = null, err = '';
   function show() {
     if (!d) return draw(`<h1>Gesamtwertung</h1><p>${esc(err || 'Wird geladen …')}</p>`);
+    Theme.apply(d.theme);
     const side = d[net] ? net : d.netto ? 'netto' : 'brutto', b = d[side], stroke = b?.type === 'stroke';
     const cell = v => v === undefined ? '–' : v === null ? 'gestr.' : stroke ? toPar(v) : v;
     draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge zu Par' : 'Stableford-Punkte'}` : ''}</p>${err ? `<div class="note">${esc(err)}</div>` : ''}
@@ -269,7 +284,7 @@ async function invitation(pg, code) {
     ${d.state === 'draft' ? `<p>Sobald das Turnier gestartet ist, kannst du hier Scores eintragen. Lass die Seite offen oder öffne den Link später noch einmal.</p>
       <form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form><button class="del" data-act="leave">Vom Turnier abmelden</button>`
     : `${d.me.card?.canConfirm && d.state === 'live' ? `<div class="result"><h3>Bitte Ergebnis bestätigen</h3><p>${esc(d.me.card.by)} hat das Ergebnis von Flight ${d.me.flight} gespeichert.</p><a class="btn good" href="#/f/${d.me.scorer}">Prüfen und bestätigen</a></div>` : d.me.card?.state === 'confirmed' ? `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3></div>` : ''}<div class="row">${d.me.scorer && d.state === 'live' && d.days.length === 1 ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">${d.days.length > 1 ? 'Tageswertung' : 'Rangliste'}</a>${d.days.length > 1 ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}</div>`}`;
-  const show = () => draw(head() + (d.me ? mine() : form()));
+  const show = () => { Theme.apply(d.theme); draw(head() + (d.me ? mine() : form())); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     join: submit(async f => {

@@ -115,7 +115,7 @@ function settings(array $d, ?array $old = null): array
         'scoring' => is_array($fmt['scoring'] ?? null) ? choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise') : 'stableford',
         'teamSize' => isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
-        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null,
+        'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null, 'theme' => $old['theme'] ?? null,
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
     $rd['grossJoint'] = (bool)($d['grossJoint'] ?? $old['grossJoint'] ?? false); // ebenso für Brutto
@@ -161,7 +161,7 @@ function add_day(string $id, array $d): never
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
         $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1]);
-        $new = insert_day(['logo' => $root['rd']['logo'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
+        $new = insert_day(['logo' => $root['rd']['logo'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
 }
@@ -182,22 +182,31 @@ function edit_round(string $id, array $d): never
     out(['id' => $id]);
 }
 
-/* Logo des Turniers: ein kleines PNG, das der Browser aus dem gewählten Bild erzeugt. Leer = entfernen. */
+/* Logo des Turniers: ein kleines PNG, das der Browser aus dem gewählten Bild erzeugt. png null = entfernen, png fehlt = Logo behalten.
+   theme: Farben aus dem Logo {main, soft}, null = Standardfarben. Ohne Logo gelten immer die Standardfarben. */
 function save_logo(string $id, array $d): never
 {
     $png = null;
+    $keep = !array_key_exists('png', $d);
+    $theme = null;
+    if (($d['theme'] ?? null) !== null) {
+        foreach (['main', 'soft'] as $k) {
+            $c = is_array($d['theme']) ? $d['theme'][$k] ?? null : null;
+            $theme[$k] = is_string($c) && preg_match('/^#[0-9a-f]{6}$/D', $c) ? $c : fail(422, FIELD . 'Farben');
+        }
+    }
     if (($d['png'] ?? null) !== null) {
         $png = is_string($d['png']) && strlen($d['png']) < 1_000_000 ? base64_decode($d['png'], true) : false;
         $info = $png && str_starts_with($png, "\x89PNG\r\n\x1a\n") ? @getimagesizefromstring($png) : false;
         if (!$info || $info[2] !== IMAGETYPE_PNG || $info[0] > 1000 || $info[1] > 1000) fail(422, 'Dieses Bild lässt sich nicht als Logo verwenden.');
     }
     $root = root_id(my_round($id));
-    tx(function () use ($root, $png) {
-        my_round($root, true);
-        $logo = $png === null ? null : code(16);
-        if ($logo) put('foremat_logos', ['round_id' => $root], ['logo' => $logo, 'png' => base64_encode($png)]);
-        else run('DELETE FROM foremat_logos WHERE round_id=?', [$root]);
-        foreach (days($root, true) as $x) save_round($x['id'], ['logo' => $logo] + $x['rd']);
+    tx(function () use ($root, $png, $keep, $theme) {
+        $old = my_round($root, true)['rd']['logo'] ?? null;
+        $logo = $keep ? $old : ($png === null ? null : code(16));
+        if ($logo && !$keep) put('foremat_logos', ['round_id' => $root], ['logo' => $logo, 'png' => base64_encode($png)]);
+        elseif (!$logo) run('DELETE FROM foremat_logos WHERE round_id=?', [$root]);
+        foreach (days($root, true) as $x) save_round($x['id'], ['logo' => $logo, 'theme' => $logo ? $theme : null] + $x['rd']);
     });
     out(['id' => $id]);
 }
@@ -453,7 +462,7 @@ function invite_state(array $root, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
-        'organizer' => $owner['name'] ?? null, 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
     foreach ($days as $k => $x) {
@@ -546,7 +555,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if ($known === $r['version']) return ['version' => $known, 'same' => true, 'user' => $user];
     $c = $rd['course'];
     $days = days(root_id($r));
-    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null,
+    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null];
@@ -664,7 +673,7 @@ function total_state(string $id): array
     $r = get_round($id);
     $days = days(root_id($r));
     $state = state_all($days);
-    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
+    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'theme' => $days[0]['rd']['theme'] ?? null, 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
 }
 
 // ---------- Ergebnis speichern und bestätigen ----------
