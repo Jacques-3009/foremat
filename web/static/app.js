@@ -224,26 +224,31 @@ async function roundForm(pg, id) {
   const [list, old] = await Promise.all([api('courses'), id ? api('rounds/' + id) : null]);
   if (pg !== page) return;
   if (old && !list.some(c => c.id === old.round.course.id)) list.push(old.round.course);
-  const F = me.formats, blank = () => ({ name: '', hi: '', tee: '', team: 1 }), four = () => ({ players: [blank(), blank(), blank(), blank()] });
+  const F = me.formats, blank = () => ({ name: '', hi: '', gender: 'M', tee: '', team: 1 }), four = () => ({ players: [blank(), blank(), blank(), blank()] });
   const course = () => list.find(c => c.id === S.course);
-  const teams = f => { f.players.forEach((p, i) => p.team = S.format === 'scramble' || i < 2 ? 1 : 2); return f; };
+  const teams = f => { f.players.forEach((p, i) => p.team = +S.teamSize === 4 || i < 2 ? 1 : 2); return f; };
+  // passender Abschlag für Damen oder Herren
+  const teeFor = p => { const ts = course()?.tees || []; p.tee = (ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0])?.id || ''; };
+  const defaults = () => { const f = F[S.format]; S.scoring = Array.isArray(f.scoring) ? f.scoring[0] : 'stableford'; S.teamSize = f.sizes ? 2 : null; S.allowance = f.allowance; S.flights.forEach(teams); };
   if (old) {
     const r = old.round;
     S = { ...r, country: r.course.country, course: r.course.id, flights: r.flights.map(f => ({ id: f.id, players: f.players.map(p => ({ ...p, hi: hcp(p.hi) })) })) };
   } else {
     const c = list.find(c => c.id !== 'demo') || list[0], now = new Date();
-    S = { name: '', date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', allowance: 95, holes: 'all', flights: [] };
+    S = { name: '', date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', flights: [] };
     S.flights.push(teams(four()));
   }
 
   function show() {
     const c = course(), f = F[S.format], have = COUNTRIES.filter(k => list.some(c => c.country === k)), here = list.filter(c => c.country === S.country);
-    S.flights.forEach(fl => fl.players.forEach(p => { if (!c?.tees.some(t => t.id === p.tee)) p.tee = c?.tees[0]?.id || ''; }));
-    const player = (p, i, j) => `<div class="player${f.team ? '' : ' noteam'}">
+    S.flights.forEach(fl => fl.players.forEach(p => { if (!c?.tees.some(t => t.id === p.tee)) teeFor(p); }));
+    const pick = f.team && +S.teamSize !== 4;
+    const player = (p, i, j) => `<div class="player${pick ? '' : ' noteam'}">
       <label>Name<input data-b="flights.${i}.players.${j}.name" value="${esc(p.name)}" autocomplete="off"></label>
       <label>Index<input data-b="flights.${i}.players.${j}.hi" placeholder="18,4" value="${esc(p.hi)}" autocomplete="off"></label>
+      <label class="gender">Wertung<select data-change="gender" data-i="${i}" data-j="${j}">${opt('M', 'Herren', p.gender)}${opt('W', 'Damen', p.gender)}</select></label>
       <label class="tee">Abschlag<select data-b="flights.${i}.players.${j}.tee">${(c?.tees || []).map(t => opt(t.id, teeTitle(t), p.tee)).join('')}</select></label>
-      ${f.team ? `<label class="team">Team<select data-b="flights.${i}.players.${j}.team">${opt(1, 'Team 1', p.team)}${opt(2, 'Team 2', p.team)}</select></label>` : ''}
+      ${pick ? `<label class="team">Team<select data-b="flights.${i}.players.${j}.team">${opt(1, 'Team 1', p.team)}${opt(2, 'Team 2', p.team)}</select></label>` : ''}
       <button class="del" data-act="delP" data-i="${i}" data-j="${j}" aria-label="Spieler ${j + 1} entfernen">×</button></div>`;
     draw(`<h1>${id ? 'Runde bearbeiten' : 'Neue Runde'}</h1>
     ${id ? '<div class="note">Links und Scores bleiben erhalten. Nur beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Vierer) gehen eingetragene Scores nicht mit.</div>' : ''}
@@ -251,12 +256,13 @@ async function roundForm(pg, id) {
     <h2>Platz und Spielform</h2><div class="grid">
     <label>Land<select data-change="country">${have.length ? `<optgroup label="Mit Golfplätzen">${have.map(k => opt(k, country(k), S.country)).join('')}</optgroup>` : ''}<optgroup label="Weitere Länder">${COUNTRIES.filter(k => !have.includes(k)).map(k => opt(k, country(k), S.country)).join('')}</optgroup></select></label>
     <label>Golfplatz<select data-change="course"${here.length ? '' : ' disabled'}>${here.map(c => opt(c.id, c.name, S.course)).join('') || '<option>Noch kein Platz</option>'}</select></label>
-    <label>Spielform<select data-change="format">${Object.entries(F).map(([k, v]) => opt(k, v.name, S.format)).join('')}</select></label>
-    ${f.scoring === 'choice' ? `<label>Wertung<select data-b="scoring">${opt('stableford', 'Stableford', S.scoring)}${opt('stroke', 'Zählspiel', S.scoring)}</select></label>` : ''}
+    <label>Spielform<select data-change="format">${Object.entries(F).filter(([k, v]) => !v.off || k === S.format).map(([k, v]) => opt(k, v.name, S.format)).join('')}</select></label>
+    ${f.sizes ? `<label>Teamgröße<select data-change="size">${opt(2, '2er-Team', S.teamSize)}${opt(4, '4er-Team', S.teamSize)}</select></label>` : ''}
+    ${Array.isArray(f.scoring) ? `<label>Zählweise<select data-change="scoring">${f.scoring.map(k => opt(k, { stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' }[k], S.scoring)).join('')}</select></label>` : ''}
     ${c?.holes.length === 18 ? `<label>Löcher<select data-b="holes">${opt('all', '1 bis 18', S.holes)}${opt('front', '1 bis 9', S.holes)}${opt('back', '10 bis 18', S.holes)}</select></label>` : ''}
-    <label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="allowance" value="${esc(S.allowance)}"></label></div>
+    ${f.gross ? '' : `<label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="allowance" value="${esc(S.allowance)}"></label>`}</div>
     ${here.length ? '' : `<p style="margin-top:14px">In ${esc(country(S.country))} ist noch kein Platz angelegt. <a href="#/platz/neu">Golfplatz anlegen</a></p>`}
-    <p class="mute" style="margin-top:12px">${esc(f.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}</p>
+    <p class="mute" style="margin-top:12px">${esc(f.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}${+S.teamSize === 4 ? ' Fehlt jemand, geht es auch zu dritt.' : ''}</p>
     <h2>Flights</h2><p class="mute">Plus-Handicaps mit + eingeben, zum Beispiel +1,4. Leere Zeilen werden ignoriert.</p>
     ${S.flights.map((fl, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${fl.players.map((p, j) => player(p, i, j)).join('')}
       <div class="row">${fl.players.length < 4 ? `<button class="sec" data-act="addP" data-i="${i}">Spieler hinzufügen</button>` : ''}${S.flights.length > 1 ? `<button class="del" data-act="delF" data-i="${i}">Flight entfernen</button>` : ''}</div></div>`).join('')}
@@ -266,17 +272,20 @@ async function roundForm(pg, id) {
   Object.assign(acts, {
     country: el => { S.country = el.value; S.course = list.find(c => c.country === S.country)?.id || ''; show(); },
     course: el => { S.course = el.value; show(); },
-    format: el => { S.format = el.value; S.allowance = F[S.format].allowance; S.flights.forEach(teams); show(); },
-    addP: b => { const ps = S.flights[b.dataset.i].players; ps.push({ ...blank(), team: S.format !== 'scramble' && ps.length >= 2 ? 2 : 1 }); show(); },
+    format: el => { S.format = el.value; defaults(); show(); },
+    size: el => { S.teamSize = +el.value; S.allowance = F[S.format].sizes[S.teamSize]; S.flights.forEach(teams); show(); },
+    scoring: el => { const f = F[S.format]; S.scoring = el.value; if (f.matchAllowance) S.allowance = S.scoring === 'match' ? f.matchAllowance : f.allowance; show(); },
+    gender: el => { const p = S.flights[el.dataset.i].players[el.dataset.j]; p.gender = el.value; teeFor(p); show(); },
+    addP: b => { const ps = S.flights[b.dataset.i].players; ps.push({ ...blank(), team: +S.teamSize !== 4 && ps.length >= 2 ? 2 : 1 }); show(); },
     delP: b => { const ps = S.flights[b.dataset.i].players; ps.splice(b.dataset.j, 1); if (!ps.length) ps.push(blank()); show(); },
     addF: () => { S.flights.push(teams(four())); show(); },
     delF: b => { if (!S.flights[b.dataset.i].players.some(p => p.name) || confirm(`Flight ${+b.dataset.i + 1} entfernen?`)) { S.flights.splice(b.dataset.i, 1); show(); } },
     save: async () => {
       const c = course();
       if (!c) throw new Error('Bitte einen Golfplatz wählen.');
-      const flights = S.flights.map(f => ({ id: f.id, players: f.players.filter(p => p.name.trim() || String(p.hi).trim()).map(p => ({ id: p.id, name: p.name.trim(), hi: num(p.hi), tee: p.tee, team: +p.team })) })).filter(f => f.players.length);
+      const flights = S.flights.map(f => ({ id: f.id, players: f.players.filter(p => p.name.trim() || String(p.hi).trim()).map(p => ({ id: p.id, name: p.name.trim(), hi: num(p.hi), gender: p.gender, tee: p.tee, team: +p.team })) })).filter(f => f.players.length);
       if (!flights.length) throw new Error('Bitte mindestens einen Spieler eintragen.');
-      const body = { name: S.name.trim() || c.name, date: S.date, course: S.course, format: S.format, scoring: S.scoring, allowance: num(S.allowance), holes: c.holes.length === 18 ? S.holes : 'all', flights };
+      const body = { name: S.name.trim() || c.name, date: S.date, course: S.course, format: S.format, scoring: S.scoring, teamSize: S.teamSize, allowance: num(S.allowance), holes: c.holes.length === 18 ? S.holes : 'all', flights };
       location.hash = '#/runde/' + (await api(id ? 'rounds/' + id : 'rounds', { method: id ? 'PUT' : 'POST', body })).id;
     },
   });
@@ -288,11 +297,11 @@ async function roundView(pg, id) {
   const link = f => `${base}#/f/${f.code}`, view = `${base}#/live/${r.code}`;
   if (pg !== page) return;
   const qrs = [view, ...rd.flights.map(link)].map(qrSvg);
-  draw(`<h1>${esc(rd.name)}</h1><p>${fdate(rd.date)}, ${esc(rd.course.name)}, ${esc(me.formats[rd.format].name)}, ${rd.allowance} % Vorgabenanteil</p>
+  draw(`<h1>${esc(rd.name)}</h1><p>${fdate(rd.date)}, ${esc(rd.course.name)}, ${esc(me.formats[rd.format].name)}${rd.teamSize ? ` im ${rd.teamSize}er-Team` : ''}${me.formats[rd.format].gross ? '' : `, ${rd.allowance} % Vorgabenanteil`}</p>
   <div class="row"><a class="btn" href="#/live/${r.code}">Live-Rangliste</a><a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><button class="sec" data-act="finish">${rd.finished ? 'Runde wieder öffnen' : 'Runde abschließen'}</button><button class="del" data-act="remove">Löschen</button></div>
   <h2>Handys verbinden</h2><p>In jedem Flight scannt mindestens eine Person den QR-Code und trägt die Scores ein. Weitere Handys im selben Flight sind möglich.</p>
   ${rd.flights.map((f, i) => `<div class="card flight"><div class="qr">${qrs[i + 1]}</div><div><h3>Flight ${i + 1}</h3><p data-phone="${f.id}"></p>
-  <table>${r.units.filter(u => u.flight === i).map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.teeName)}${u.source === 'Tabelle' ? ', aus Tabelle' : ''}</td><td class="n">Vorgabe <strong>${hcp(u.ph)}</strong></td></tr>`).join('')}</table>
+  <table>${r.units.filter(u => u.flight === i).map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.teeName)}${u.source === 'Tabelle' ? ', aus Tabelle' : ''}</td><td class="n">${me.formats[rd.format].gross ? 'Brutto' : `Vorgabe <strong>${hcp(u.ph)}</strong>`}</td></tr>`).join('')}</table>
   <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}">Scores öffnen</a><button class="sec" data-act="copy" data-t="${esc(link(f))}">Link kopieren</button></div></div></div>`).join('')}
   <h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrs[0]}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${r.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(view)}">Link kopieren</button></div></div>`);
   const phones = p => app.querySelectorAll('[data-phone]').forEach(e => { const k = p[e.dataset.phone] || 0; e.className = k ? 'on-air' : 'off-air'; e.textContent = k ? `${k} ${k > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'; });

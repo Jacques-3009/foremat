@@ -50,8 +50,8 @@ td.n,th.n{text-align:right}
 table.edit td,table.edit th{padding:3px}
 table.edit input{min-width:64px;min-height:40px;margin:0;padding:6px}
 table.edit td:first-child{font-weight:700;color:var(--navy)}
-.player{display:grid;grid-template-columns:2fr 84px 1.3fr 1fr 44px;gap:8px;align-items:end;margin-bottom:10px}
-.player.noteam{grid-template-columns:2fr 84px 1.3fr 44px}
+.player{display:grid;grid-template-columns:2fr 84px 1fr 1.3fr 1fr 44px;gap:8px;align-items:end;margin-bottom:10px}
+.player.noteam{grid-template-columns:2fr 84px 1fr 1.3fr 44px}
 .player .del{font-size:22px;padding:0}
 .flight{display:grid;grid-template-columns:150px 1fr;gap:18px}
 .qr svg{width:150px;height:150px;display:block}
@@ -84,9 +84,9 @@ table.edit td:first-child{font-weight:700;color:var(--navy)}
   main{padding-inline:14px}
   h1{font-size:25px}
   .player,.player.noteam{grid-template-columns:1fr 84px 44px;border-bottom:1px solid var(--line);padding-bottom:12px}
-  .player .tee{grid-row:2;grid-column:1}
-  .player .team{grid-row:2;grid-column:2/4}
-  .player.noteam .tee{grid-column:1/4}
+  .player .gender{grid-row:2;grid-column:1}
+  .player .tee{grid-row:2;grid-column:2/4}
+  .player .team{grid-row:3;grid-column:1/4}
   .flight{grid-template-columns:1fr}
   .step{grid-template-columns:48px 46px 48px 36px}
   nav a,nav button{padding:13px 8px;font-size:13px}

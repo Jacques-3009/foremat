@@ -29,7 +29,7 @@ ok(call('POST', 'setup', {'pin': 'hacker99'})[0] == 403, 'zweite PIN')
 ok(call('POST', 'login', {'pin': 'falsch'})[0] == 403, 'falsche PIN')
 T = call('POST', 'login', {'pin': PIN})[1]['token']
 org = lambda m, p, b=None: call(m, p, b, T)
-P = lambda n, **k: dict(name=n, hi=10, tee='gelb', **k)
+P = lambda n, **k: dict(name=n, hi=10, tee='gelb', gender='M', **k)
 body = dict(name='Test Ü', date='2026-12-07', course='demo', format='stableford', allowance=95, flights=[dict(players=[P('A'), P('B')]), dict(players=[P('C')])])
 s, r = org('POST', 'rounds', body)
 ok(s == 200, r)
@@ -69,7 +69,7 @@ ok(org('POST', 'rounds', dict(body, format='fourball_match'))[0] == 422, 'Teamgr
 course = [x for x in org('GET', 'courses')[1] if x['id'] == 'demo'][0]
 course['tees'] = [dict(id='t', name='Tab', par=73, table=[{'from': 0, 'to': 12.5, 'ch': 5}])]
 cid = org('POST', 'courses', course)[1]['id']
-one = lambda hi: org('POST', 'rounds', dict(body, course=cid, flights=[dict(players=[dict(name='A', hi=hi, tee='t')])]))
+one = lambda hi: org('POST', 'rounds', dict(body, course=cid, flights=[dict(players=[dict(name='A', hi=hi, tee='t', gender='W')])]))
 s, r2 = one(10)
 ok(s == 200 and one(20)[0] == 422, r2)
 for bad in (dict(course, holes=course['holes'][:10]), dict(course, country='de'), dict(course, name=['x']), dict(course, tees=[])):

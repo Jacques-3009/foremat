@@ -4,7 +4,7 @@
 function live(code, pg) {
   const K = 'live:' + code, Q = 'queue:' + code;
   const queue = load(Q, {});
-  let st = load(K), tab = null, net = 'netto', hole = null, busy = false, err = '', online = true;
+  let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
 
   const val = (u, h) => { const q = queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
   const take = d => { if (!d.same) { st = d; save(K, d); } };
@@ -52,14 +52,15 @@ function live(code, pg) {
   function board() {
     const b = st.board;
     if (b.type === 'match') return b.matches.map(m => `<div class="card vs">
-      <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${esc(m.status)}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
+      <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
       <small class="mute">Flight ${m.flight}, ${m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
-    const sk = b.type === 'skins', stroke = b.type === 'stroke', rows = sk ? b[net].rows : b[net];
-    return `<div class="tabs">${[['netto', 'Netto'], ['brutto', 'Brutto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${net === k}">${t}</button>`).join('')}</div>
-    <table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">Schläge</th>' : ''}<th class="n">${stroke ? 'zu Par' : sk ? 'Skins' : 'Punkte'}</th></tr>
-    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong><br><small class="mute">Flight ${r.flight}, Vorgabe ${esc(r.ph)}</small></td><td class="n">${thru(r.thru)}</td>
-      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : r.total}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? toPar(r.toPar) : r.points}</td></tr>`).join('')}</table>
-    ${sk ? skinLog(b[net]) : ''}`;
+    const sk = b.type === 'skins', stroke = b.type === 'stroke', side = b[net] ? net : b.netto ? 'netto' : 'brutto', rows = sk ? b[side].rows : b[side];
+    const classes = [['W', 'Damen'], ['M', 'Herren'], [undefined, '']].map(([k, t]) => [t, rows.filter(r => r.class === k)]).filter(x => x[1].length);
+    return `${!b.netto ? '' : `<div class="tabs">${[['netto', 'Netto'], ['brutto', 'Brutto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
+    ${classes.map(([title, rows]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">Schläge</th>' : ''}<th class="n">${stroke ? 'zu Par' : sk ? 'Skins' : 'Punkte'}</th></tr>
+    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong><br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
+      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : r.total}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? toPar(r.toPar) : r.points}</td></tr>`).join('')}</table>`).join('')}
+    ${sk ? skinLog(b[side]) : ''}`;
   }
   const skinLog = s => `<h2>Skins je Loch</h2>${s.pot ? `<p>Im Topf: <strong>${s.pot}</strong></p>` : ''}
     <table>${s.log.map(l => `<tr><td>Loch ${l.hole}</td><td>${l.name ? esc(l.name) : '<span class="mute">geteilt, wandert weiter</span>'}</td><td class="n">${l.name ? l.skins : ''}</td></tr>`).join('')
@@ -76,7 +77,7 @@ function live(code, pg) {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
       const btn = (act, label, text, cls = '') => `<button ${st.finished ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
-      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">Vorgabe ${esc(u.ph)}${shots}</span></div><div class="step">
+      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null ? 'Loch streichen' : 'Eingabe löschen', v === null ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
     <p class="mute" style="margin-top:12px">Tippe auf den Punkt, um Par einzutragen. „Str.“ streicht das Loch.</p>`;

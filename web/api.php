@@ -171,6 +171,8 @@ function make_round(array $d, ?array $old = null): array
 {
     $format = is_string($d['format'] ?? null) && isset(FORMATS[$d['format']]) ? $d['format'] : fail(422, 'Unbekannte Spielform.');
     $fmt = FORMATS[$format];
+    $scoring = is_array($fmt['scoring'] ?? null) ? choice($d['scoring'] ?? null, $fmt['scoring'], 'Wertung') : 'stableford';
+    $size = isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null;
     $cid = is_string($d['course'] ?? null) ? $d['course'] : '';
     $course = get_course($cid) ?? ($old && $old['course']['id'] === $cid ? $old['course'] : fail(422, 'Bitte einen Golfplatz wählen.'));
     $teeIds = array_column($course['tees'], 'id');
@@ -191,22 +193,23 @@ function make_round(array $d, ?array $old = null): array
             $pid = ident($p['id'] ?? null);
             if (!$pid || !in_array($pid, $oldPlayers, true) || in_array($pid, $seen, true)) $pid = code(8);
             $seen[] = $pid;
-            $players[] = ['id' => $pid, 'name' => $name, 'hi' => number($p['hi'] ?? null, -10, 54, "Handicap-Index ($name)", false), 'tee' => $p['tee'], 'team' => number($p['team'] ?? 1, 1, 2, "Team ($name)")];
+            $players[] = ['id' => $pid, 'name' => $name, 'hi' => number($p['hi'] ?? null, -10, 54, "Handicap-Index ($name)", false), 'tee' => $p['tee'],
+                'team' => $size === 4 ? 1 : number($p['team'] ?? 1, 1, 2, "Team ($name)"), 'gender' => choice($p['gender'] ?? null, ['M', 'W'], "Damen/Herren ($name)")];
         }
         if ($format === 'match' && count($players) % 2) fail(422, "$nr: Das Lochspiel braucht 2 oder 4 Spieler.");
         if (isset($fmt['team'])) {
-            [$lo, $hi] = $fmt['team'];
+            [$lo, $hi] = $size === 4 ? [3, 4] : ($size === 2 ? [2, 2] : $fmt['team']);
             $teams = array_column($players, 'team');
             $sizes = [count(array_keys($teams, 1, true)), count(array_keys($teams, 2, true))];
             foreach ($sizes as $s) {
                 if ($s && ($s < $lo || $s > $hi)) fail(422, "$nr: Jedes Team braucht " . ($lo === $hi ? $lo : "$lo bis $hi") . ' Spieler.');
             }
-            if ($fmt['kind'] === 'match' && $sizes !== [2, 2]) fail(422, "$nr: Hier spielen zwei Teams mit je 2 Spielern.");
+            if (($fmt['kind'] === 'match' || $fmt['kind'] === 'aggregate' || $scoring === 'match') && $sizes !== [2, 2]) fail(422, "$nr: Hier spielen zwei Teams mit je 2 Spielern.");
         }
         $flights[] = ['id' => $fid, 'code' => $known['code'] ?? code(12), 'players' => $players];
     }
     if (!preg_match('/^\d{4}-\d\d-\d\d$/D', is_string($d['date'] ?? null) ? $d['date'] : '')) fail(422, FIELD . 'Datum');
-    $rd = ['name' => text($d['name'] ?? null, 100, 'Name der Runde'), 'date' => $d['date'], 'format' => $format, 'scoring' => choice($d['scoring'] ?? 'stableford', ['stableford', 'stroke'], 'Wertung'),
+    $rd = ['name' => text($d['name'] ?? null, 100, 'Name der Runde'), 'date' => $d['date'], 'format' => $format, 'scoring' => $scoring, 'teamSize' => $size,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
         'course' => $course, 'flights' => $flights, 'finished' => $old['finished'] ?? false];
     build_units($rd); // meldet Spieler, deren Index nicht abgedeckt ist
@@ -264,7 +267,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         if ($u['flight'] === $fi) $mine[] = ['id' => $u['id'], 'name' => $u['name'], 'ph' => fmt_hcp($u['ph']), 'tee' => $u['teeName'], 'shots' => $u['shots'], 'lengths' => $u['lengths'], 'scores' => (object)($scores[$u['id']] ?? [])];
     }
     $c = $rd['course'];
-    return ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'finished' => $rd['finished'], 'format' => FORMATS[$rd['format']]['name'],
+    return ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'finished' => $rd['finished'], 'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => $mine, 'board' => board($rd, $units, $scores)];
 }

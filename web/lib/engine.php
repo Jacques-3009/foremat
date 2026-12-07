@@ -5,28 +5,33 @@ declare(strict_types=1);
 
 class Problem extends Exception {}
 
-/* kind: single = jeder für sich, pair = zwei Bälle je Team, oneball = ein Ball je Team, match = Lochspiel */
+/* kind: single = jeder für sich, pair = mehrere Bälle je Team (der beste zählt), oneball = ein Ball je Team,
+         match = Lochspiel, aggregate = zwei Punkte je Loch
+   scoring: feste Wertung oder Liste zur Auswahl, team: [min, max] Spieler je Team, sizes: wählbare Teamgröße => Vorgabenanteil
+   classes: getrennte Wertung Damen/Herren, gross: ohne Vorgabe, off: im Menü ausgeblendet */
 const FORMATS = [
-    'stableford' => ['name' => 'Stableford', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford',
-        'info' => 'Punkte pro Loch nach Netto-Ergebnis. Die meisten Punkte gewinnen.'],
-    'stroke' => ['name' => 'Zählspiel', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stroke',
-        'info' => 'Alle Schläge zählen. Das niedrigste Ergebnis gewinnt.'],
-    'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100,
-        'info' => 'Spieler 1 gegen 2 und 3 gegen 4 im selben Flight, Loch für Loch.'],
-    'skins' => ['name' => 'Skins', 'kind' => 'skins', 'allowance' => 100,
-        'info' => 'Wer ein Loch allein gewinnt, holt den Skin. Geteilte Löcher wandern weiter.'],
-    'fourball' => ['name' => 'Vierball-Bestball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => 'choice', 'team' => [2, 2],
-        'info' => 'Zweierteams, jeder spielt seinen Ball. Der bessere Score zählt.'],
-    'fourball_match' => ['name' => 'Vierball-Lochspiel', 'kind' => 'match', 'allowance' => 90, 'team' => [2, 2],
-        'info' => 'Zwei gegen zwei im selben Flight, der bessere Ball gewinnt das Loch.'],
-    'scramble' => ['name' => 'Texas Scramble', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => 'choice', 'team' => [2, 4],
-        'info' => 'Alle schlagen, das Team spielt vom besten Ball weiter. 2 bis 4 Spieler.'],
-    'foursomes' => ['name' => 'Klassischer Vierer', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => 'choice', 'team' => [2, 2],
-        'info' => 'Zweierteams spielen abwechselnd einen Ball.'],
-    'greensome' => ['name' => 'Greensome', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => 'choice', 'team' => [2, 2],
-        'info' => 'Beide schlagen ab, danach abwechselnd mit dem besseren Ball.'],
-    'chapman' => ['name' => 'Chapman-Vierer', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => 'choice', 'team' => [2, 2],
-        'info' => 'Beide schlagen ab, tauschen die Bälle, danach geht es mit einem Ball weiter.'],
+    'brutto' => ['name' => 'Brutto', 'kind' => 'single', 'allowance' => 0, 'scoring' => ['stroke', 'stableford'], 'classes' => true, 'gross' => true,
+        'info' => 'Einzelwertung ohne Vorgabe, Damen und Herren getrennt.'],
+    'stableford' => ['name' => 'Netto (Stableford)', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
+        'info' => 'Stableford-Punkte mit Vorgabe, Damen und Herren getrennt. Die Brutto-Punkte siehst du in der Rangliste ebenfalls.'],
+    'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
+        'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand gibt es keinen Punkt.'],
+    'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 85, 4 => 75],
+        'info' => 'Jeder spielt seinen Ball, pro Loch zählt der beste im Team: aus 2 Spielern oder aus dem ganzen Flight. Alle Teams stehen in einer Rangliste.'],
+    'fourball' => ['name' => 'Fourball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'match'], 'matchAllowance' => 90, 'team' => [2, 2],
+        'info' => 'Zwei Spieler bilden ein Team, jeder spielt seinen eigenen Ball. Gewertet wird das bessere Ergebnis pro Loch. Als Lochspiel treten die zwei Teams im Flight gegeneinander an.'],
+    'greensome' => ['name' => 'Greensome', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 2],
+        'info' => 'Vierer mit Auswahldrive: Beide schlagen ab, das Team wählt den besseren Drive. Von dort wird im Wechsel weitergespielt.'],
+    'foursomes' => ['name' => 'Foursome', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 2],
+        'info' => 'Klassischer Vierer: Zwei Spieler schlagen abwechselnd, auch beim Abschlag. Ein Ball, zwei Spieler, viel Vertrauen.'],
+    'scramble' => ['name' => 'Scramble', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 100, 4 => 100],
+        'info' => 'Texas Scramble im 2er- oder 4er-Team: Alle schlagen ab, der beste Ball wird ausgewählt. Von dort spielen alle weiter, bis der Ball im Loch ist.'],
+    // zurzeit nicht im Menü
+    'stroke' => ['name' => 'Zählspiel', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stroke', 'off' => true, 'info' => ''],
+    'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100, 'off' => true, 'info' => ''],
+    'skins' => ['name' => 'Skins', 'kind' => 'skins', 'allowance' => 100, 'off' => true, 'info' => ''],
+    'fourball_match' => ['name' => 'Vierball-Lochspiel', 'kind' => 'match', 'allowance' => 90, 'team' => [2, 2], 'off' => true, 'info' => ''],
+    'chapman' => ['name' => 'Chapman-Vierer', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 2], 'off' => true, 'info' => ''],
 ];
 const SCRAMBLE = [2 => [.35, .15], 3 => [.30, .20, .10], 4 => [.25, .20, .15, .10]];
 
@@ -81,6 +86,13 @@ function shots_per_hole(int $ph, array $sis): array
     }, $sis);
 }
 
+/* Art der Wertung; Fourball kann auch als Lochspiel laufen. */
+function kind_of(array $rd): string
+{
+    $f = FORMATS[$rd['format']];
+    return is_array($f['scoring'] ?? null) && $rd['scoring'] === 'match' ? 'match' : $f['kind'];
+}
+
 function played_holes(array $rd): array
 {
     $n = count($rd['course']['holes']);
@@ -103,7 +115,7 @@ function build_units(array $rd): array
         $players = [];
         foreach ($fl['players'] as $p) {
             $tee = $tees[$p['tee']];
-            [$ch, $source] = course_handicap((float)$p['hi'], $tee, count($course['holes']), count($played));
+            [$ch, $source] = isset($fmt['gross']) ? [0.0, 'Brutto'] : course_handicap((float)$p['hi'], $tee, count($course['holes']), count($played));
             $players[] = $p + ['ch' => $ch, 'source' => $source, 'teeName' => $tee['name'], 'lengths' => $tee['lengths'] ?? []];
         }
         if ($fmt['kind'] === 'oneball') {
@@ -126,12 +138,12 @@ function build_units(array $rd): array
         } else {
             foreach ($players as $p) {
                 $units[] = ['id' => $p['id'], 'name' => $p['name'], 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
-                    'teeName' => $p['teeName'], 'lengths' => $p['lengths'], 'source' => $p['source']];
+                    'teeName' => $p['teeName'], 'lengths' => $p['lengths'], 'source' => $p['source'], 'gender' => $p['gender'] ?? null];
             }
         }
     }
     $low = [];
-    if ($fmt['kind'] === 'match') { // Vorgabe zählt gegenüber dem niedrigsten Spieler der Paarung
+    if (in_array(kind_of($rd), ['match', 'aggregate'], true)) { // Vorgabe zählt gegenüber dem niedrigsten Spieler der Paarung
         foreach (match_groups($rd, $units) as [$a, $b]) {
             $min = min(array_column([...$a, ...$b], 'ph'));
             foreach ([...$a, ...$b] as $u) $low[$u['id']] = $min;
@@ -175,7 +187,7 @@ function rank_rows(array $rows, bool $high): array
 function scoring_of(array $rd): string
 {
     $s = FORMATS[$rd['format']]['scoring'];
-    return $s === 'choice' ? $rd['scoring'] : $s;
+    return is_array($s) ? $rd['scoring'] : $s;
 }
 
 function ranking(array $rd, array $units, array $scores, bool $net): array
@@ -208,9 +220,12 @@ function ranking(array $rd, array $units, array $scores, bool $net): array
         }
         $rows[] = ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
-            'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar];
+            'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
+            + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $us[0]['gender']] : []);
     }
-    return rank_rows($rows, $stb);
+    $out = [];
+    foreach (['W', 'M', null] as $c) array_push($out, ...rank_rows(array_values(array_filter($rows, fn($r) => ($r['class'] ?? null) === $c)), $stb));
+    return $out;
 }
 
 function matches(array $rd, array $units, array $scores): array
@@ -248,6 +263,38 @@ function matches(array $rd, array $units, array $scores): array
     return $out;
 }
 
+/* Best Ball Aggregate: je Loch ein Punkt für den besten Ball und einer für die niedrigere Summe. */
+function aggregate(array $rd, array $units, array $scores): array
+{
+    $played = played_holes($rd);
+    $out = [];
+    foreach (match_groups($rd, $units) as $sides) {
+        $pts = [0, 0];
+        $thru = 0;
+        foreach ($played as $i => $h) {
+            $best = $sum = [];
+            foreach ($sides as $side) {
+                $vals = [];
+                foreach ($side as $u) {
+                    $s = $scores[$u['id']][$h] ?? null;
+                    if ($s === null) continue 3;
+                    if ($s) $vals[] = $s - $u['shots'][$i];
+                }
+                $best[] = $vals ? min($vals) : 999;
+                $sum[] = count($vals) === count($side) ? array_sum($vals) : 999; // ein gestrichener Ball verliert die Summe
+            }
+            $thru++;
+            foreach ([$best, $sum] as [$x, $y]) {
+                if ($x !== $y) $pts[$x < $y ? 0 : 1]++;
+            }
+        }
+        [$a, $b] = $sides;
+        $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru, 'flight' => $a[0]['flight'] + 1,
+            'leader' => $pts[0] <=> $pts[1], 'status' => "$pts[0] : $pts[1]", 'done' => $thru === count($played)];
+    }
+    return $out;
+}
+
 function skins(array $rd, array $units, array $scores, bool $net): array
 {
     $played = played_holes($rd);
@@ -280,8 +327,10 @@ function skins(array $rd, array $units, array $scores, bool $net): array
 
 function board(array $rd, array $units, array $scores): array
 {
-    $kind = FORMATS[$rd['format']]['kind'];
+    $kind = kind_of($rd);
+    if ($kind === 'aggregate') return ['type' => 'match', 'matches' => aggregate($rd, $units, $scores)];
     if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
+    if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';
     return ['type' => $kind === 'skins' ? 'skins' : scoring_of($rd), 'netto' => $f($rd, $units, $scores, true), 'brutto' => $f($rd, $units, $scores, false)];
 }
