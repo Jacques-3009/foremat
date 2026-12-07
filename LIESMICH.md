@@ -8,11 +8,21 @@ Golf-Spielformen auf jedem Platz, mit Live-Scoring über mehrere Flights. PHP 8.
 Beim ersten Start legst du am Rechner deine Admin-PIN fest. Vergessen? `pin-zuruecksetzen.bat` ausführen, dann neu festlegen. Die Daten liegen im Ordner `data`.
 Handys im selben WLAN können mitmachen. Fragt Windows nach der Firewall, den Zugriff für private Netzwerke erlauben.
 
+## Rollen und Ablauf
+
+- **Admin** (PIN): legt Golfplätze an, sieht alle Turniere, verwaltet Organisatoren.
+- **Organisator** (E-Mail und Passwort, registriert sich selbst): legt eigene Turniere auf vorhandenen Plätzen an. Fehlt ein Platz, schreibt er an `admin_mail`.
+- **Spieler**: melden sich über den Einladungslink mit E-Mail und HCPI an, ohne eigenes Konto.
+
+Turnier anlegen, Link verschicken, Spieler sammeln sich im Kader, Flights einteilen, „Turnier starten“. Erst danach lassen sich Scores eintragen.
+
 ## Auf STRATO-Webhosting installieren
 
 1. Im STRATO-Kundenlogin unter „Datenbanken und Webspace“ PHP 8.2 oder 8.3 einstellen und eine Datenbank anlegen.
    Achtung: Die PHP-Version kann auch andere Websites im selben Paket betreffen.
 2. In `web` die Datei `config.example.php` als `config.php` kopieren und Datenbankdaten und PIN eintragen.
+   Für Bestätigungs- und Passwort-Mails außerdem `url` und `mail_from` (ein vorhandenes Postfach). Ohne sie gelten neue Konten ohne Bestätigung, das ist im Internet nicht zu empfehlen.
+   Weil E-Mail-Adressen gespeichert werden, gehören auch `privacy_url` und `imprint_url` dazu.
 3. Den **Inhalt** von `web` per SFTP in einen eigenen Ordner auf dem Webspace laden, z. B. `foremat`.
    `lib/vendor` (über 5.000 Dateien) wird nur für Scans und Fotos gebraucht und kann sonst wegbleiben.
    Auch die Dateien `.htaccess` und `lib/.htaccess` müssen mit.

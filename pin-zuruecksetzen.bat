@@ -12,7 +12,7 @@ title Foremat - PIN zuruecksetzen
 echo Die Admin-PIN wird geloescht und alle Geraete werden abgemeldet. Plaetze und Runden bleiben erhalten.
 choice /c JN /m "Fortfahren"
 if errorlevel 2 goto ende
-"%PHP%" -d extension_dir="%EXT%" -d extension=pdo_sqlite -r "$d=new PDO('sqlite:data/foremat-php.db'); $d->exec('DELETE FROM foremat_sessions'); $d->exec('DELETE FROM foremat_fails'); $d->exec('DELETE FROM foremat_meta WHERE k='.$d->quote('pin')); echo 'Fertig. Starte Foremat und lege unter http://localhost:8000 eine neue PIN fest.';"
+"%PHP%" -d extension_dir="%EXT%" -d extension=pdo_sqlite -r "$d=new PDO('sqlite:data/foremat-php.db'); $d->exec('DELETE FROM foremat_sessions'); $d->exec('DELETE FROM foremat_tries'); $d->exec('DELETE FROM foremat_meta WHERE k='.$d->quote('pin')); echo 'Fertig. Starte Foremat und lege unter http://localhost:8000 eine neue PIN fest.';"
 echo.
 pause
 :ende

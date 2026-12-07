@@ -49,10 +49,12 @@ function db(): PDO
         $db->exec('PRAGMA busy_timeout=8000');
     }
     try {
-        $db->query("SELECT v FROM foremat_meta WHERE k='schema'")->fetchColumn() ?: create_tables($db);
+        $schema = (int)$db->query("SELECT v FROM foremat_meta WHERE k='schema'")->fetchColumn();
     } catch (PDOException) {
-        create_tables($db);
+        $schema = 0;
     }
+    if ($schema < 1) create_tables($db);
+    if ($schema < 2) upgrade_2($db);
     return $db;
 }
 
@@ -81,6 +83,29 @@ function create_tables(PDO $db): void
     $ignore = is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
     $db->prepare("$ignore INTO foremat_courses(id,json) VALUES('demo',?)")->execute([json_encode($demo)]);
     $db->exec("$ignore INTO foremat_meta(k,v) VALUES('schema','1')");
+}
+
+/* Version 2: Organisatoren, Einladungen, Kader */
+function upgrade_2(PDO $db): void
+{
+    $my = is_mysql();
+    [$id, $mail, $end] = $my ? ['VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin', 'VARCHAR(190) CHARACTER SET ascii COLLATE ascii_bin', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'] : ['TEXT', 'TEXT', ''];
+    foreach ([
+        "users(id $id NOT NULL PRIMARY KEY, email $mail NOT NULL UNIQUE, name VARCHAR(250) NOT NULL, hash VARCHAR(255) NOT NULL, verified INT NOT NULL, blocked INT NOT NULL, created BIGINT NOT NULL)",
+        "tokens(token $id NOT NULL PRIMARY KEY, user_id $id NOT NULL, kind $id NOT NULL, expires BIGINT NOT NULL)",
+        "tries(id $id NOT NULL PRIMARY KEY, scope $id NOT NULL, expires BIGINT NOT NULL)",
+        "squad(id $id NOT NULL PRIMARY KEY, round_id $id NOT NULL, name VARCHAR(250) NOT NULL, email $mail, hi DOUBLE PRECISION NOT NULL, gender $id NOT NULL, secret $id NOT NULL, created BIGINT NOT NULL, UNIQUE(round_id, email))",
+    ] as $t) {
+        $db->exec("CREATE TABLE IF NOT EXISTS foremat_$t$end");
+    }
+    foreach (["sessions ADD COLUMN user_id $id", "rounds ADD COLUMN owner $id", "rounds ADD COLUMN invite $id"] as $c) {
+        try {
+            $db->exec("ALTER TABLE foremat_$c");
+        } catch (PDOException $e) { // Spalte gibt es schon, etwa weil zwei Aufrufe gleichzeitig umstellen
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("UPDATE foremat_meta SET v='2' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

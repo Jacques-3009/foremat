@@ -10,8 +10,9 @@ let me = {}, timer = null, S = null, page = 0, acts = {};
 
 // ---------- Hilfen ----------
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, player } = {}) {
   const headers = { 'X-Token': load('token', '') }, [p, query] = path.split('?');
+  if (player) headers['X-Player'] = player;
   if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
   const url = `api.php?p=${encodeURIComponent(p)}${query ? '&' + query : ''}${method === 'GET' || method === 'POST' ? '' : '&m=' + method}`;
   let r;
@@ -57,14 +58,19 @@ function draw(html) {
 
 // ---------- Navigation ----------
 function nav() {
-  const h = location.hash, link = (to, t, on) => `<a href="${to}"${on.some(x => h.startsWith(x)) ? ' class="on" aria-current="page"' : ''}>${t}</a>`;
-  $('#nav').innerHTML = link('#/admin', 'Admin', ['#/admin']) + link('#/runden', 'Runden', ['#/runde', '#/bearbeiten']) + link('#/neu', 'Neue Runde', ['#/neu']) + link('#/plaetze', 'Golfplätze', ['#/pl']) + '<button data-act="logout">Abmelden</button>';
-  $('#nav').hidden = !me.organizer;
+  const h = location.hash, link = (to, t, ...on) => `<a href="${to}"${[to, ...on].some(x => h.startsWith(x)) ? ' class="on" aria-current="page"' : ''}>${t}</a>`;
+  $('#nav').innerHTML = (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', '#/turnier', '#/bearbeiten') + link('#/neu', 'Neues Turnier') +
+    (me.role === 'admin' ? link('#/plaetze', 'Golfplätze', '#/platz') : link('#/konto', 'Konto')) + '<button data-act="logout">Abmelden</button>';
+  $('#nav').hidden = !me.role;
 }
+// offen für alle / nur angemeldet / nur Admin
+const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
+const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, konto: account };
+const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = '';
-  acts = { logout: async () => { try { await api('logout', { method: 'POST', body: {} }); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; if (location.hash === '#/') route(); else location.hash = '#/'; }, again: route };
+  acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route };
   const id = ++page, [, a = '', b = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
@@ -74,78 +80,13 @@ async function route() {
     me = await api('me');
     if (id !== page) return;
     nav();
-    if (!a) return home();
-    if (!me.organizer) return login();
-    await ({ admin, runden: rounds, neu: roundForm, runde: roundView, bearbeiten: roundForm, plaetze: courses, platz: courseForm }[a] || home)(id, b);
+    if (Object.hasOwn(OPEN, a)) return await OPEN[a](id, b);
+    if (!me.role) return signIn();
+    const v = USER[a] || (me.role === 'admin' && ADMIN[a]) || home;
+    await v(id, b);
   } catch (e) {
     if (id === page) app.innerHTML = `<div class="note">${esc(e.message)}</div><button data-act="again">Erneut versuchen</button>`;
   }
-}
-
-function home() {
-  draw(`<section class="hero"><h1>Jeder Platz. Jedes Spiel.</h1><p>Gib den Code deiner Runde ein oder scanne den QR-Code deines Flights.</p>
-  <form data-submit="join"><input name="code" aria-label="Code der Runde" placeholder="Code" autocapitalize="characters" autocomplete="off" required><button>Öffnen</button></form></section>
-  ${me.organizer ? '<div class="row"><a class="btn" href="#/admin">Zur Admin-Ansicht</a><a class="btn sec" href="#/neu">Neue Runde anlegen</a></div>'
-    : '<h2>Du organisierst die Runde?</h2><p>Melde dich an, um Golfplätze und Runden anzulegen.</p><a class="btn sec" href="#/admin">Als Admin anmelden</a>'}`);
-  acts.join = f => { const c = f.code.value.trim().toUpperCase(); location.hash = `#/${c.length > 6 ? 'f' : 'live'}/${encodeURIComponent(c)}`; };
-}
-function login() {
-  const first = me.canSetup;
-  draw(`<h1>${first ? 'Admin-PIN festlegen' : 'Als Admin anmelden'}</h1>
-  ${!me.pinSet && !first ? '<div class="note">Es gibt noch keine PIN. Öffne Foremat zuerst an dem Rechner, auf dem es läuft, unter http://localhost:8000.</div>' : `
-  <p>${first ? 'Mit dieser PIN verwaltest du Plätze und Runden. Sie braucht mindestens 6 Zeichen.' : 'Gib deine Admin-PIN ein. Einen Benutzernamen brauchst du nicht.'}</p>
-  <form data-submit="go" class="card" style="max-width:360px"><label>PIN<input name="pin" type="password" autocomplete="${first ? 'new' : 'current'}-password" required minlength="${first ? 6 : 1}"></label><br><button>${first ? 'PIN speichern' : 'Anmelden'}</button></form>
-  ${first ? '' : '<p class="mute">PIN vergessen? Am PC hilft die Datei pin-zuruecksetzen.bat im Foremat-Ordner, auf dem Webserver steht die PIN in config.php.</p>'}`}`);
-  acts.go = async f => { try { save('token', (await api(first ? 'setup' : 'login', { method: 'POST', body: { pin: f.pin.value } })).token); route(); } catch (e) { toast(e.message); } };
-}
-
-// ---------- Admin ----------
-async function admin(pg) {
-  let d = await api('admin');
-  if (pg !== page) return;
-  const phone = k => k ? `<span class="on-air">${k} ${k > 1 ? 'Handys' : 'Handy'}</span>` : '<span class="off-air">kein Handy</span>';
-  const open = () => d.open.map(r => `<div class="card"><div class="row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}</span></div>
-    <div class="row"><a class="btn sec" href="#/live/${r.code}">Rangliste</a><a class="btn sec" href="#/runde/${r.id}">Verwalten</a></div></div>
-    <div class="scroll"><table><tr><th>Flight</th><th>Spieler</th><th>Verbunden</th><th class="n">Löcher</th><th></th></tr>${r.flights.map((f, i) => `<tr><td>${i + 1}</td><td>${esc(f.names.join(', '))}</td><td>${phone(f.phones)}</td><td class="n">${f.done}/${r.holes}</td><td class="n"><a href="#/f/${f.code}">Scores ändern</a></td></tr>`).join('')}</table></div></div>`).join('') || '<p>Gerade ist keine Runde offen.</p>';
-  app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/neu">Neue Runde anlegen</a><a class="btn sec" href="#/platz/neu">Golfplatz anlegen</a></div>
-  <p style="margin-top:14px"><a href="#/runden">${d.rounds} ${d.rounds === 1 ? 'Runde' : 'Runden'}</a> und <a href="#/plaetze">${d.courses} ${d.courses === 1 ? 'Golfplatz' : 'Golfplätze'}</a> gespeichert.</p>
-  <h2>Offene Runden</h2><div id="open">${open()}</div>
-  <h2>Zugang</h2><div class="grid">
-  <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><br><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><br><button>PIN ändern</button></form>`}</div>
-  <div class="card"><h3>Angemeldete Geräte</h3><p id="devices"></p><button class="sec" data-act="others" data-wait>Andere Geräte abmelden</button></div></div>
-  <h2>Daten</h2><div class="grid">
-  <div class="card"><h3>Sicherung</h3><p>Alle Plätze, Runden und Scores als Datei. Sie enthält Namen und Handicaps.</p><button class="sec" data-act="backup" data-wait>Sicherung herunterladen</button></div>
-  <div class="card"><h3>Golfplätze übernehmen</h3><p>Liest die Plätze aus einer Sicherung ein, zum Beispiel vom PC auf den Webserver. Vorhandene Plätze bleiben unverändert.</p><label>Sicherung wählen<input type="file" accept=".json,application/json" data-change="restore"></label></div></div>
-  <h2>System</h2><p>Datenbank: ${d.mysql ? 'MySQL' : 'lokal auf diesem PC'}. Scans und Fotos einlesen: ${d.claude ? 'eingerichtet' : 'nicht eingerichtet'}.</p>`;
-  const devices = () => { $('#devices').textContent = d.devices === 1 ? 'Nur dieses Gerät ist als Admin angemeldet.' : `${d.devices} Geräte sind als Admin angemeldet.`; };
-  devices();
-  // aktualisiert nur die Statusteile, damit Eingaben in den Formularen erhalten bleiben
-  const refresh = async () => { const x = await api('admin'); if (pg !== page) return; d = x; const h = open(); if (h !== refresh.last) $('#open').innerHTML = refresh.last = h; devices(); };
-  refresh.last = open();
-  timer = setInterval(() => document.hidden || refresh().catch(() => {}), 8000);
-  Object.assign(acts, {
-    pin: async f => { try { await api('pin', { method: 'POST', body: { old: f.old.value, new: f.neu.value } }); f.reset(); toast('PIN geändert. Andere Geräte wurden abgemeldet.'); await refresh(); } catch (e) { toast(e.message); } },
-    others: async () => { await api('logout-others', { method: 'POST', body: {} }); await refresh(); toast('Andere Geräte wurden abgemeldet.'); },
-    backup: async () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(await api('backup'))], { type: 'application/json' }));
-      a.download = `foremat-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    },
-    restore: async el => {
-      try {
-        const file = el.files[0];
-        if (!file) return;
-        const b = await file.text().then(JSON.parse).catch(() => null);
-        if (b?.app !== 'Foremat' || !Array.isArray(b.courses)) throw new Error('Das ist keine Foremat-Sicherung.');
-        const have = await api('courses'), add = b.courses.filter(c => c.id !== 'demo' && !have.some(h => h.name === c.name && h.country === c.country));
-        for (const c of add) await api('courses', { method: 'POST', body: c });
-        toast(add.length ? `${add.length} ${add.length === 1 ? 'Golfplatz' : 'Golfplätze'} übernommen.` : 'Alle Plätze aus der Sicherung sind schon vorhanden.');
-      } catch (e) { toast(e.message); }
-      el.value = '';
-    },
-  });
 }
 
 // ---------- Golfplätze ----------
@@ -267,110 +208,9 @@ async function courseForm(pg, id) {
       await api(isNew ? 'courses' : 'courses/' + id, { method: isNew ? 'POST' : 'PUT', body });
       location.hash = '#/plaetze';
     },
-    remove: async () => { if (confirm(`„${S.name}“ löschen? Bereits angelegte Runden bleiben erhalten.`)) { await api('courses/' + id, { method: 'DELETE' }); location.hash = '#/plaetze'; } },
+    remove: async () => { if (confirm(`„${S.name}“ löschen? Bereits angelegte Turniere bleiben erhalten.`)) { await api('courses/' + id, { method: 'DELETE' }); location.hash = '#/plaetze'; } },
   });
   show();
-}
-
-// ---------- Runden ----------
-async function rounds(pg) {
-  const list = await api('rounds');
-  if (pg !== page) return;
-  draw(`<h1>Runden</h1><p><a class="btn" href="#/neu">Neue Runde anlegen</a></p>` + (list.map(r => `<div class="card row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}, ${r.players} Spieler${r.finished ? ', abgeschlossen' : ''}</span></div><a class="btn sec" href="#/runde/${r.id}">Öffnen</a></div>`).join('') || '<p>Noch keine Runden.</p>'));
-}
-
-async function roundForm(pg, id) {
-  const [list, old] = await Promise.all([api('courses'), id ? api('rounds/' + id) : null]);
-  if (pg !== page) return;
-  if (old && !list.some(c => c.id === old.round.course.id)) list.push(old.round.course);
-  const F = me.formats, blank = () => ({ name: '', hi: '', gender: 'M', tee: '', team: 1 }), four = () => ({ players: [blank(), blank(), blank(), blank()] });
-  const course = () => list.find(c => c.id === S.course);
-  const teams = f => { f.players.forEach((p, i) => p.team = +S.teamSize === 4 || i < 2 ? 1 : 2); return f; };
-  // passender Abschlag für Damen oder Herren
-  const teeFor = p => { const ts = course()?.tees || []; p.tee = (ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0])?.id || ''; };
-  const defaults = () => { const f = F[S.format]; S.scoring = Array.isArray(f.scoring) ? f.scoring[0] : 'stableford'; S.teamSize = f.sizes ? 2 : null; S.allowance = f.allowance; S.flights.forEach(teams); };
-  if (old) {
-    const r = old.round;
-    S = { ...r, country: r.course.country, course: r.course.id, flights: r.flights.map(f => ({ id: f.id, players: f.players.map(p => ({ ...p, hi: hcp(p.hi) })) })) };
-  } else {
-    const c = list.find(c => c.id !== 'demo') || list[0], now = new Date();
-    S = { name: '', date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'stableford', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', flights: [] };
-    S.flights.push(teams(four()));
-  }
-
-  function show() {
-    const c = course(), f = F[S.format], have = COUNTRIES.filter(k => list.some(c => c.country === k)), here = list.filter(c => c.country === S.country);
-    S.flights.forEach(fl => fl.players.forEach(p => { if (!c?.tees.some(t => t.id === p.tee)) teeFor(p); }));
-    const pick = f.team && +S.teamSize !== 4;
-    const player = (p, i, j) => `<div class="player${pick ? '' : ' noteam'}">
-      <label>Name<input data-b="flights.${i}.players.${j}.name" value="${esc(p.name)}" autocomplete="off"></label>
-      <label>Index<input data-b="flights.${i}.players.${j}.hi" placeholder="18,4" value="${esc(p.hi)}" autocomplete="off"></label>
-      <label class="gender">Wertung<select data-change="gender" data-i="${i}" data-j="${j}">${opt('M', 'Herren', p.gender)}${opt('W', 'Damen', p.gender)}</select></label>
-      <label class="tee">Abschlag<select data-b="flights.${i}.players.${j}.tee">${(c?.tees || []).map(t => opt(t.id, teeTitle(t), p.tee)).join('')}</select></label>
-      ${pick ? `<label class="team">Team<select data-b="flights.${i}.players.${j}.team">${opt(1, 'Team 1', p.team)}${opt(2, 'Team 2', p.team)}</select></label>` : ''}
-      <button class="del" data-act="delP" data-i="${i}" data-j="${j}" aria-label="Spieler ${j + 1} entfernen">×</button></div>`;
-    draw(`<h1>${id ? 'Runde bearbeiten' : 'Neue Runde'}</h1>
-    ${id ? '<div class="note">Links und Scores bleiben erhalten. Nur beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Vierer) gehen eingetragene Scores nicht mit.</div>' : ''}
-    <div class="grid"><label>Name der Runde<input data-b="name" placeholder="z. B. Mallorca Tag 1" value="${esc(S.name)}"></label><label>Datum<input type="date" data-b="date" value="${esc(S.date)}"></label></div>
-    <h2>Platz und Spielform</h2><div class="grid">
-    <label>Land<select data-change="country">${have.length ? `<optgroup label="Mit Golfplätzen">${have.map(k => opt(k, country(k), S.country)).join('')}</optgroup>` : ''}<optgroup label="Weitere Länder">${COUNTRIES.filter(k => !have.includes(k)).map(k => opt(k, country(k), S.country)).join('')}</optgroup></select></label>
-    <label>Golfplatz<select data-change="course"${here.length ? '' : ' disabled'}>${here.map(c => opt(c.id, c.name, S.course)).join('') || '<option>Noch kein Platz</option>'}</select></label>
-    <label>Spielform<select data-change="format">${Object.entries(F).filter(([k, v]) => !v.off || k === S.format).map(([k, v]) => opt(k, v.name, S.format)).join('')}</select></label>
-    ${f.sizes ? `<label>Teamgröße<select data-change="size">${opt(2, '2er-Team', S.teamSize)}${opt(4, '4er-Team', S.teamSize)}</select></label>` : ''}
-    ${Array.isArray(f.scoring) ? `<label>Zählweise<select data-change="scoring">${f.scoring.map(k => opt(k, { stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' }[k], S.scoring)).join('')}</select></label>` : ''}
-    ${c?.holes.length === 18 ? `<label>Löcher<select data-b="holes">${opt('all', '1 bis 18', S.holes)}${opt('front', '1 bis 9', S.holes)}${opt('back', '10 bis 18', S.holes)}</select></label>` : ''}
-    ${f.gross ? '' : `<label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="allowance" value="${esc(S.allowance)}"></label>`}</div>
-    ${here.length ? '' : `<p style="margin-top:14px">In ${esc(country(S.country))} ist noch kein Platz angelegt. <a href="#/platz/neu">Golfplatz anlegen</a></p>`}
-    <p class="mute" style="margin-top:12px">${esc(f.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}${+S.teamSize === 4 ? ' Fehlt jemand, geht es auch zu dritt.' : ''}</p>
-    <h2>Flights</h2><p class="mute">Plus-Handicaps mit + eingeben, zum Beispiel +1,4. Leere Zeilen werden ignoriert.</p>
-    ${S.flights.map((fl, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${fl.players.map((p, j) => player(p, i, j)).join('')}
-      <div class="row">${fl.players.length < 4 ? `<button class="sec" data-act="addP" data-i="${i}">Spieler hinzufügen</button>` : ''}${S.flights.length > 1 ? `<button class="del" data-act="delF" data-i="${i}">Flight entfernen</button>` : ''}</div></div>`).join('')}
-    <button class="sec" data-act="addF">Flight hinzufügen</button>
-    <div class="row" style="margin-top:28px"><button data-act="save" data-wait>${id ? 'Änderungen speichern' : 'Runde anlegen'}</button><a class="btn sec" href="#/${id ? 'runde/' + id : 'runden'}">Abbrechen</a></div>`);
-  }
-  Object.assign(acts, {
-    country: el => { S.country = el.value; S.course = list.find(c => c.country === S.country)?.id || ''; show(); },
-    course: el => { S.course = el.value; show(); },
-    format: el => { S.format = el.value; defaults(); show(); },
-    size: el => { S.teamSize = +el.value; S.allowance = F[S.format].sizes[S.teamSize]; S.flights.forEach(teams); show(); },
-    scoring: el => { const f = F[S.format]; S.scoring = el.value; if (f.matchAllowance) S.allowance = S.scoring === 'match' ? f.matchAllowance : f.allowance; show(); },
-    gender: el => { const p = S.flights[el.dataset.i].players[el.dataset.j]; p.gender = el.value; teeFor(p); show(); },
-    addP: b => { const ps = S.flights[b.dataset.i].players; ps.push({ ...blank(), team: +S.teamSize !== 4 && ps.length >= 2 ? 2 : 1 }); show(); },
-    delP: b => { const ps = S.flights[b.dataset.i].players; ps.splice(b.dataset.j, 1); if (!ps.length) ps.push(blank()); show(); },
-    addF: () => { S.flights.push(teams(four())); show(); },
-    delF: b => { if (!S.flights[b.dataset.i].players.some(p => p.name) || confirm(`Flight ${+b.dataset.i + 1} entfernen?`)) { S.flights.splice(b.dataset.i, 1); show(); } },
-    save: async () => {
-      const c = course();
-      if (!c) throw new Error('Bitte einen Golfplatz wählen.');
-      const flights = S.flights.map(f => ({ id: f.id, players: f.players.filter(p => p.name.trim() || String(p.hi).trim()).map(p => ({ id: p.id, name: p.name.trim(), hi: num(p.hi), gender: p.gender, tee: p.tee, team: +p.team })) })).filter(f => f.players.length);
-      if (!flights.length) throw new Error('Bitte mindestens einen Spieler eintragen.');
-      const body = { name: S.name.trim() || c.name, date: S.date, course: S.course, format: S.format, scoring: S.scoring, teamSize: S.teamSize, allowance: num(S.allowance), holes: c.holes.length === 18 ? S.holes : 'all', flights };
-      location.hash = '#/runde/' + (await api(id ? 'rounds/' + id : 'rounds', { method: id ? 'PUT' : 'POST', body })).id;
-    },
-  });
-  show();
-}
-
-async function roundView(pg, id) {
-  const r = await api('rounds/' + id), rd = r.round, base = me.shareUrl || location.origin + location.pathname;
-  const link = f => `${base}#/f/${f.code}`, view = `${base}#/live/${r.code}`;
-  if (pg !== page) return;
-  const qrs = [view, ...rd.flights.map(link)].map(qrSvg);
-  draw(`<h1>${esc(rd.name)}</h1><p>${fdate(rd.date)}, ${esc(rd.course.name)}, ${esc(me.formats[rd.format].name)}${rd.teamSize ? ` im ${rd.teamSize}er-Team` : ''}${me.formats[rd.format].gross ? '' : `, ${rd.allowance} % Vorgabenanteil`}</p>
-  <div class="row"><a class="btn" href="#/live/${r.code}">Live-Rangliste</a><a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><button class="sec" data-act="finish">${rd.finished ? 'Runde wieder öffnen' : 'Runde abschließen'}</button><button class="del" data-act="remove">Löschen</button></div>
-  <h2>Handys verbinden</h2><p>In jedem Flight scannt mindestens eine Person den QR-Code und trägt die Scores ein. Weitere Handys im selben Flight sind möglich.</p>
-  ${rd.flights.map((f, i) => `<div class="card flight"><div class="qr">${qrs[i + 1]}</div><div><h3>Flight ${i + 1}</h3><p data-phone="${f.id}"></p>
-  <table>${r.units.filter(u => u.flight === i).map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.teeName)}${u.source === 'Tabelle' ? ', aus Tabelle' : ''}</td><td class="n">${me.formats[rd.format].gross ? 'Brutto' : `Vorgabe <strong>${hcp(u.ph)}</strong>`}</td></tr>`).join('')}</table>
-  <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}">Scores öffnen</a><button class="sec" data-act="copy" data-t="${esc(link(f))}">Link kopieren</button></div></div></div>`).join('')}
-  <h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrs[0]}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${r.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(view)}">Link kopieren</button></div></div>`);
-  const phones = p => app.querySelectorAll('[data-phone]').forEach(e => { const k = p[e.dataset.phone] || 0; e.className = k ? 'on-air' : 'off-air'; e.textContent = k ? `${k} ${k > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'; });
-  phones(r.phones);
-  timer = setInterval(async () => { try { const x = await api('rounds/' + id); if (pg === page) phones(x.phones); } catch { /* nächster Versuch folgt */ } }, 5000);
-  Object.assign(acts, {
-    copy: async b => { try { await navigator.clipboard.writeText(b.dataset.t); toast('Link kopiert.'); } catch { prompt('Link kopieren:', b.dataset.t); } },
-    finish: async () => { if (rd.finished || confirm('Runde abschließen? Danach sind keine Eingaben mehr möglich, bis du sie wieder öffnest.')) { await api(`rounds/${id}/finish`, { method: 'POST', body: { finished: !rd.finished } }); route(); } },
-    remove: async () => { if (confirm(`„${rd.name}“ mit allen Scores endgültig löschen?`)) { await api('rounds/' + id, { method: 'DELETE' }); location.hash = '#/runden'; } },
-  });
 }
 
 addEventListener('hashchange', route);

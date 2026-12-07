@@ -89,12 +89,14 @@ function live(code, pg) {
 
   function show() {
     const wait = Object.keys(queue).length;
-    $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st?.finished ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Live' : '';
-    if (!st) return draw(`<h1>Runde</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
+    $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st?.finished ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
+    if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
+    const title = `<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>`;
+    if (st.state === 'draft') return draw(`${title}<div class="note">Das Turnier ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}</h3>${f.map(esc).join(', ')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
     if (hole === null || !st.played.includes(hole)) hole = st.played.find(h => !full(h)) ?? st.played[0];
-    draw(`<h1 style="margin-bottom:4px">${esc(st.name)}</h1><p class="mute">${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}` : ''}</p>
-    ${st.finished ? '<div class="note">Die Runde ist abgeschlossen.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
+    draw(`${title}
+    ${st.finished ? '<div class="note">Das Turnier ist beendet.</div>' : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
     ${{ entry, board, card }[tab]()}`);
   }
