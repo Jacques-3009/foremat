@@ -8,12 +8,14 @@ class Problem extends Exception {}
 /* kind: single = jeder für sich, pair = mehrere Bälle je Team (der beste zählt), oneball = ein Ball je Team,
          match = Lochspiel, aggregate = zwei Punkte je Loch
    scoring: feste Wertung oder Liste zur Auswahl, team: [min, max] Spieler je Team, sizes: wählbare Teamgröße => Vorgabenanteil
-   classes: getrennte Wertung Damen/Herren, gross: ohne Vorgabe, off: im Menü ausgeblendet */
+   classes: getrennte Wertung Damen/Herren, gross: nur Brutto, netOnly: nur Netto anzeigen, off: im Menü ausgeblendet */
 const FORMATS = [
-    'brutto' => ['name' => 'Brutto', 'kind' => 'single', 'allowance' => 0, 'scoring' => ['stroke', 'stableford'], 'classes' => true, 'gross' => true,
-        'info' => 'Einzelwertung ohne Vorgabe, Damen und Herren getrennt.'],
-    'stableford' => ['name' => 'Netto (Stableford)', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
-        'info' => 'Stableford-Punkte mit Vorgabe. Die Brutto-Punkte siehst du in der Rangliste ebenfalls.'],
+    'both' => ['name' => 'Brutto + Netto', 'kind' => 'single', 'allowance' => 95, 'scoring' => ['stableford', 'stroke'], 'classes' => true,
+        'info' => 'Einzelspiel mit zwei Wertungen aus derselben Runde: Brutto ohne Vorgabe und Netto mit Vorgabe.'],
+    'brutto' => ['name' => 'Nur Brutto', 'kind' => 'single', 'allowance' => 0, 'scoring' => ['stroke', 'stableford'], 'classes' => true, 'gross' => true,
+        'info' => 'Einzelwertung ohne Vorgabe.'],
+    'stableford' => ['name' => 'Nur Netto (Stableford)', 'netOnly' => true, 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
+        'info' => 'Stableford-Punkte mit Vorgabe.'],
     'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
         'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand gibt es keinen Punkt.'],
     'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 85, 4 => 75],
@@ -222,7 +224,7 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
         $rows[] = ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
-            + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : $us[0]['gender']] : [])
+            + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
             + ($ids ? ['ids' => array_merge(...array_column($us, 'ids'))] : []);
     }
     return rank_classes($rows, $stb);

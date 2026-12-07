@@ -214,7 +214,7 @@ o1('POST', f'rounds/{rid}/squad', dict(id=b, name='B', hi=12.4, gender='W', emai
 ok(card('save', tok=O1)[0] == 200 and card('confirm', sec['B'])[0] == 403 and card('confirm', sec['A'])[0] == 200, 'Organisator ist selbst Spieler')
 
 # ---------- Mehrere Tage, Gesamtwertung, Netto A/B/C ----------
-D = lambda d, **k: dict(dict(date=f'2026-12-{d:02}', course=cid, format='stableford', allowance=0), **k)
+D = lambda d, **k: dict(dict(date=f'2026-12-{d:02}', course=cid, format='both', scoring='stableford', allowance=0), **k)
 root = o1('POST', 'rounds', dict(name='Reise', netClasses=True, days=[D(10), D(11, format='scramble', scoring='stableford', teamSize=2, counts=True), D(12, format='brutto', scoring='stroke')]))[1]['id']
 t = o1('GET', f'rounds/{root}')[1]
 day = [x['id'] for x in t['days']]
@@ -271,6 +271,9 @@ ok({x[0] for x in d1 + dg} == {'N'} and [x[2] for x in d1] == [1, 1, 3, 3, 3, 6]
 d1, dg, lab = net_mode(netClasses=False, netJoint=False)
 ok([x[0] for x in d1] == list('WWWMMM') and [x[0] for x in dg] == list('WWWMMM') and lab is None, (d1, dg))
 ok(net_mode(netClasses=True, netJoint=True)[2]['A'].startswith('Netto A'), 'gemeinsam mit Klassen')
+# Brutto gesamt oder nach Damen und Herren, unabhängig von Netto
+gm = lambda **k: (net_mode(netClasses=True, netJoint=True, **k), [[x['class'] for x in q] for q in (call('GET', f"live/{t['days'][0]['code']}")[1]['board']['brutto'], call('GET', f"total/{t['days'][0]['code']}")[1]['brutto']['rows'])])[1]
+ok(gm(grossJoint=True) == [['N'] * 6] * 2 and gm(grossJoint=False) == [list('WWWMMM')] * 2, 'Brutto-Wertung')
 # neuer HCPI wirkt nicht auf den beendeten Tag und nicht auf die Klassen
 o1('POST', f'rounds/{day[1]}/squad', dict(id=S[0], name='S0', hi=40, gender='M', email='s0@example.org'))
 x = [o1('GET', f'rounds/{q}')[1] for q in day]
@@ -285,6 +288,14 @@ new = o1('POST', f'rounds/{day[0]}/day', D(13, format='stroke'))[1]['id']
 t = o1('GET', f'rounds/{new}')[1]
 ok(t['round']['name'] == 'Golfreise' and t['round']['netClasses'] and len(t['days']) == 4 and t['nr'] == 4 and len(t['squad']) == 7, t['days'])
 ok(o1('DELETE', f'rounds/{new}')[0] == 200 and len(o1('GET', f'rounds/{root}')[1]['days']) == 3 and o1('DELETE', f'rounds/{root}')[0] == 200 and o1('GET', f'rounds/{day[2]}')[0] == 404, 'Tage löschen')
+# nur Netto: kein Brutto in Tages- und Gesamtwertung
+root = o1('POST', 'rounds', dict(name='Netto', days=[D(1, format='stableford'), D(2, format='stableford')]))[1]['id']
+o1('POST', f'rounds/{root}/squad', dict(name='X', hi=5, gender='M'))
+t = o1('GET', f'rounds/{root}')[1]
+day, S = [x['id'] for x in t['days']], [p['id'] for p in t['squad']]
+setf(0, [0]); o1('POST', f'rounds/{root}/start')
+ok('brutto' not in call('GET', f"live/{t['code']}")[1]['board'] and call('GET', f"total/{t['code']}")[1]['brutto'] is None, 'nur Netto')
+o1('DELETE', f'rounds/{root}')
 # zwei Zählspieltage: Schläge zu Par, fehlender Tag ist kein Gesamtergebnis
 root = o1('POST', 'rounds', dict(name='Zähl', days=[D(1, format='brutto', scoring='stroke'), D(2, format='brutto', scoring='stroke')]))[1]['id']
 for n in 'XY':
