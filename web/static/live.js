@@ -97,9 +97,9 @@ function live(code, pg, mode) {
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
-        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : h.par : v === 0 ? `${MAX_SCORE}×` : v, v === null ? 'val hint' : 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : `${h.par}<small>Par</small>` : v === 0 ? `${MAX_SCORE}×` : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
-    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par ist voreingestellt. Passe die Schläge mit + und − an und trage dann das Loch ein. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.</p>`}`;
+    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par gespielt? Tippe auf die Zahl in der Mitte. Sonst passe die Schläge mit + und − an. Wer noch offen ist, bekommt beim Eintragen des Lochs Par. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.</p>`}`;
   }
 
   // im Zählspiel zählt kein Loch mehr als MAX_SCORE, ein gestrichenes genau so viel
