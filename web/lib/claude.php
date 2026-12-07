@@ -11,7 +11,7 @@ use Anthropic\Core\Exceptions\RateLimitException;
 
 const PROMPTS = [
     'scorecard' => <<<'T'
-        Lies diese Golf-Scorekarte aus.
+        Lies diese Golf-Scorekarte aus. Sie kann in jeder Sprache sein.
         - holes: alle Löcher in Reihenfolge (9 oder 18) mit Par und Stroke Index (Vorgabenverteilung, HCP, Hdcp, Index).
         - tees: ein Eintrag je Abschlag und Geschlecht, wenn CR, Slope oder Par sich unterscheiden. name ist die Farbe oder Bezeichnung auf Deutsch (bei Zahlen wie 54 die Zahl), gender ist "M" oder "W", sonst null.
         - lengths: Länge je Loch in Reihenfolge, ohne Zwischensummen; leere Liste, wenn nicht angegeben.
@@ -19,7 +19,8 @@ const PROMPTS = [
         - Was nicht lesbar ist oder nicht auf der Karte steht, ist null. Nichts schätzen.
         T,
     'handicap' => <<<'T'
-        Lies diese Golf-Vorgabentabelle (Course-Handicap-Tabelle) aus.
+        Lies diese Golf-Vorgabentabelle (Course-Handicap-Tabelle) aus. Sie kann in jeder Sprache sein.
+        - Gibt es je Abschlag mehrere Spalten nach Prozent (z. B. 100 %, 95 %, 85 %), zählt nur die mit 100 %.
         - tables: ein Eintrag je Abschlag und Geschlecht. name ist die Farbe oder Bezeichnung auf Deutsch, gender ist "M" oder "W", sonst null.
         - rows: jede Zeile mit Handicap-Index von/bis und dem Course Handicap (Spielvorgabe). Plus-Handicaps (z. B. +2,1) als negative Zahl (-2.1), auch beim Course Handicap. hi_from ist immer die kleinere Zahl.
         - Enthält das Dokument nur Course Rating und Slope, bleiben rows leer.

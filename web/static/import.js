@@ -3,12 +3,27 @@
 // Scans und Fotos gehen (falls eingerichtet) über den Server an Claude.
 // Das Ergebnis ist immer nur ein Vorschlag, den der Admin vor dem Speichern prüft.
 const Importer = (() => {
-  const COLORS = { weiß: 'Weiß', weiss: 'Weiß', white: 'Weiß', gelb: 'Gelb', yellow: 'Gelb', blau: 'Blau', blue: 'Blau', rot: 'Rot', red: 'Rot', schwarz: 'Schwarz', black: 'Schwarz', orange: 'Orange', grün: 'Grün', green: 'Grün', gold: 'Gold', silber: 'Silber',
-    blanco: 'Weiß', blancas: 'Weiß', amarillo: 'Gelb', amarillas: 'Gelb', azul: 'Blau', azules: 'Blau', rojo: 'Rot', rojas: 'Rot' };
+  // Farben und Begriffe: Deutsch, Englisch, Spanisch, Portugiesisch, Französisch, Italienisch, Niederländisch, Schwedisch, Dänisch, Norwegisch, Finnisch, Polnisch, Tschechisch, Türkisch
+  const COLORS = Object.fromEntries(Object.entries({
+    Weiß: 'weiß weiss white whites blanco blancos blanca blancas branco brancos branca brancas blanc blancs blanche blanches bianco bianchi bianca bianche wit witte vit vita hvid hvide hvit hvite valkoinen biały białe białych bílá bílé bílých beyaz',
+    Gelb: 'gelb yellow yellows amarillo amarillos amarilla amarillas amarelo amarelos amarela amarelas jaune jaunes giallo gialli gialla gialle geel gele gul gula gule keltainen żółty żółte żółtych žlutá žluté žlutých sarı',
+    Blau: 'blau blue blues azul azules azuis bleu bleus bleue bleues blu blauw blauwe blå blåa sininen niebieski niebieskie niebieskich modrá modré modrých mavi',
+    Rot: 'rot red reds rojo rojos roja rojas vermelho vermelhos vermelha vermelhas encarnado encarnados encarnada encarnadas rouge rouges rosso rossi rossa rosse rood rode röd röda rød røde punainen czerwony czerwone czerwonych červená červené červených kırmızı',
+    Schwarz: 'schwarz black blacks negro negros negra negras preto pretos preta pretas noir noirs noire noires nero neri nera nere zwart zwarte svart svarta svarte sort sorte musta czarny czarne czarnych černá černé černých siyah',
+    Orange: 'orange oranges naranja naranjas laranja laranjas arancio arancione arancioni oranje oranssi pomarańczowy pomarańczowe oranžová oranžové turuncu',
+    Grün: 'grün green greens verde verdes verdi vert verts verte vertes groen groene grön gröna grøn grønne grønn vihreä zielony zielone zielonych zelená zelené zelených yeşil',
+    Gold: 'gold golds dorado dorados doradas dourado dourados douradas oro goud gouden guld złoty złote zlatá zlaté',
+    Silber: 'silber silver plata prata argento argent zilver zilveren sølv srebrny srebrne stříbrná stříbrné',
+  }).flatMap(([name, words]) => words.split(' ').map(w => [w, name])));
+  const WOMEN = "damen|frauen|ladies|lady|women|womens|señoras|senoras|mujeres|damas|femenino|femeninas|senhoras|mulheres|feminino|femininas|dames|femmes|femme|donne|donna|femminile|vrouwen|damer|kvinnor|kvinder|kvinner|naiset|kobiety|panie|ženy|kadın|kadınlar|bayanlar";
+  const MEN = "herren|männer|gentlemen|gents|men|mens|caballeros|hombres|masculino|masculinos|senhores|homens|cavalheiros|hommes|homme|messieurs|uomini|uomo|maschile|heren|mannen|herrar|män|herrer|mænd|menn|miehet|mężczyźni|panowie|muži|erkek|erkekler";
+  const SEX = () => new RegExp(`(?<!\\p{L})(?:(${WOMEN})|(${MEN}))(?!\\p{L})`, 'giu');
   // Plus-Handicaps stehen je nach Verband als "+2,1" oder (DGV-Tabellen) als "-2,1"; intern sind beide negativ
   const value = s => { s = s.replace(',', '.'); return s[0] === '+' ? -Number(s.slice(1)) : Number(s); };
   const sum = v => v.reduce((a, b) => a + b, 0);
-  const colors = ln => (ln.toLowerCase().match(/[a-zäöüßñ]+/g) || []).filter(w => Object.hasOwn(COLORS, w)).map(w => COLORS[w]);
+  // "BLANCAS / WHITE" oder "HOMBRES / MEN" ist zweisprachig und zählt einmal, "ROT ROT" sind zwei Spalten
+  const once = list => list.filter(([w, v], i) => !i || list[i - 1][1] !== v || list[i - 1][0] === w).map(x => x[1]);
+  const colors = ln => once((ln.toLowerCase().match(/\p{L}+/gu) || []).filter(w => Object.hasOwn(COLORS, w)).map(w => [w, COLORS[w]]));
 
   const isColor = name => Object.values(COLORS).some(c => c.toLowerCase() === name.trim().toLowerCase());
 
@@ -41,16 +56,18 @@ const Importer = (() => {
   }
 
   const tee = text => ({
-    name: Object.keys(COLORS).filter(k => new RegExp(`(^|[^a-zäöüßñ])${k}(e[rsnm]?)?(?![a-zäöüßñ])`, 'i').test(text)).map(k => COLORS[k])[0] || null,
-    gender: /\b(damen|ladies|women|lady|señoras|frauen)\b/i.test(text) ? 'W' : /\b(herren|gentlemen|men|caballeros|männer)\b/i.test(text) ? 'M' : null,
+    name: colors(text)[0] || Object.keys(COLORS).filter(k => new RegExp(`(?<!\\p{L})${k}(e[rsnm]?)?(?!\\p{L})`, 'iu').test(text)).map(k => COLORS[k])[0] || null,
+    gender: genders(text)[0] || null,
   });
+  const genders = text => once([...text.matchAll(SEX())].map(m => [m[0].toLowerCase(), m[1] ? 'W' : 'M']));
+  // Course Rating und Slope: CR/SR, spanisch "Valor de campo"/"Valor slope" (VC/VS), französisch SSS, schwedisch "Banvärde"
+  const RATING = String.raw`(?:CR|C\.R\.|(?:course )?rating|valor (?:de |do |del )?campo|(?<!\p{L})V\.? ?C\.?|(?<!\p{L})SSS|banvärde)[^\d]{0,12}(\d{2}[.,]\d).{0,20}?(?:SR|S\.R\.|slope|(?<!\p{L})V\.? ?S\.?)[^\d]{0,12}(\d{2,3})(?!\d)`;
   function ratings(text) {
-    const m = text.match(/(?:CR|course rating)\D{0,12}(\d{2}[.,]\d).{0,20}?(?:SR|slope)\D{0,12}(\d{2,3})\b/i) || text.match(/\b([2-8]\d[.,]\d)\s*\/\s*(\d{2,3})\b/);
+    const m = text.match(new RegExp(RATING, 'iu')) || text.match(/\b([2-8]\d[.,]\d)\s*\/\s*(\d{2,3})\b/);
     return m && +m[2] >= 55 && +m[2] <= 155 ? { cr: value(m[1]), slope: +m[2] } : { cr: null, slope: null };
   }
-  const allRatings = text => [...text.matchAll(/(?:CR|course rating)\D{0,12}(\d{2}[.,]\d).{0,20}?(?:SR|slope)\D{0,12}(\d{2,3})\b(?:\W{0,6}par\W{0,4}(\d{2})\b)?/gi)]
+  const allRatings = text => [...text.matchAll(new RegExp(RATING + String.raw`(?:[^\p{L}\d]{0,6}par[^\p{L}\d]{0,4}(\d{2})(?!\d))?`, 'giu'))]
     .filter(m => +m[2] >= 55 && +m[2] <= 155).map(m => ({ cr: value(m[1]), slope: +m[2], par: m[3] ? +m[3] : null }));
-  const genders = text => [...text.matchAll(/\b(?:(damen|ladies|women|frauen)|(herren|gentlemen|men))\b/gi)].map(m => m[1] ? 'W' : 'M');
   // entfernt Zwischensummen (Out/In/Total) aus einer Zahlenreihe
   function stripSums(v) {
     if (v.length >= 19 && v[9] === sum(v.slice(0, 9)) && ((v.length >= 20 && v[19] === sum(v.slice(10, 19))) || v.at(-1) === sum(v.slice(10, 19)) + v[9])) return [...v.slice(0, 9), ...v.slice(10, 19)];
@@ -69,14 +86,16 @@ const Importer = (() => {
     const club = club1(lines), sub = lines.map(ln => ln.match(/18[- ]loch[- ]+([\p{L} -]*?(?:course|platz|kurs))(?!\p{L})/iu)?.[1]).find(Boolean);
     return club && sub ? `${club}, ${sub.toLowerCase().replace(/(^|[ -])\p{L}/gu, c => c.toUpperCase())}` : club;
   };
-  const club1 = lines => lines.map(ln => ln.replace(/\s*\(\d+\)$/, '')).filter(ln => /golf ?(club|park|platz|anlage|resort|course)|\bgc\b|country club|golf links/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
+  const club1 = lines => lines.map(ln => ln.replace(/\s*\(\d+\)$/, '').replace(/^[A-Z]{1,3}\d{2}-\d+\s+(.*?)\s+\d\d\/\d\d\/\d{4}$/, '$1')).filter(ln => /golf ?(club|park|platz|anlage|resort|course|klub|bana)|^golf (?!course)[\p{L} ]+$|(club|clube|campo|real club) de golfe?|\bgc\b|country club|golf links/iu.test(ln) && !/federaci|federaç|fédération|federazione/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
     .sort((a, b) => a.length - b.length)[0] || null;
 
   function scorecard(lines) {
     let par = [], si = [];
     const tees = [], info = [], vertical = {};
     const addTee = (name, gender, v) => { const t = tees.find(t => t.name === name && t.gender === gender); if (t) t.lengths.push(...v); else tees.push({ name, gender, lengths: [...v] }); };
-    for (const ln of lines) {
+    // steht die Farbe nicht in der Zahlenreihe, sondern knapp darüber oder darunter
+    const taken = new Set(), near = i => [i - 1, i + 1].filter(k => lines[k] && !taken.has(k) && !/\d/.test(lines[k]) && colors(lines[k]).length === 1).slice(0, 1).map(k => { taken.add(k); return colors(lines[k])[0]; })[0];
+    for (const [row, ln] of lines.entries()) {
       const r = ratings(ln), t = tee(ln);
       if (r.cr && t.name) info.push({ ...t, ...r });
       let used = false;
@@ -84,7 +103,7 @@ const Importer = (() => {
         const v = stripSums(m[2].split(' ').map(Number)), kind = v && classify(v), own = tee(m[1]);
         if (kind === 'par' && par.length < 18) par.push(...v);
         else if (kind === 'si' && si.length < 18) si.push(...v);
-        else if (kind === 'len') addTee(own.name || t.name || m[1].replace(/\b(damen|herren|ladies|women|gentlemen|men)\b/gi, '').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') || 'Abschlag', own.gender || t.gender, v);
+        else if (kind === 'len') addTee(own.name || t.name || m[1].replace(SEX(), '').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') || near(row) || (v.length === 18 ? `Abschlag ${tees.length + 1}` : 'Abschlag'), own.gender || t.gender, v);
         used ||= !!kind;
       }
       if (used) continue;
@@ -113,26 +132,70 @@ const Importer = (() => {
     }
     const out = [];
     for (const t of [...tees, ...info.filter(i => !tees.some(t => t.name === i.name)).map(i => ({ name: i.name, gender: i.gender, lengths: [] }))]) {
-      const found = info.filter(i => i.name === t.name && (!t.gender || t.gender === i.gender));
+      const found = info.filter(i => i.name === t.name && (!t.gender || t.gender === i.gender || (!i.gender && tees.filter(x => x.name === t.name).length === 1)));
       for (const i of found.length ? found : [{}]) {
         if (!out.some(o => o.name === t.name && o.gender === (i.gender || t.gender))) out.push({ name: t.name, gender: i.gender || t.gender, cr: i.cr ?? null, slope: i.slope ?? null, par: sum(par) || null, lengths: t.lengths });
       }
     }
-    return { name: clubName(lines), country: null, unit: /\byards?\b|\byds\b/i.test(lines.join(' ')) ? 'yd' : 'm',
+    return { name: clubName(lines), country: null, unit: /\b(yards?|yds|yardas|jardas)\b/i.test(lines.join(' ')) ? 'yd' : 'm',
       holes: par.map((p, i) => ({ par: p, si: si.length === par.length ? si[i] : null })), tees: out };
   }
 
   // "Index von, Index bis, Course Handicap" mit Strich, "bis" oder nur Leerzeichen dazwischen
-  const TRIPLE = /([+-]?\d{1,2}[.,]\d)(?:\s*(?:–|—|bis|to|a)\s*|\s+-\s+|-(?=[+\d])|\s+)([+-]?\d{1,2}[.,]\d)\s*[:=|]?\s*([+-]?\d{1,2})(?![\d.,])/g;
+  const TRIPLE = /([+-]?\d{1,2}[.,]\d)(?:\s*(?:–|—|bis|to|a|à|al|até|tot|till|til|do)\s*|\s+-\s+|-(?=[+\d])|\s+)([+-]?\d{1,2}[.,]\d)\s*[:=|]?\s*([+-]?\d{1,2})(?![\d.,])/g;
   const byIndex = rows => rows.sort((a, b) => a.hi_from - b.hi_from);
   const follows = (last, h) => Math.round((h.hi_from - last.hi_to) * 10) === 1 && h.ch >= last.ch;
   // Anzahl verschiedener Abschläge im Tabellenkopf; "ROT ROT" mit gleichen Werten ist eine Tabelle in zwei Spalten
   const columns = s => new Set(Array.from({ length: Math.max(s.colors.length, s.ratings.length, 1) }, (_, i) => [s.colors[i], s.genders[i] || s.genders[0], s.ratings[i]?.cr, s.ratings[i]?.slope].join())).size;
+  // Tabellen mit einer gemeinsamen Spalte für das Course Handicap, z. B. vom spanischen Verband:
+  // je Abschlag eine oder mehrere Index-Spalten (100 %, 95 %, 85 %), das Course Handicap steht nur einmal je Zeile
+  const CELL = /([+-]?\d{1,2}[.,]\d)(?:\s*(?:–|—|bis|to|a|à|al|até|tot|till|til|do)\s*|\s+-\s+|-(?=[+\d]))([+-]?\d{1,2}[.,]\d)(?![\d.,])|(?<![\d.,])([+-]?\d{1,2})(?![\d.,%])/g;
+  function shared(ln, going) {
+    if (ln.replace(CELL, '').trim()) return null;
+    const cells = [...ln.matchAll(CELL)].map(m => {
+      if (m[3] !== undefined) return value(m[3]) + 0;
+      const a = value(m[1]), b = value(m[2]);
+      return { hi_from: Math.min(a, b), hi_to: Math.max(a, b) };
+    });
+    const at = cells.findIndex(c => typeof c === 'number'), ranges = cells.filter(c => typeof c !== 'number'), nums = cells.length - ranges.length;
+    if (!ranges.length || !(nums === 1 || (nums === 2 && at === 0 && cells.at(-1) === cells[0])) || (ranges.length === 1 && at !== 0 && !going)) return null;
+    return { ch: cells[at], left: at, ranges };
+  }
+  // ordnet die Spalten den Abschlägen zu; bei mehreren je Abschlag zählt die, die zu CR und Slope passt (100 %)
+  function sharedTables(s) {
+    const wide = s.shared.reduce((a, b) => (b.ranges.length > a.ranges.length ? b : a)), total = wide.ranges.length, cols = Array.from({ length: total }, () => []);
+    const sorted = [...s.shared].sort((a, b) => a.ch - b.ch);
+    for (const r of sorted) {
+      let k = -1;
+      r.ranges.forEach((x, i) => {
+        const h = { ...x, ch: r.ch };
+        if (r.ranges.length === total) k = i;
+        else { // in kürzeren Zeilen sind Spalten schon zu Ende: der Anschluss an die vorige Zeile entscheidet
+          const next = cols.findIndex((c, j) => j > k && (j < wide.left) === (i < r.left) && c.length && follows(c.at(-1), h));
+          if (next < 0) return;
+          k = next;
+        }
+        cols[k].push(h);
+      });
+    }
+    const named = Math.max(s.colors.length, s.ratings.length), n = named && total % named === 0 ? named : total, per = total / n;
+    return Array.from({ length: n }, (_, i) => {
+      const r = s.ratings[i], own = cols.slice(i * per, (i + 1) * per);
+      const off = rows => sum(rows.map(x => Math.abs(formula((x.hi_from + x.hi_to) / 2, { ...r, par: r.par || 72 }, 18) - x.ch))) / rows.length;
+      return { i, rows: r && per > 1 ? own.reduce((a, b) => (off(b) < off(a) ? b : a)) : own[0] };
+    });
+  }
   function handicap(lines) {
     const sections = [];
     let cur = null;
     const open = () => sections.push(cur = { colors: [], genders: [], ratings: [], cols: [] });
     for (const ln of lines) {
+      const sh = shared(ln, cur?.shared);
+      if (sh) {
+        if (!cur) open();
+        (cur.shared ||= []).push(sh);
+        continue;
+      }
       const hits = [...ln.matchAll(TRIPLE)].map(m => {
         const a = value(m[1]);
         let b = value(m[2]);
@@ -142,9 +205,11 @@ const Importer = (() => {
       if (!hits.length) {
         let r = allRatings(ln);
         if (!r.length && ratings(ln).cr) r = [{ ...ratings(ln), par: null }];
-        const c = colors(ln), g = genders(ln);
+        const g = genders(ln);
+        let c = colors(ln);
+        if (cur?.colors.length && !cur.cols.length && !cur.shared && !g.length && !r.length && /golf|club/i.test(ln)) c = []; // Clubname wie "Golf Costa Verde" unter den Farben
         if (!c.length && !g.length && !r.length) continue;
-        if (!cur || cur.cols.length || (c.length && cur.colors.length) || (r.length && cur.ratings.length)) open();
+        if (!cur || cur.cols.length || cur.shared || (c.length && cur.colors.length) || (r.length && cur.ratings.length)) open();
         if (c.length) cur.colors = c;
         if (g.length) cur.genders = g;
         if (r.length) cur.ratings = r;
@@ -160,10 +225,17 @@ const Importer = (() => {
       });
     }
     const tables = [];
-    for (const s of sections) {
+    // Fortsetzung auf der nächsten Seite mit demselben Tabellenkopf
+    const head = s => JSON.stringify([s.colors, s.genders, s.ratings]), joined = sections.filter((s, i) => {
+      const first = s.shared && (s.colors.length || s.ratings.length) && sections.slice(0, i).find(o => o.shared && head(o) === head(s));
+      if (first) first.shared.push(...s.shared);
+      return !first;
+    });
+    for (const s of joined) {
       const cols = s.cols.filter(Boolean), all = byIndex(cols.flat()), one = v => (v.length === 1 ? v[0] : null);
       const entry = (i, rows) => ({ name: s.colors[i] || `Abschlag ${i + 1}`, gender: s.genders[i] || one(s.genders), cr: null, slope: null, par: null, ...s.ratings[i], rows });
-      if (!all.length) s.ratings.slice(0, columns(s)).forEach((_, i) => tables.push(entry(i, [])));
+      if (s.shared) sharedTables(s).forEach(x => tables.push(entry(x.i, x.rows)));
+      else if (!all.length) s.ratings.slice(0, columns(s)).forEach((_, i) => tables.push(entry(i, [])));
       else if ((s.colors.length > 1 && columns(s) === 1) || all.every((r, i) => !i || all[i - 1].hi_to < r.hi_from)) tables.push(entry(0, all)); // eine Tabelle in mehreren Spalten
       else cols.forEach((c, i) => tables.push(entry(i, byIndex(c)))); // je Spalte ein Abschlag
     }
