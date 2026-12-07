@@ -1,12 +1,15 @@
 'use strict';
 // Live-Ansicht: Score-Eingabe im Flight und Rangliste. Nutzt die Helfer aus app.js.
 // Eingaben landen zuerst in einer Warteschlange auf dem Handy und überstehen so jedes Funkloch.
-function live(code, pg) {
+// fix: Korrekturmodus des Organisators, auch bei bestätigtem Ergebnis oder beendetem Turnier
+function live(code, pg, fix = false) {
   const K = 'live:' + code, Q = 'queue:' + code;
   const queue = load(Q, {});
   let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
 
-  const locked = () => st.finished || (st.card && st.card.state !== 'open');
+  const fixing = () => fix && !!st.user?.org;
+  const closed = () => st.finished || (st.card && st.card.state !== 'open');
+  const locked = () => closed() && !fixing();
   const player = () => st?.invite ? load('player:' + st.invite, '') : '';
   // Ist das Ergebnis gespeichert, zählt nur der Stand vom Server, nicht eine ältere Eingabe auf diesem Handy
   const val = (u, h) => { const q = !locked() && queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
@@ -24,9 +27,10 @@ function live(code, pg) {
       if (batch.length && !locked()) {
         const items = batch.map(([k, q]) => {
           const [unit, h] = k.split('|');
-          return { unit, hole: +h, strokes: q.strokes, age: Math.max(0, (Date.now() - q.t) / 1000) };
+          q.sent = true;
+          return { unit, hole: +h, strokes: q.strokes, ...('base' in q ? { base: q.base } : {}), age: Math.max(0, (Date.now() - q.t) / 1000) };
         });
-        const d = await api(`live/${code}/scores`, { method: 'POST', body: { items }, player: player() });
+        const d = await api(`live/${code}/scores`, { method: 'POST', body: { items, correct: closed() }, player: player() });
         batch.forEach(([k, q]) => { if (queue[k] === q) delete queue[k]; });
         save(Q, queue);
         take(d);
@@ -44,7 +48,9 @@ function live(code, pg) {
   }
 
   function set(u, h, v) {
-    queue[u.id + '|' + h] = { strokes: v, t: Date.now() };
+    const k = u.id + '|' + h, prev = queue[k];
+    // wird gerade noch die vorige Eingabe gesendet, merken wir uns deren Wert (siehe base in save_scores)
+    queue[k] = { strokes: v, t: Date.now(), ...(prev?.sent ? { base: prev.strokes } : prev && 'base' in prev ? { base: prev.base } : {}) };
     save(Q, queue);
     show();
     sync();
@@ -83,7 +89,7 @@ function live(code, pg) {
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
-        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null ? 'Loch streichen' : 'Eingabe löschen', v === null ? 'Str.' : '⌫', 'x')}</div></div>`;
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? '·' : v === 0 ? '×' : v, 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
     <p class="mute" style="margin-top:12px">Tippe auf den Punkt, um Par einzutragen. „Str.“ streicht das Loch.</p>`;
   }
@@ -95,13 +101,15 @@ function live(code, pg) {
   // Speichern und Bestätigen des Flight-Ergebnisses
   function result() {
     const c = st.card, u = st.user, pending = Object.keys(queue).length, card = () => tab === 'card' ? '' : sheet();
-    if (!c || st.state !== 'live' && c.state === 'open') return '';
+    if (!c) return '';
     const btn = (what, text, cls = '') => `<button class="${cls}" data-act="card" data-do="${what}" data-wait>${text}</button>`;
     const login = `<p>Dafür brauchst du deinen eigenen Login.</p><a class="btn" href="#/einladung/${esc(st.invite)}">Mit E-Mail und HCPI anmelden</a>`;
-    const fix = btn('reopen', 'Korrigieren', 'sec'), org = u?.org && st.state === 'live';
-    if (c.state === 'confirmed') return `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3><p>Gespeichert von ${esc(c.by)}, bestätigt von ${esc(c.ok)}.</p>${org ? btn('reopen', 'Wieder öffnen', 'sec') : ''}</div>`;
-    if (c.state === 'saved') return `<div class="result"><h3>Ergebnis gespeichert</h3><p>Gespeichert von ${esc(c.by)}. ${c.canConfirm ? 'Bitte vergleiche die Scorekarte und bestätige das Ergebnis.' : 'Jetzt muss es ein anderer Spieler aus dem Flight mit seinem eigenen Login bestätigen.'}</p>
-      ${c.canConfirm ? card() : ''}${st.state !== 'live' ? '' : u?.name ? `<div class="row">${c.canConfirm ? btn('confirm', 'Ergebnis bestätigen', 'good') : ''}${fix}${org && !c.canConfirm ? btn('override', 'Als Organisator bestätigen', 'sec') : ''}</div>` : login}</div>`;
+    const org = u?.org, change = org ? '<button class="sec" data-act="fix">Scores korrigieren</button>' : btn('reopen', 'Korrigieren', 'sec'), note = c.corrected ? ' Vom Organisator korrigiert.' : '';
+    if (fixing() && closed()) return `<div class="result"><h3>Scores korrigieren</h3><p>Wähle das Loch und ändere den Wert. Jede Änderung gilt sofort und erscheint in der Rangliste.${c.state === 'confirmed' ? ' Das Ergebnis bleibt bestätigt und bekommt den Vermerk „Vom Organisator korrigiert“.' : ''}</p>${pending ? '<p class="mute">Wird gesendet …</p>' : '<button class="good" data-act="fixed">Fertig</button>'}</div>`;
+    if (st.finished && c.state === 'open') return org ? `<div class="result"><p>Dieses Ergebnis wurde nicht gespeichert.</p>${change}</div>` : '';
+    if (c.state === 'confirmed') return `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3><p>Gespeichert von ${esc(c.by)}, bestätigt von ${esc(c.ok)}.${note}</p>${org ? change : ''}</div>`;
+    if (c.state === 'saved') return `<div class="result"><h3>Ergebnis gespeichert</h3><p>Gespeichert von ${esc(c.by)}.${note} ${c.canConfirm ? 'Bitte vergleiche die Scorekarte und bestätige das Ergebnis.' : 'Jetzt muss es ein anderer Spieler aus dem Flight mit seinem eigenen Login bestätigen.'}</p>
+      ${c.canConfirm ? card() : ''}${st.state !== 'live' ? org ? change : '' : u?.name ? `<div class="row">${c.canConfirm ? btn('confirm', 'Ergebnis bestätigen', 'good') : ''}${change}${org && !c.canConfirm ? btn('override', 'Als Organisator bestätigen', 'sec') : ''}</div>` : login}</div>`;
     if (!c.complete) return '';
     return `<div class="result"><h3>Alle Löcher eingetragen</h3><p>Prüfe die Scorekarte und speichere dann das Ergebnis. Danach bestätigt es ein anderer Spieler aus dem Flight.</p>${card()}${u?.name ? pending ? '<p class="mute">Eingaben werden noch gesendet …</p>' : btn('save', 'Ergebnis speichern', 'good') : login}</div>`;
   }
@@ -128,6 +136,8 @@ function live(code, pg) {
     inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
     dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
     par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
+    fix: () => { fix = true; tab = 'entry'; show(); scrollTo(0, 0); },
+    fixed: () => { fix = false; show(); scrollTo(0, 0); toast('Korrektur gespeichert.'); },
     card: async b => {
       const what = b.dataset.do;
       if (what === 'override' && !confirm('Als Organisator bestätigen? Das ist nur gedacht, wenn kein anderer Spieler aus dem Flight einen Login hat.')) return;
@@ -137,7 +147,7 @@ function live(code, pg) {
       show();
       scrollTo(0, 0);
     },
-    x: b => { const u = unit(b); set(u, hole, val(u, hole) === null ? 0 : null); },
+    x: b => { const u = unit(b); set(u, hole, val(u, hole) === null || closed() ? 0 : null); }, // ein gespeichertes Ergebnis behält keine Lücken
   });
   if (st) st.version = 0; // beim Öffnen immer frisch laden: auf diesem Handy kann sich ein anderer Spieler angemeldet haben
   show();

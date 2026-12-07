@@ -133,7 +133,8 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'POST live/*/card':
             out(change_card($b, body()));
         case 'POST live/*/scores':
-            out(save_scores($b, items(body()['items'] ?? null, 1, 200, 'Scores')));
+            $d = body();
+            out(save_scores($b, items($d['items'] ?? null, 1, 200, 'Scores'), ($d['correct'] ?? false) === true));
     }
     fail(404, 'Nicht gefunden.');
 }

@@ -126,6 +126,14 @@ s, d = post(f1.lower(), unit=a, hole=0, strokes=4)
 ok(d['units'][0]['scores'] == {'0': 4} and d['state'] == 'live', d)
 post(f1, unit=a, hole=0, strokes=9, age=600)
 post(f1, unit=c, hole=0, strokes=1)
+# schnelles Tippen bei schwankender Laufzeit: die eigene spätere Eingabe gewinnt, eine fremde ältere nicht
+sc = lambda: call('GET', f'live/{f1}')[1]['units'][0]['scores'].get('17')
+post(f1, unit=a, hole=17, strokes=6)
+post(f1, unit=a, hole=17, strokes=9, age=3, base=5)
+ok(sc() == 6, 'ältere fremde Eingabe')
+post(f1, unit=a, hole=17, strokes=7, age=3, base=6)
+ok(sc() == 7, 'eigene spätere Eingabe')
+post(f1, unit=a, hole=17, strokes=None)
 ok(post(f1, unit=a, hole=1, strokes=99)[0] == 422, 'unsinniger Score')
 v = call('GET', f"live/{r['code']}")[1]
 ok(v['units'] == [] and [x['thru'] for x in v['board']['netto']] == [0, 1, 0] and 'example.org' not in str(v), v)
@@ -162,6 +170,14 @@ ok(card('reopen', sec['B'])[0] == 200 and post(f1, unit=a, hole=0, strokes=4)[0]
 s, d = card('confirm', sec['B'])
 ok(s == 200 and d['card']['state'] == 'confirmed' and d['card']['ok'] == 'B' and d['cards'] == ['confirmed', 'open'], d)
 ok(card('reopen', sec['B'])[0] == 403 and o1('GET', f'rounds/{rid}')[1]['status'][0]['card']['ok_name'] == 'B' and 'example.org' not in str(call('GET', f"live/{r['code']}")[1]), 'bestätigt')
+# Organisator korrigiert: bestätigt, auch nach Turnierende; Spieler und fremde Organisatoren nicht
+fix = lambda tok='', sec='', n=6: call('POST', f'live/{f1}/scores', {'items': [dict(unit=a, hole=0, strokes=n)], 'correct': True}, token=tok, player=sec)
+ok(fix(sec=sec['A'])[0] == 403 and fix(O2)[0] == 403 and fix()[0] == 403 and fix(O1, n=None)[0] == 422, 'Korrektur nur durch Organisator, ohne Lücken')
+s, d = fix(O1)
+ok(s == 200 and d['units'][0]['scores']['0'] == 6 and d['card']['state'] == 'confirmed' and d['card']['corrected'] and d['card']['ok'] == 'B', d)
+o1('POST', f'rounds/{rid}/finish')
+ok(fix(O1, n=5)[0] == 200 and fix(T, n=4)[1]['units'][0]['scores']['0'] == 4 and post(f1, unit=a, hole=0, strokes=3)[0] == 409, 'Korrektur nach Turnierende')
+o1('POST', f'rounds/{rid}/reopen')
 # geänderte Vorgabe macht die Bestätigung ungültig
 ok(o1('POST', f'rounds/{rid}/squad', dict(id=a, name='A', hi=25, gender='M', email='a@example.org'))[0] == 200 and call('GET', f'live/{f1}')[1]['card']['state'] == 'open', 'neue Vorgabe')
 # Organisator springt ein (Flight mit nur einem Spieler); mit derselben E-Mail kann er nicht als Spieler bestätigen

@@ -417,6 +417,9 @@ function live_state(string $id, ?string $flight, int $known = 0): array
 
 // ---------- Ergebnis speichern und bestätigen ----------
 
+/* Merker in ok_org: 1 = vom Organisator bestätigt, 2 = vom Organisator korrigiert */
+const CORRECTED = 2;
+
 /* Wer bedient gerade die Eingabe? Spieler dieses Flights (Login über die Einladung) und/oder Organisator bzw. Admin */
 function scorer(array $r, int $fi): array
 {
@@ -460,7 +463,7 @@ function may_confirm(array $c, ?array $player): bool
 function card_view(?array $c, array $who): array
 {
     $s = card_status($c);
-    return ['state' => $s, 'id' => $c['card'] ?? null, 'by' => $c['by_name'] ?? null, 'ok' => $c['ok_name'] ?? null, 'okOrg' => (bool)($c['ok_org'] ?? false), 'canConfirm' => $s === 'saved' && may_confirm($c, $who['player'])];
+    return ['state' => $s, 'id' => $c['card'] ?? null, 'by' => $c['by_name'] ?? null, 'ok' => $c['ok_name'] ?? null, 'okOrg' => (bool)((int)($c['ok_org'] ?? 0) & 1), 'corrected' => (bool)((int)($c['ok_org'] ?? 0) & CORRECTED), 'canConfirm' => $s === 'saved' && may_confirm($c, $who['player'])];
 }
 
 /* Alle Löcher eingetragen; beim Lochspiel reicht es, wenn jede Partie entschieden ist. */
@@ -515,35 +518,46 @@ function change_card(string $code, array $d): array
         } else {
             if ($state !== 'saved') fail(409, 'Das Ergebnis ist schon bestätigt.');
             if ($do === 'override' ? !$who['org'] : !may_confirm($c, $who['player'])) fail(403, 'Bestätigen muss ein anderer Spieler aus dem Flight mit seinem eigenen Login.');
-            run('UPDATE foremat_cards SET ok_name=?, ok_org=? WHERE round_id=? AND flight=?', [$do === 'override' ? 'Organisator' : $who['player']['name'], $do === 'override' ? 1 : 0, $id, $flight]);
+            run('UPDATE foremat_cards SET ok_name=?, ok_org=? WHERE round_id=? AND flight=?', [$do === 'override' ? 'Organisator' : $who['player']['name'], (int)$c['ok_org'] & CORRECTED | ($do === 'override' ? 1 : 0), $id, $flight]);
         }
         run('UPDATE foremat_rounds SET version=version+1 WHERE id=?', [$id]);
     });
     return live_state($id, $flight);
 }
 
-function save_scores(string $c, array $list): array
+/* $correct: Organisator oder Admin korrigiert, auch nach dem Bestätigen oder nach Turnierende */
+function save_scores(string $c, array $list, bool $correct = false): array
 {
     [$id, $flight] = resolve($c);
     if (!$flight) fail(403, 'Mit diesem Code kannst du nur zuschauen.');
-    tx(function () use ($id, $flight, $list) {
-        $rd = get_round($id, true)['rd'];
+    who(); // vor der Transaktion lesen
+    tx(function () use ($id, $flight, $list, $correct) {
+        $r = get_round($id, true);
+        $rd = $r['rd'];
         if (!$rd['started']) fail(409, 'Das Turnier ist noch nicht gestartet.');
-        if ($rd['finished']) fail(409, 'Das Turnier ist beendet.');
         $fi = flight_index($rd, $flight);
+        if ($correct && !scorer($r, $fi)['org']) fail(403, 'Korrigieren darf hier nur der Organisator.');
+        if ($rd['finished'] && !$correct) fail(409, 'Das Turnier ist beendet.');
         $units = build_units($rd);
-        if (cards(['id' => $id, 'rd' => $rd], $units)[$fi]) fail(409, 'Das Ergebnis ist schon gespeichert. Zum Ändern bitte „Korrigieren“ wählen.');
+        $card = cards($r, $units)[$fi];
+        if ($card && !$correct) fail(409, 'Das Ergebnis ist schon gespeichert. Zum Ändern bitte „Korrigieren“ wählen.');
         $allowed = array_column(array_filter($units, fn($u) => $u['flight'] === $fi), 'id');
         $played = played_holes($rd);
         foreach ($list as $s) {
             $strokes = isset($s['strokes']) ? number($s['strokes'], 0, 20, 'Schläge') : null;
+            if ($card && $strokes === null) fail(422, 'Ein gespeichertes Ergebnis darf keine Lücken haben. Bitte einen Wert eintragen oder das Loch streichen.');
             // age: Sekunden seit der Eingabe, damit Nachträge aus dem Funkloch nichts Neueres überschreiben
             $ts = microtime(true) - number($s['age'] ?? 0, 0, 1e9, 'Zeit', false);
             if (!in_array($s['unit'] ?? null, $allowed, true) || !in_array($s['hole'] ?? null, $played, true)) continue; // Spieler wurde inzwischen umgesetzt
             $key = ['round_id' => $id, 'unit' => $s['unit'], 'hole' => $s['hole']];
-            $old = row('SELECT ts FROM foremat_scores WHERE round_id=? AND unit=? AND hole=?' . for_update(), array_values($key));
-            if (!$old || $ts >= (float)$old['ts']) put('foremat_scores', $key, ['strokes' => $strokes, 'ts' => $ts]);
+            $old = row('SELECT ts,strokes FROM foremat_scores WHERE round_id=? AND unit=? AND hole=?' . for_update(), array_values($key));
+            // base: Wert, den dieses Handy unmittelbar davor selbst geschickt hat. Steht er noch da, ist die neue Eingabe auf jeden Fall die jüngere,
+            // auch wenn die Laufzeit im Mobilfunk schwankt.
+            $mine = $old && array_key_exists('base', $s) && $s['base'] === ($old['strokes'] === null ? null : (int)$old['strokes']);
+            if (!$old || $mine || $ts >= (float)$old['ts']) put('foremat_scores', $key, ['strokes' => $strokes, 'ts' => $ts]);
         }
+        // Korrektur vermerken; die neue Kennung verhindert, dass jemand noch den alten Stand bestätigt
+        if ($card) run('UPDATE foremat_cards SET card=?, ok_org=? WHERE round_id=? AND flight=?', [code(10), (int)$card['ok_org'] | CORRECTED, $id, $flight]);
         run('UPDATE foremat_rounds SET version=version+1 WHERE id=?', [$id]);
     });
     return live_state($id, $flight);

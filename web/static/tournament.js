@@ -5,7 +5,7 @@ async function copy(text, done = 'Link kopiert.') { try { await navigator.clipbo
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
 const roundCard = r => `<div class="card row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}` : ''}</span></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
 
-const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}</span>`;
+const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}${+c.ok_org & 2 ? ', vom Organisator korrigiert' : ''}</span>`;
 
 async function rounds(pg) {
   const list = await api('rounds');
@@ -90,7 +90,7 @@ async function roundView(pg, id) {
   const phones = () => `<h2>Live-Scoring</h2><p>In jedem Flight trägt mindestens ein Handy die Scores ein. Angemeldete Spieler finden die Eingabe über ihren Einladungslink, alle anderen scannen den QR-Code.</p>
     ${d.round.flights.map((f, i) => { const s = d.status[i], url = `${baseUrl()}#/f/${f.code}`; return `<div class="card flight"><div class="qr">${qrSvg(url)}</div><div><h3>Flight ${i + 1}</h3><p><span class="${s.phones ? 'on-air' : 'off-air'}">${s.phones ? `${s.phones} ${s.phones > 1 ? 'Handys' : 'Handy'} verbunden` : 'Kein Handy verbunden'}</span>, ${s.done ?? 0} von ${d.holes} Löchern eingetragen<br>${cardText(s.card)}</p>
     <table>${s.units.map(u => `<tr><td>${esc(u.name)}</td><td class="mute">${esc(u.tee)}</td><td class="n">${fmt().gross ? 'Brutto' : `Vorgabe <strong>${hcp(u.ph)}</strong>`}</td></tr>`).join('')}</table>
-    <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}">Scores öffnen</a><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div></div>`; }).join('')}`;
+    <div class="row" style="margin-top:12px"><a class="btn sec" href="#/f/${f.code}${s.card || d.state === 'done' ? '/korrigieren' : ''}">${s.card || d.state === 'done' ? 'Scores korrigieren' : 'Scores öffnen'}</a><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div></div>`; }).join('')}`;
   const watch = () => { const url = `${baseUrl()}#/live/${d.code}`; return `<h2>Zuschauer</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Nur ansehen, ohne Eingabe. Code: <strong class="big">${d.code}</strong></p><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div>`; };
 
   function show() {

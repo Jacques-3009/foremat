@@ -71,10 +71,10 @@ async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = '';
   acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route };
-  const id = ++page, [, a = '', b = ''] = location.hash.split('/');
+  const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
-  if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id);
+  if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c === 'korrigieren');
   app.innerHTML = '<p class="mute">Wird geladen …</p>';
   try {
     me = await api('me');
