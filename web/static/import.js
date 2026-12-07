@@ -90,12 +90,17 @@ const Importer = (() => {
         });
       }
     }
-    if (par.length !== 9 && par.length !== 18) throw new Error('In dieser PDF wurde keine vollständige Par-Reihe gefunden. Bitte trage die Löcher manuell ein.');
+    const full = v => v.length === 9 || v.length === 18;
+    if (!full(par)) { // ohne Par-Reihe wenigstens das übernehmen, was erkannt wurde
+      const n = full(si) ? si.length : tees.find(t => full(t.lengths))?.lengths.length || (info.length ? 18 : 0);
+      if (!n) throw new Error('In dieser PDF wurde keine Scorekarte erkannt: Es fehlen Reihen für Par, Stroke Index und Längen.');
+      par = Array(n).fill(null);
+    }
     const out = [];
     for (const t of [...tees, ...info.filter(i => !tees.some(t => t.name === i.name)).map(i => ({ name: i.name, gender: i.gender, lengths: [] }))]) {
       const found = info.filter(i => i.name === t.name && (!t.gender || t.gender === i.gender));
       for (const i of found.length ? found : [{}]) {
-        if (!out.some(o => o.name === t.name && o.gender === (i.gender || t.gender))) out.push({ name: t.name, gender: i.gender || t.gender, cr: i.cr ?? null, slope: i.slope ?? null, par: sum(par), lengths: t.lengths });
+        if (!out.some(o => o.name === t.name && o.gender === (i.gender || t.gender))) out.push({ name: t.name, gender: i.gender || t.gender, cr: i.cr ?? null, slope: i.slope ?? null, par: sum(par) || null, lengths: t.lengths });
       }
     }
     return { name: lines.slice(0, 8).find(ln => /golf|country club|links/i.test(ln) && ln.length < 70) || null, country: null, unit: /\byards?\b|\byds\b/i.test(lines.join(' ')) ? 'yd' : 'm',
@@ -166,16 +171,16 @@ const Importer = (() => {
   // ask(file) schickt die Datei an Claude; null, wenn kein Zugang eingerichtet ist
   async function run(kind, file, tees, n, ask) {
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-    let local = null, why = null;
+    let local = null, why = null, lines = [];
     if (pdf) {
       try {
-        const lines = await pdfLines(file);
-        if (!lines.length) throw new Error('Diese PDF enthält nur ein Bild. Scans und Fotos kann Foremat nur mit Claude-Zugang lesen. Du kannst die Werte auch manuell eintragen.');
+        lines = await pdfLines(file);
+        if (!lines.length) throw new Error('Diese PDF ist ein Scan oder Bild und enthält keinen lesbaren Text. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
         local = check(kind, (kind === 'scorecard' ? scorecard : handicap)(lines), tees, n);
       } catch (e) { why = e; }
-    } else if (!ask) why = new Error('Fotos kann Foremat nur mit Claude-Zugang lesen. Bitte eine Text-PDF hochladen oder die Werte manuell eintragen.');
-    if (local && (!local.notes.length || !ask)) return local;
-    if (!ask) throw why;
+    } else if (!ask) why = new Error('Das ist ein Foto oder Bild. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
+    if (local && (!local.notes.length || !ask)) return { ...local, lines };
+    if (!ask) throw Object.assign(why, { lines });
     return check(kind, await ask(file), tees, n);
   }
   return { run };

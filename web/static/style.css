@@ -42,6 +42,7 @@ summary{cursor:pointer;padding:8px 0}
 .sand{background:var(--sand-l);border-color:var(--sand)}
 .note{border:1px solid #c99a2e;background:#fff8e4;padding:12px 14px;margin:0 0 14px}
 .note ul{margin:4px 0 0;padding-left:20px}
+.note pre{white-space:pre-wrap;font-size:13px;max-height:260px;overflow:auto;margin:0}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th{font-size:14px;text-align:left;color:var(--mute);font-weight:600}
