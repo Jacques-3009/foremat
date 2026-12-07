@@ -18,6 +18,7 @@ Turnier anlegen, Link verschicken, Spieler sammeln sich im Kader, Flights eintei
 
 Mehrtägige Turniere: Jeder Tag hat Datum, Platz, Spielform, Flights und Tageswertung. Kader, Einladung und Logo gelten für alle Tage.
 Die Gesamtwertung addiert Stableford-Punkte (nur wenn alle zählenden Tage Zählspiel sind, Schläge zu Par). Brutto-Tage zählen nur zu Brutto.
+Zählspiel: Ein gestrichenes Loch zählt 8 Schläge, mehr als 8 zählt kein Loch. Stableford: gestrichen = 0 Punkte.
 Netto-Wertung: Damen und Herren getrennt oder gemeinsam. Netto A/B/C: Drittel nach gemeldetem HCPI beim ersten Einsatz; gleicher HCPI kommt in dieselbe Klasse.
 
 ## Auf STRATO-Webhosting installieren

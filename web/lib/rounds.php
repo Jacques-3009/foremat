@@ -5,12 +5,15 @@
    Ablauf je Tag: Entwurf (started=false) -> live (started) -> beendet (finished) */
 declare(strict_types=1);
 
+/* Zählspiel: so viele Schläge zählt ein gestrichenes Loch, mehr zählt kein Loch. Auch in static/live.js eintragen. */
+const MAX_SCORE = 8;
+
 // ---------- Laden und Speichern ----------
 
 function get_round(string $id, bool $lock = false): array
 {
     $r = row('SELECT * FROM foremat_rounds WHERE id=?' . ($lock ? for_update() : ''), [$id]) ?? fail(404, 'Turnier nicht gefunden.');
-    return ['rd' => json_decode($r['json'], true), 'version' => (int)$r['version']] + $r;
+    return ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r;
 }
 
 /* Organisatoren sehen nur ihre eigenen Turniere, der Admin alle. */
@@ -48,7 +51,7 @@ function root_id(array $r): string
 /* Alle Tage eines Turniers in zeitlicher Reihenfolge */
 function days(string $root, bool $lock = false): array
 {
-    $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true), 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
+    $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
     foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false, 'netJoint' => $d['rd']['netClasses'] ?? false, 'grossJoint' => false, 'noDouble' => false]; // Turniere aus älteren Versionen
     unset($d);
     usort($list, fn($a, $b) => [$a['rd']['date'], (int)$a['created'], $a['id']] <=> [$b['rd']['date'], (int)$b['created'], $b['id']]);

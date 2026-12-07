@@ -321,7 +321,7 @@ day, S = [x['id'] for x in t['days']], [p['id'] for p in t['squad']]
 setf(0, [0]); o1('POST', f'rounds/{root}/start')
 ok('brutto' not in call('GET', f"live/{t['code']}")[1]['board'] and call('GET', f"total/{t['code']}")[1]['brutto'] is None, 'nur Netto')
 o1('DELETE', f'rounds/{root}')
-# Brutto nach Schlagzahl, Netto nach Stableford; ein gestrichenes Loch zählt nur für Netto
+# Brutto nach Schlagzahl, Netto nach Stableford; ein gestrichenes Loch zählt brutto 8 Schläge, netto 0 Punkte
 root = o1('POST', 'rounds', dict(name='Mix', grossJoint=True, netJoint=True, days=[D(1, scoring='mixed', allowance=100), D(2, scoring='mixed', allowance=100)]))[1]['id']
 for n, hi in (('X', 0), ('Y', 18), ('Z', 18)):
     o1('POST', f'rounds/{root}/squad', dict(name=n, hi=hi, gender='M'))
@@ -331,13 +331,14 @@ for i in (0, 1):
     setf(i, [0, 1, 2]); o1('POST', f'rounds/{day[i]}/start')
     play(i, S[0], 0, 0); play(i, S[1], 0, 1); play(i, S[2], 0, 1)
 code = o1('GET', f'rounds/{root}')[1]['round']['flights'][0]['code']
-post(code, unit=S[2], hole=3, strokes=0)
+post(code, unit=S[2], hole=3, strokes=0)  # Par 4: statt 5 zählen 8
+post(code, unit=S[2], hole=0, strokes=11)  # Par 4: begrenzt auf 8
 v = call('GET', f"live/{t['code']}")[1]['board']
 ph = {p['name']: int(p['ph']) for p in v['netto']}
-ok(v['type'] == 'stableford' and v['grossType'] == 'stroke' and [(x['name'], x['total'], x['toPar'], x['pos']) for x in v['brutto']] == [('X', 72, 0, 1), ('Y', 90, 18, 2), ('Z', 86 - 1, 17, None)], v['brutto'])
-ok({x['name']: x['points'] for x in v['netto']}['Y'] == 18 + ph['Y'] and all(not x['nr'] and x['pos'] for x in v['netto']), v['netto'])
+ok(v['type'] == 'stableford' and v['grossType'] == 'stroke' and [(x['name'], x['total'], x['toPar'], x['pos']) for x in v['brutto']] == [('X', 72, 0, 1), ('Y', 90, 18, 2), ('Z', 96, 24, 3)], v['brutto'])
+ok({x['name']: x['points'] for x in v['netto']}['Y'] == 18 + ph['Y'] and all(not x['nr'] and x['pos'] for x in v['netto']) and {x['name']: x['points'] for x in v['netto']}['Z'] < 18 + ph['Z'] - 3, v['netto'])
 tot = call('GET', f"total/{t['code']}")[1]
-ok(tot['brutto']['type'] == 'stroke' and tot['netto']['type'] == 'stableford' and tot['brutto']['rows'][0]['shots'] == {'1': 72, '2': 72} and tot['brutto']['rows'][2]['nr'], tot['brutto'])
+ok(tot['brutto']['type'] == 'stroke' and tot['netto']['type'] == 'stableford' and tot['brutto']['rows'][0]['shots'] == {'1': 72, '2': 72} and tot['brutto']['rows'][2]['shots'] == {'1': 96, '2': 90} and not tot['brutto']['rows'][2]['nr'], tot['brutto'])
 o1('DELETE', f'rounds/{root}')
 # zwei Zählspieltage: Schläge zu Par, fehlender Tag ist kein Gesamtergebnis
 root = o1('POST', 'rounds', dict(name='Zähl', days=[D(1, format='brutto', scoring='stroke'), D(2, format='brutto', scoring='stroke')]))[1]['id']

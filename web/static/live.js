@@ -1,6 +1,7 @@
 'use strict';
 // Live-Ansicht: Score-Eingabe im Flight und Rangliste. Nutzt die Helfer aus app.js.
 // Eingaben landen zuerst in einer Warteschlange auf dem Handy und überstehen so jedes Funkloch.
+const MAX_SCORE = 8; // Schläge für ein gestrichenes Loch, wie MAX_SCORE in lib/rounds.php
 // mode "korrigieren": Korrekturmodus des Organisators, auch bei bestätigtem Ergebnis oder beendetem Turnier
 // mode "tag": genau dieser Turniertag, sonst springt die Zuschauerseite zum aktuellen Tag
 function live(code, pg, mode) {
@@ -96,14 +97,16 @@ function live(code, pg, mode) {
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
-        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : h.par : v === 0 ? '×' : v, v === null ? 'val hint' : 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : h.par : v === 0 ? `${MAX_SCORE}×` : v, v === null ? 'val hint' : 'val')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
-    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par ist voreingestellt. Passe die Schläge mit + und − an und trage dann das Loch ein. „Str.“ streicht das Loch.</p>`}`;
+    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par ist voreingestellt. Passe die Schläge mit + und − an und trage dann das Loch ein. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.</p>`}`;
   }
 
+  // im Zählspiel zählt kein Loch mehr als MAX_SCORE, ein gestrichenes genau so viel
+  const counted = v => v === null ? 0 : v === 0 ? MAX_SCORE : st.board?.type === 'stroke' || st.board?.grossType === 'stroke' ? Math.min(v, MAX_SCORE) : v;
   const card = () => sheet(), sheet = () => `<div class="scroll"><table><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
-    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : v || '×'}</td>`; }).join('')}</tr>`).join('')}
-    <tr><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + (val(u, h) || 0), 0) || ''}</strong></td>`).join('')}</tr></table></div>`;
+    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</td>`; }).join('')}</tr>`).join('')}
+    <tr><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>`;
 
   // Speichern und Bestätigen des Flight-Ergebnisses
   function result() {
@@ -148,8 +151,8 @@ function live(code, pg, mode) {
       show();
       scrollTo(0, 0);
     },
-    inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : par() + 1); },
-    dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : par() - 1); },
+    inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : v === 0 ? MAX_SCORE : par() + 1); },
+    dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : v === 0 ? MAX_SCORE - 1 : par() - 1); },
     par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
     fix: () => { fix = true; changed = done = false; tab = 'entry'; show(); scrollTo(0, 0); },
     fixed: () => { fix = false; done = changed; show(); scrollTo(0, 0); },
