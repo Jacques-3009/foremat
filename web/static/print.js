@@ -12,7 +12,7 @@ async function printView(pg, code) {
   Theme.apply(total.theme);
 
   const table = (head, rows) => `<table><thead><tr>${head.map(([t, n]) => `<th${n ? ' class="n"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i][1] ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  const classes = (title, rows, groups, head, row, net) => byClass(rows, groups).map(([t, list, won = net ? medals(list) : new Map()]) => `<section><h3>${groups && t ? esc(t) : title + (t ? ', ' + esc(t) : '')}</h3>${table(head, list.map(r => row(r, medalIcon(won.get(r)))))}</section>`).join('');
+  const classes = (title, rows, groups, head, row, pick = () => new Map()) => byClass(rows, groups).map(([t, list, won = pick(list)]) => `<section><h3>${groups && t ? esc(t) : title + (t ? ', ' + esc(t) : '')}</h3>${table(head, list.map(r => row(r, medalIcon(won.get(r)))))}</section>`).join('');
   const sheet = (title, sub, final, host, body) => `<article class="sheet"><header class="sheethead"><div><h1>${esc(total.name)}</h1><h2>${title}</h2><p>${sub}<br>${final ? 'Endstand' : 'Zwischenstand'}, erstellt am ${esc(now)}${host ? `<br>Organisator: ${esc(host.name)}` : ''}</p></div>${logoImg(total.logo)}</header>${body}</article>`;
 
   function dayBody(st) {
@@ -23,10 +23,10 @@ async function printView(pg, code) {
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
       return classes(title, skins ? b[key].rows : b[key], key === 'netto' && st.groups,
         [['Pl.'], ['Name'], ['Flight', 1], ...(key === 'netto' ? [['Vorgabe', 1]] : []), ['Löcher', 1], ...(stroke ? [['zu Par', 1]] : []), [stroke ? 'Schläge' : skins ? 'Skins' : 'Punkte', 1]],
-        (r, medal) => [r.pos ?? '–', `<strong>${esc(r.name)}</strong> ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? toPar(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], key === 'netto' && st.single);
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? toPar(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
     };
     const typeOf = k => (k === 'brutto' && b.grossType) || b.type;
-    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', 'Brutto') + side('netto', 'Netto');
+    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', 'Brutto') + side('netto', 'Netto') + tieNote(st.tiebreak);
   }
   function totalBody() {
     const sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort), isStroke = k => total[k].type === 'stroke';
@@ -34,9 +34,9 @@ async function printView(pg, code) {
       const b = total[key];
       if (!b) return '';
       return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1]],
-        (r, medal) => [r.pos ?? '–', `<strong>${esc(r.name)}</strong> ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto');
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
     };
-    return winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt');
+    return winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + tieNote(total.tiebreak);
   }
 
   function show() {

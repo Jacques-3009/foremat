@@ -48,7 +48,7 @@ Nach einem frischen Klon von GitHub vorher in `web/lib` den Befehl `composer ins
 - Liegt der Handicap-Index in der Vorgabentabelle des Abschlags, gilt die Tabelle. Sonst: Index × Slope / 113 + CR − Par.
 - Der Vorgabenanteil folgt den WHS-Empfehlungen und ist je Runde änderbar.
 - 9 Löcher auf einem 18-Loch-Platz: halbes Course Handicap (Näherung).
-- Gleichstand bleibt geteilter Platz, es gibt kein Stechen.
+- Gleichstand: Stechen über die Scorekarte (schwerste oder letzte 9, 6, 3, 1 Löcher) oder geteilter Platz. In der Gesamtwertung entscheidet zuerst der letzte Tag.
 
 ## Tests
 

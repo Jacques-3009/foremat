@@ -170,20 +170,32 @@ function match_groups(array $rd, array $units): array
     return $out;
 }
 
+/* tie: Vergleichswerte fürs Stechen, kleiner ist besser (siehe tie_values). Nur wer alle Löcher gespielt hat, nimmt am Stechen teil. */
 function rank_rows(array $rows, bool $high): array
 {
-    $key = fn($r) => [$r['thru'] === 0 ? 1 : 0, $r['nr'] ? 1 : 0, $high ? -$r['sort'] : $r['sort'], -$r['thru']];
-    usort($rows, fn($a, $b) => $key($a) <=> $key($b));
+    $key = fn($r) => [$r['thru'] === 0 ? 1 : 0, $r['nr'] ? 1 : 0, $high ? -$r['sort'] : $r['sort']];
+    usort($rows, fn($a, $b) => $key($a) <=> $key($b) ?: (isset($a['tie'], $b['tie']) ? $a['tie'] <=> $b['tie'] : 0) ?: -$a['thru'] <=> -$b['thru']);
     $pos = 0;
     $last = null;
     foreach ($rows as $i => &$r) {
-        if ([$r['nr'], $r['sort']] !== $last) {
-            $pos = $i + 1;
-            $last = [$r['nr'], $r['sort']];
-        }
+        $same = $last && [$r['nr'], $r['sort']] === [$last['nr'], $last['sort']];
+        $broken = $same && isset($r['tie'], $last['tie']) && $r['tie'] !== $last['tie'];
+        if (!$same || $broken) $pos = $i + 1;
         $r['pos'] = $r['nr'] || $r['thru'] === 0 ? null : $pos;
+        if ($broken && $r['pos']) $r['tb'] = $rows[$i - 1]['tb'] = true; // Platz nach Stechen entschieden
+        $last = $r;
     }
     return $rows;
+}
+
+/* Stechen über die Scorekarte: Summen über 9, 6, 3 und 1 Löcher.
+   hard = die schwersten Löcher nach Stroke Index, last = die letzten Löcher der Runde. $values: Ergebnis je gespieltem Loch, kleiner ist besser */
+function tie_values(string $mode, array $values, array $sis): array
+{
+    $order = array_keys($values);
+    if ($mode === 'hard') usort($order, fn($a, $b) => $sis[$a] <=> $sis[$b]);
+    else $order = array_reverse($order);
+    return array_map(fn($n) => array_sum(array_map(fn($i) => $values[$i], array_slice($order, 0, $n))), [9, 6, 3, 1]);
 }
 
 /* mixed: Brutto als Zählspiel (reine Schlagzahl), Netto nach Stableford-Punkten */
@@ -208,8 +220,11 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
     foreach ($groups as $us) {
         $total = $toPar = $points = $thru = 0;
         $nr = false;
+        $each = $sis = [];
         foreach (played_holes($rd) as $i => $h) {
             $par = $rd['course']['holes'][$h]['par'];
+            $sis[$i] = $rd['course']['holes'][$h]['si'];
+            $each[$i] = 0;
             $valid = $capped = [];
             foreach ($us as $u) {
                 $s = $scores[$u['id']][$h] ?? null;
@@ -228,14 +243,18 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
             $total += $best;
             $toPar += $best - $par;
             $points += max(0, $par + 2 - $best);
+            $each[$i] = $stb ? -max(0, $par + 2 - $best) : $best - $par;
         }
-        $rows[] = ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
+        $tie = !empty($rd['tiebreak']) && $thru === count($each) ? ['tie' => tie_values($rd['tiebreak'], $each, $sis)] : [];
+        $rows[] = $tie + ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
             + ($ids ? ['ids' => array_merge(...array_column($us, 'ids'))] : []);
     }
-    return rank_classes($rows, $stb);
+    $rows = rank_classes($rows, $stb);
+    if (!$ids) foreach ($rows as &$r) unset($r['tie']); // nur intern nötig
+    return $rows;
 }
 
 function rank_classes(array $rows, bool $high): array

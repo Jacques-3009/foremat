@@ -76,8 +76,8 @@ function live(code, pg, mode) {
     const sk = b.type === 'skins', side = b[net] ? net : b.netto ? 'netto' : 'brutto', typeOf = s => (s === 'brutto' && b.grossType) || b.type, stroke = typeOf(side) === 'stroke', rows = sk ? b[side].rows : b[side];
     const classes = byClass(rows, side === 'netto' && st.groups);
     return `${sk ? '' : st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : ''}${!b.netto || !b.brutto ? '' : `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
-    ${classes.map(([title, rows, won = side === 'netto' && st.single ? medals(rows) : new Map()]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte'}</th></tr>
-    ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong> ${medalIcon(won.get(r))}${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
+    ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2>${title}</h2>` : ''}<table><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte'}</th></tr>
+    ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${medalIcon(won.get(r))}${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
       ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : toPar(r.toPar)}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
     ${sk ? skinLog(b[side]) : ''}`;
   }
@@ -136,7 +136,7 @@ function live(code, pg, mode) {
     draw(`${title}${st.flight ? '' : hostLine(st.host)}
     ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
-    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}${tab === 'board' ? `<p style="margin-top:20px"><a class="btn sec" href="#/druck/${st.code}">PDF / Drucken</a></p>` : ''}`);
+    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry, board, card }[tab]()}${tab === 'board' ? `${st.board.type === 'match' ? '' : tieNote(st.tiebreak)}<p style="margin-top:20px"><a class="btn sec" href="#/druck/${st.code}">PDF / Drucken</a></p>` : ''}`);
   }
 
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;

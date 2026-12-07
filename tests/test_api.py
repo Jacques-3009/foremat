@@ -321,6 +321,34 @@ new = o1('POST', f'rounds/{day[0]}/day', D(13, format='stroke'))[1]['id']
 t = o1('GET', f'rounds/{new}')[1]
 ok(t['round']['name'] == 'Golfreise' and t['round']['netClasses'] and len(t['days']) == 4 and t['nr'] == 4 and len(t['squad']) == 7, t['days'])
 ok(o1('DELETE', f'rounds/{new}')[0] == 200 and len(o1('GET', f'rounds/{root}')[1]['days']) == 3 and o1('DELETE', f'rounds/{root}')[0] == 200 and o1('GET', f'rounds/{day[2]}')[0] == 404, 'Tage löschen')
+# Stechen: P und Q je 36 Punkte brutto. P gewinnt Loch 4 (SI 1), Q das letzte Loch (SI 14); R ist noch unterwegs
+root = o1('POST', 'rounds', dict(name='Stechen', grossJoint=True, days=[D(1), D(2)]))[1]['id']
+for n in 'PQR':
+    o1('POST', f'rounds/{root}/squad', dict(name=n, hi=5, gender='M'))
+t = o1('GET', f'rounds/{root}')[1]
+day, S = [x['id'] for x in t['days']], [next(p['id'] for p in t['squad'] if p['name'] == n) for n in 'PQR']
+for i in (0, 1):
+    setf(i, [0, 1, 2]); o1('POST', f'rounds/{day[i]}/start')
+def shoot(i, unit, diff):
+    code = o1('GET', f'rounds/{day[i]}')[1]['round']['flights'][0]['code']
+    call('POST', f'live/{code}/scores', {'items': [dict(unit=unit, hole=h, strokes=p + diff.get(h, 0)) for h, p in enumerate(pars)]})
+shoot(0, S[0], {3: -1, 17: 1}); shoot(0, S[1], {3: 1, 17: -1})
+code = o1('GET', f'rounds/{root}')[1]['round']['flights'][0]['code']
+call('POST', f'live/{code}/scores', {'items': [dict(unit=S[2], hole=h, strokes=pars[h] - (h < 2)) for h in range(17)]})
+def order(tb, i=0):
+    o1('PUT', f'rounds/{root}', D(1, name='Stechen', grossJoint=True, tiebreak=tb))
+    b = call('GET', f"live/{t['days'][i]['code']}")[1]
+    ok("'tie'" not in str(b), 'interne Werte')
+    return [(x['name'], x['pos'], x.get('tb', False)) for x in b['board']['brutto'] if x['name'] != 'R']
+ok(sorted(order('')) == [('P', 1, False), ('Q', 1, False)], order(''))
+ok(order('hard') == [('P', 1, True), ('Q', 2, True)] and order('last') == [('Q', 1, True), ('P', 2, True)], (order('hard'), order('last')))
+ok(o1('PUT', f'rounds/{root}', D(1, name='x', tiebreak='quatsch'))[0] == 422, 'Stechen prüfen')
+# Gesamt: beide 72 Punkte, am letzten Tag war Q besser, also gewinnt Q trotz schwerster Löcher von P am Vortag
+shoot(0, S[0], {0: -1}); shoot(0, S[1], {}); shoot(1, S[0], {}); shoot(1, S[1], {0: -1})
+order('hard')
+g = call('GET', f"total/{t['code']}")[1]['brutto']['rows']
+ok([(x['name'], x['sort'], x['pos']) for x in g if x['name'] != 'R'] == [('Q', 73, 1), ('P', 73, 2)] and "'tie" not in str(g).replace("'tiebreak", ''), g)
+o1('DELETE', f'rounds/{root}')
 # nur Netto: kein Brutto in Tages- und Gesamtwertung
 root = o1('POST', 'rounds', dict(name='Netto', days=[D(1, format='stableford'), D(2, format='stableford')]))[1]['id']
 o1('POST', f'rounds/{root}/squad', dict(name='X', hi=5, gender='M'))

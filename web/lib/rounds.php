@@ -52,7 +52,7 @@ function root_id(array $r): string
 function days(string $root, bool $lock = false): array
 {
     $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
-    foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false, 'netJoint' => $d['rd']['netClasses'] ?? false, 'grossJoint' => false, 'noDouble' => false]; // Turniere aus älteren Versionen
+    foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false, 'netJoint' => $d['rd']['netClasses'] ?? false, 'grossJoint' => false, 'noDouble' => false, 'tiebreak' => '']; // Turniere aus älteren Versionen
     unset($d);
     usort($list, fn($a, $b) => [$a['rd']['date'], (int)$a['created'], $a['id']] <=> [$b['rd']['date'], (int)$b['created'], $b['id']]);
     return $list;
@@ -123,6 +123,7 @@ function settings(array $d, ?array $old = null): array
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
     $rd['grossJoint'] = (bool)($d['grossJoint'] ?? $old['grossJoint'] ?? false); // ebenso für Brutto
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
+    $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
     $teams = $old && ($old['format'] !== $format || $old['teamSize'] !== $rd['teamSize']);
@@ -139,7 +140,7 @@ function settings(array $d, ?array $old = null): array
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $root = null;
     tx(function () use ($list, &$root) {
@@ -163,7 +164,7 @@ function add_day(string $id, array $d): never
         $root = my_round(root_id(my_round($id)), true);
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
-        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1]);
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
         $new = insert_day(['logo' => $root['rd']['logo'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -178,7 +179,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -590,7 +591,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null,
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
-        'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner'])];
+        'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
     if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_column($f['players'], 'name'), $rd['flights'])];
     $units = build_units($rd);
@@ -654,7 +655,7 @@ function skip_gross_winners(array $net, array $gross): array
     $won = array_merge([], ...array_column(array_filter($gross, fn($r) => $r['pos'] === 1), 'ids'));
     return array_map(function ($r) use ($won) {
         $skip = (bool)array_intersect($r['ids'], $won);
-        unset($r['ids']);
+        unset($r['ids'], $r['tie']);
         return $r + ($skip ? ['skip' => true] : []);
     }, $net);
 }
@@ -665,7 +666,7 @@ function totals(array $days): array
 {
     $groups = net_groups($days);
     $used = array_filter($days, fn($d) => $d['rd']['started'] && ($d['rd']['counts'] ?? false));
-    $out = ['netto' => null, 'brutto' => null, 'groups' => $groups['labels'] ?? null, 'noDouble' => $days[0]['rd']['noDouble']];
+    $out = ['netto' => null, 'brutto' => null, 'groups' => $groups['labels'] ?? null, 'noDouble' => $days[0]['rd']['noDouble'], 'tiebreak' => $days[0]['rd']['tiebreak']];
     foreach (['netto' => true, 'brutto' => false] as $side => $net) {
         $list = array_filter($used, fn($d) => !isset(FORMATS[$d['rd']['format']][$net ? 'gross' : 'netOnly']));
         if (!$list) continue;
@@ -682,6 +683,8 @@ function totals(array $days): array
                     $v = $stroke ? $r['toPar'] : $r['points'];
                     $rows[$id]['days'][$k + 1] = $stroke && $r['nr'] ? null : $v;
                     $rows[$id]['sort'] += $v;
+                    // Stechen der Gesamtwertung: zuerst das Ergebnis des letzten Tages, dann dessen Scorekarte, dann die Tage davor
+                    if (isset($r['tie'])) $rows[$id]['ties'][$k] = [$stroke ? $v : -$v, ...$r['tie']];
                     if ($stroke) $rows[$id]['shots'][$k + 1] = $r['total'];
                     $rows[$id]['thru']++;
                     if ($stroke && ($r['nr'] || ($rd['finished'] && $r['thru'] < count(played_holes($rd))))) $rows[$id]['nr'] = true;
@@ -689,6 +692,8 @@ function totals(array $days): array
             }
         }
         foreach ($rows as &$r) {
+            if (count($r['ties'] ?? []) === count($list)) $r['tie'] = array_merge(...array_reverse($r['ties']));
+            unset($r['ties']);
             // im Zählspiel muss jeder beendete Tag gespielt sein
             foreach ($list as $k => $d) if ($stroke && $d['rd']['finished'] && !isset($r['days'][$k + 1])) $r['nr'] = true;
             $r['days'] = (object)$r['days'];
