@@ -134,12 +134,12 @@ function build_units(array $rd): array
                 } else {
                     $raw = $chs[0] * .6 + $chs[1] * .4;
                 }
-                $units[] = ['id' => "{$fl['id']}-$t", 'ids' => array_column($ps, 'id'), 'name' => implode(' / ', array_column($ps, 'name')), 'flight' => $fi, 'team' => $t,
+                $units[] = ['id' => "{$fl['id']}-$t", 'ids' => array_column($ps, 'id'), 'name' => implode(' / ', array_map(display_name(...), $ps)), 'raw' => implode(' / ', array_column($ps, 'name')), 'flight' => $fi, 'team' => $t, 'key' => name_key($ps[0]),
                     'ph' => rnd($raw * $allow), 'teeName' => $ps[0]['teeName'], 'lengths' => $ps[0]['lengths'], 'source' => $ps[0]['source']];
             }
         } else {
             foreach ($players as $p) {
-                $units[] = ['id' => $p['id'], 'ids' => [$p['id']], 'name' => $p['name'], 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
+                $units[] = ['id' => $p['id'], 'ids' => [$p['id']], 'name' => display_name($p), 'raw' => $p['name'], 'key' => name_key($p), 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
                     'teeName' => $p['teeName'], 'lengths' => $p['lengths'], 'source' => $p['source'], 'gender' => $p['gender'] ?? null];
             }
         }
@@ -170,11 +170,32 @@ function match_groups(array $rd, array $units): array
     return $out;
 }
 
+/* Sortierschlüssel "Nachname Vorname". Bei Spielern aus älteren Versionen gilt das letzte Wort als Nachname. */
+function name_key(array $p): string
+{
+    if (empty($p['last'])) [$p['first'], $p['last']] = split_name($p['name']);
+    return strtolower(strtr("{$p['last']} {$p['first']}", ['Ä' => 'a', 'ä' => 'a', 'Ö' => 'o', 'ö' => 'o', 'Ü' => 'u', 'ü' => 'u', 'ß' => 'ss', 'É' => 'e', 'é' => 'e', 'è' => 'e', 'á' => 'a', 'à' => 'a', 'ó' => 'o', 'í' => 'i', 'ç' => 'c', 'Ç' => 'c', 'Š' => 's', 'š' => 's', 'Ž' => 'z', 'ž' => 'z', 'ć' => 'c', 'č' => 'c', 'ł' => 'l', 'ñ' => 'n', 'ş' => 's', 'Ş' => 's', 'Ø' => 'o', 'ø' => 'o', 'Å' => 'a', 'å' => 'a']));
+}
+
+/* Anzeige überall als "Nachname, Vorname" */
+function display_name(array $p): string
+{
+    if (empty($p['last'])) [$p['first'], $p['last']] = split_name($p['name']);
+    return $p['last'] . ((string)$p['first'] === '' ? '' : ", {$p['first']}");
+}
+
+/* [Vorname, Nachname] */
+function split_name(string $name): array
+{
+    $i = strrpos($name, ' ');
+    return $i === false ? ['', $name] : [substr($name, 0, $i), substr($name, $i + 1)];
+}
+
 /* tie: Vergleichswerte fürs Stechen, kleiner ist besser (siehe tie_values). Nur wer alle Löcher gespielt hat, nimmt am Stechen teil. */
 function rank_rows(array $rows, bool $high): array
 {
     $key = fn($r) => [$r['thru'] === 0 ? 1 : 0, $r['nr'] ? 1 : 0, $high ? -$r['sort'] : $r['sort']];
-    usort($rows, fn($a, $b) => $key($a) <=> $key($b) ?: (isset($a['tie'], $b['tie']) ? $a['tie'] <=> $b['tie'] : 0) ?: -$a['thru'] <=> -$b['thru']);
+    usort($rows, fn($a, $b) => $key($a) <=> $key($b) ?: (isset($a['tie'], $b['tie']) ? $a['tie'] <=> $b['tie'] : 0) ?: -$a['thru'] <=> -$b['thru'] ?: ($a['key'] ?? '') <=> ($b['key'] ?? ''));
     $pos = 0;
     $last = null;
     foreach ($rows as $i => &$r) {
@@ -246,14 +267,14 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
             $each[$i] = $stb ? -max(0, $par + 2 - $best) : $best - $par;
         }
         $tie = !empty($rd['tiebreak']) && $thru === count($each) ? ['tie' => tie_values($rd['tiebreak'], $each, $sis)] : [];
-        $rows[] = $tie + ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
+        $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
             + ($ids ? ['ids' => array_merge(...array_column($us, 'ids'))] : []);
     }
     $rows = rank_classes($rows, $stb);
-    if (!$ids) foreach ($rows as &$r) unset($r['tie']); // nur intern nötig
+    if (!$ids) foreach ($rows as &$r) unset($r['tie'], $r['key']); // nur intern nötig
     return $rows;
 }
 

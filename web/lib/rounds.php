@@ -278,13 +278,19 @@ function check_ready(array $rd): void
 
 function squad(string $id): array
 {
-    return array_map(fn($p) => ['hi' => (float)$p['hi']] + $p, rows('SELECT id,name,email,hi,gender,created FROM foremat_squad WHERE round_id=? ORDER BY created,name', [$id]));
+    $list = array_map(function ($p) {
+        if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
+        return ['hi' => (float)$p['hi']] + $p;
+    }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,created FROM foremat_squad WHERE round_id=?', [$id]));
+    usort($list, fn($a, $b) => name_key($a) <=> name_key($b));
+    return $list;
 }
 
 function player_fields(array $d): array
 {
-    $name = text($d['name'] ?? null, 60, 'Name');
-    return ['name' => $name, 'hi' => hcpi($d['hi'] ?? null), 'gender' => choice($d['gender'] ?? null, ['M', 'W'], "Damen/Herren ($name)")];
+    [$first, $last] = isset($d['last']) ? [text($d['first'] ?? null, 40, 'Vorname'), text($d['last'], 40, 'Nachname')] : split_name(text($d['name'] ?? null, 60, 'Name'));
+    $name = trim("$first $last");
+    return ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => hcpi($d['hi'] ?? null), 'gender' => choice($d['gender'] ?? null, ['M', 'W'], "Damen/Herren ($name)")];
 }
 
 function hcpi(mixed $v): float
@@ -297,7 +303,7 @@ function add_player(string $round, array $p, ?string $email): array
     if (row('SELECT COUNT(*) AS n FROM foremat_squad WHERE round_id=?', [$round])['n'] >= 160) fail(409, 'Der Kader ist voll (160 Spieler).');
     if ($email && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=?', [$round, $email])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
     $p += ['id' => code(8), 'round_id' => $round, 'email' => $email, 'secret' => bin2hex(random_bytes(16)), 'created' => time()];
-    put('foremat_squad', ['id' => $p['id']], array_diff_key($p, ['id' => 1]));
+    put('foremat_squad', ['id' => $p['id']], ['first_name' => $p['first'], 'last_name' => $p['last']] + array_diff_key($p, ['id' => 1, 'first' => 1, 'last' => 1]));
     return $p;
 }
 
@@ -308,7 +314,7 @@ function sync_player(array $rd, string $pid, array $new): array
         foreach ($f['players'] as &$p) {
             if ($p['id'] !== $pid) continue;
             if (($new['gender'] ?? $p['gender']) !== $p['gender']) $p['tee'] = default_tee($rd['course'], $new['gender']);
-            $p = array_intersect_key($new, ['name' => 1, 'hi' => 1, 'gender' => 1]) + $p;
+            $p = array_intersect_key($new, ['name' => 1, 'first' => 1, 'last' => 1, 'hi' => 1, 'gender' => 1]) + $p;
         }
         unset($p);
     }
@@ -349,7 +355,7 @@ function save_player(string $id, array $d): never
         }
         if (!row('SELECT id FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id])) fail(404, 'Spieler nicht gefunden.');
         if ($mail && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $pid])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
-        run('UPDATE foremat_squad SET name=?, hi=?, gender=?, email=? WHERE id=?', [$p['name'], $p['hi'], $p['gender'], $mail, $pid]);
+        run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=? WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, $pid]);
         sync_days($id, fn($rd) => sync_player($rd, $pid, $p));
     });
     out(['ok' => true]);
@@ -388,10 +394,12 @@ function save_flights(string $id, array $d): never
                 $pid = ident($p['id'] ?? null) ?? '';
                 if (!isset($people[$pid]) || isset($used[$pid])) fail(422, 'Ein Spieler ist nicht mehr im Kader oder doppelt eingeteilt. Bitte lade die Seite neu.');
                 $used[$pid] = true;
-                $players[] = array_intersect_key($people[$pid], ['id' => 1, 'name' => 1, 'hi' => 1, 'gender' => 1])
+                $players[] = array_intersect_key($people[$pid], ['id' => 1, 'name' => 1, 'first' => 1, 'last' => 1, 'hi' => 1, 'gender' => 1])
                     + ['tee' => in_array($p['tee'] ?? null, $tees, true) ? $p['tee'] : default_tee($rd['course'], $people[$pid]['gender']),
                         'team' => $rd['teamSize'] === 4 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
             }
+            // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
+            if ($rd['format'] !== 'match') usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
             $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players];
         }
         save_round($id, ['flights' => $flights] + $rd);
@@ -485,7 +493,9 @@ function invited(string $code): array
 function invited_player(array $r): ?array
 {
     $s = $_SERVER['HTTP_X_PLAYER'] ?? '';
-    return $s === '' ? null : row('SELECT * FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
+    $p = $s === '' ? null : row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
+    if ($p && (string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
+    return $p ? ['name' => display_name($p)] + $p : null;
 }
 
 function invite_state(array $root, ?array $p): array
@@ -497,12 +507,12 @@ function invite_state(array $root, ?array $p): array
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'hi' => (float)$p['hi'], 'flight' => null];
+    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
             $on = $x['rd']['started'];
-            $out['days'][$k] += ['flight' => $i + 1, 'mates' => array_column($f['players'], 'name'), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
+            $out['days'][$k] += ['flight' => $i + 1, 'mates' => array_values(array_map(display_name(...), array_filter($f['players'], fn($x) => $x['id'] !== $p['id']))), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
             if ($x['id'] === $r['id']) $out['me'] = array_intersect_key($out['days'][$k], ['flight' => 1, 'mates' => 1, 'scorer' => 1, 'card' => 1]) + $out['me'];
         }
     }
@@ -523,7 +533,7 @@ function join_round(string $code, array $d): never
         out(['secret' => $old['secret']]);
     }
     if (state_all(days($r['id'])) !== 'draft') fail(409, 'Das Turnier läuft schon oder ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
-    if (trim((string)(is_string($d['name'] ?? null) ? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch deinen Namen ein.');
+    if (trim((string)(is_string($d['last'] ?? $d['name'] ?? null) ? $d['last'] ?? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch Vorname und Nachname ein.');
     $p = player_fields($d);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
     throttle('join-ip:' . ip(), 60, 3600);
@@ -593,7 +603,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
-    if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_column($f['players'], 'name'), $rd['flights'])];
+    if (!$rd['started']) return $out + ['lineup' => array_map(fn($f) => array_map(display_name(...), $f['players']), $rd['flights'])];
     $units = build_units($rd);
     $scores = load_scores($id);
     foreach ($units as $u) {
@@ -655,7 +665,7 @@ function skip_gross_winners(array $net, array $gross): array
     $won = array_merge([], ...array_column(array_filter($gross, fn($r) => $r['pos'] === 1), 'ids'));
     return array_map(function ($r) use ($won) {
         $skip = (bool)array_intersect($r['ids'], $won);
-        unset($r['ids'], $r['tie']);
+        unset($r['ids'], $r['tie'], $r['key']);
         return $r + ($skip ? ['skip' => true] : []);
     }, $net);
 }
@@ -678,7 +688,7 @@ function totals(array $days): array
             foreach (ranking($rd, build_units($rd), load_scores($d['id']), $net, true) as $r) {
                 foreach ($r['ids'] as $id) {
                     $p = $people[$id];
-                    $rows[$id] ??= ['ids' => [$id], 'name' => $p['name'], 'days' => [], 'shots' => [], 'thru' => 0, 'nr' => false, 'sort' => 0, 'class' => $net && $groups ? $groups['map'][$id] : (!$net && $days[0]['rd']['grossJoint'] ? 'N' : $p['gender'])];
+                    $rows[$id] ??= ['ids' => [$id], 'key' => name_key($p), 'name' => display_name($p), 'days' => [], 'shots' => [], 'thru' => 0, 'nr' => false, 'sort' => 0, 'class' => $net && $groups ? $groups['map'][$id] : (!$net && $days[0]['rd']['grossJoint'] ? 'N' : $p['gender'])];
                     if (!$r['thru']) continue;
                     $v = $stroke ? $r['toPar'] : $r['points'];
                     $rows[$id]['days'][$k + 1] = $stroke && $r['nr'] ? null : $v;
@@ -745,7 +755,7 @@ function cards(array $r, ?array $units = null): array
 
 function card_sig(array $rd, array $units, int $fi): string
 {
-    $mine = array_values(array_map(fn($u) => [$u['id'], $u['name'], $u['team'], $u['shots']], array_filter($units, fn($u) => $u['flight'] === $fi)));
+    $mine = array_values(array_map(fn($u) => [$u['id'], $u['raw'], $u['team'], $u['shots']], array_filter($units, fn($u) => $u['flight'] === $fi)));
     return md5(json_encode([$rd['format'], $rd['scoring'], played_holes($rd), $rd['course']['holes'], $mine], JSON_THROW_ON_ERROR));
 }
 

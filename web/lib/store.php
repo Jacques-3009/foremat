@@ -58,6 +58,7 @@ function db(): PDO
     if ($schema < 3) upgrade_3($db);
     if ($schema < 4) upgrade_4($db);
     if ($schema < 5) upgrade_5($db);
+    if ($schema < 6) upgrade_6($db);
     return $db;
 }
 
@@ -137,6 +138,19 @@ function upgrade_5(PDO $db): void
         if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
     }
     $db->exec("UPDATE foremat_meta SET v='5' WHERE k='schema'");
+}
+
+/* Version 6: Vor- und Nachname getrennt (name bleibt der volle Name für die Anzeige) */
+function upgrade_6(PDO $db): void
+{
+    foreach (['first', 'last'] as $c) {
+        try {
+            $db->exec("ALTER TABLE foremat_squad ADD COLUMN {$c}_name VARCHAR(250)");
+        } catch (PDOException $e) {
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("UPDATE foremat_meta SET v='6' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

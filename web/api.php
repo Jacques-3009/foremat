@@ -74,7 +74,7 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'GET backup':
             out(['app' => 'Foremat', 'date' => date('c'), 'courses' => array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')),
                 'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'owner' => $r['owner'], 'parent' => $r['parent'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,owner,parent,json FROM foremat_rounds')),
-                'squad' => rows('SELECT round_id,id,name,email,hi,gender FROM foremat_squad'), 'scores' => rows('SELECT round_id,unit,hole,strokes FROM foremat_scores'),
+                'squad' => rows('SELECT round_id,id,name,first_name,last_name,email,hi,gender FROM foremat_squad'), 'scores' => rows('SELECT round_id,unit,hole,strokes FROM foremat_scores'),
                 'organizers' => rows('SELECT id,name,email FROM foremat_users')]);
 
         // Golfplätze

@@ -32,6 +32,7 @@ const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B',
 // Zählspiel: Schlagzahl als Hauptwert, dahinter das Ergebnis zu Par
 const shots = (n, par) => `${n} <small class="mute">(${toPar(par)})</small>`;
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
+const byLast = p => p.first ? `${p.last}, ${p.first}` : p.last; // "Müller, Anna"
 // Platz, mit Hinweis, wenn erst das Stechen über die Scorekarte entschieden hat
 const place = r => `${r.pos ?? '–'}${r.tb ? ' <small class="mute" title="nach Stechen">St.</small>' : ''}`;
 const TIEBREAK = { hard: 'die schwersten 9, 6, 3 und 1 Löcher nach Stroke Index', last: 'die letzten 9, 6, 3 und 1 Löcher' };
@@ -46,7 +47,7 @@ const medalIcon = m => m ? `<span class="medal" role="img" aria-label="${m[1]}" 
 // noDouble (Brutto vor Netto): Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach
 const winners = (b, groups, final, value, noDouble) => {
   const label = t => esc((t || 'Gesamt').replace(/ \(.*/, ''));
-  const gross = rows => `<div><h3>Brutto</h3><table>${byClass(rows).map(([t, list]) => { const w = list.filter(r => r.pos === 1); return `<tr><td class="mute">${label(t)}</td><td>${w.length ? medalIcon(MEDALS[0]) : ''} <strong>${w.map(r => esc(r.name)).join(', ') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
+  const gross = rows => `<div><h3>Brutto</h3><table>${byClass(rows).map(([t, list]) => { const w = list.filter(r => r.pos === 1); return `<tr><td class="mute">${label(t)}</td><td>${w.length ? medalIcon(MEDALS[0]) : ''} <strong>${w.map(r => esc(r.name)).join('<br>') || '–'}</strong></td><td class="n">${w.length ? value(w[0]) : ''}</td></tr>`; }).join('')}</table></div>`;
   const net = rows => `<div><h3>Netto</h3><table>${byClass(rows, groups).map(([t, list]) => `<tbody><tr><th colspan="3">${label(t)}</th></tr>${[...medals(list)].map(([r, m]) => `<tr><td>${medalIcon(m)}</td><td><strong>${esc(r.name)}</strong></td><td class="n">${value(r)}</td></tr>`).join('') || '<tr><td></td><td>–</td><td></td></tr>'}</tbody>`).join('')}</table></div>`;
   return b?.netto || b?.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${b.brutto ? gross(b.brutto.rows || b.brutto) : ''}${b.netto ? net(b.netto.rows || b.netto) : ''}</div>${noDouble && b.netto && b.brutto ? '<p class="mute" style="margin:10px 0 0">Brutto vor Netto: Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach.</p>' : ''}</div>` : '';
 };

@@ -141,6 +141,26 @@ ok(pc and o1('GET', 'me')[1]['photo'] == pc and o2('GET', 'me')[1]['photo'] is N
 ok(ph_(o1, None)[1]['photo'] is None and call('GET', 'logo/' + pc)[0] == 404 and call('GET', f"live/{r['code']}")[1]['host'] is None, 'Profilbild entfernen')
 pc2 = ph_(o2, png(30, 30))[1]['photo']
 
+# ---------- Vor- und Nachname, Sortierung nach Nachname ----------
+nr_ = o1('POST', 'rounds', dict(body, name='Namen'))[1]['id']
+iv = o1('GET', f'rounds/{nr_}')[1]['invite']
+for f_, l_ in (('Zoe', 'Adler'), ('Anna', 'Zimmer'), ('Uwe', 'Öztürk'), ('Ben', 'Otto'), ('Karl', 'von der Heide'), ('Al', 'Adler')):
+    ok(o1('POST', f'rounds/{nr_}/squad', dict(first=f_, last=l_, hi=9, gender='M'))[0] == 200, l_)
+ok(o1('POST', f'rounds/{nr_}/squad', dict(first='', last='X', hi=9, gender='M'))[0] == 422, 'Vorname fehlt')
+ok(call('POST', 'join/' + iv, dict(email='n1@example.org', hi=5, gender='W', consent=True))[0] == 422 and call('POST', 'join/' + iv, dict(first='Eva', last='Nagel', email='n1@example.org', hi=5, gender='W', consent=True))[0] == 200, 'Anmeldung mit zwei Namensfeldern')
+o1('POST', f'rounds/{nr_}/squad', dict(name='Max Alt Muster', hi=9, gender='M'))  # Schreibweise älterer Versionen
+q_ = o1('GET', f'rounds/{nr_}')[1]['squad']
+ok([p['name'] for p in q_] == ['Al Adler', 'Zoe Adler', 'Max Alt Muster', 'Eva Nagel', 'Ben Otto', 'Uwe Öztürk', 'Karl von der Heide', 'Anna Zimmer'] and (q_[6]['first'], q_[6]['last']) == ('Karl', 'von der Heide'), [p['name'] for p in q_])
+o1('POST', f'rounds/{nr_}/flights', {'flights': [dict(players=[dict(id=q_[i]['id']) for i in (7, 0)]), dict(players=[dict(id=q_[i]['id']) for i in (5, 4)])]})
+o1('POST', f'rounds/{nr_}/start')
+v_ = call('GET', f"live/{o1('GET', f'rounds/{nr_}')[1]['code']}")[1]
+ok([x['name'] for x in v_['board']['netto']] == ['Adler, Al', 'Otto, Ben', 'Öztürk, Uwe', 'Zimmer, Anna'] and "'key'" not in str(v_), v_['board']['netto'])
+ok([p['name'] for p in o1('GET', f'rounds/{nr_}')[1]['round']['flights'][0]['players']] == ['Al Adler', 'Anna Zimmer'], 'Flight sortiert')
+sn = call('POST', 'join/' + iv, dict(email='n1@example.org', hi=5))[1]['secret']
+m_ = call('GET', 'join/' + iv, player=sn)[1]['me']
+ok((m_['name'], m_['first']) == ('Nagel, Eva', 'Eva') and call('GET', f"total/{v_['code']}")[1]['netto']['rows'][0]['name'] == 'Adler, Al', m_)
+o1('DELETE', f'rounds/{nr_}')
+
 # ---------- Flights und Start ----------
 ok(o1('POST', f'rounds/{rid}/start')[0] == 422, 'Start ohne Flights')
 fl = lambda *g: o1('POST', f'rounds/{rid}/flights', {'flights': [dict(id=i, players=[dict(id=sq[n]['id']) for n in ns]) for i, ns in g]})
