@@ -27,6 +27,8 @@ const dayTabs = (days, active, href, total) => days?.length > 1 ? `<div class="d
 const CLASSES = { W: 'Damen', M: 'Herren' };
 // teilt eine Rangliste in ihre Klassen (Reihenfolge wie rank_classes in lib/engine.php)
 const byClass = (rows, groups) => ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N', 'W', 'M', undefined].map(k => [groups?.[k] || CLASSES[k] || '', rows.filter(r => r.class === k)]).filter(x => x[1].length);
+// Zählspiel: Schlagzahl als Hauptwert, dahinter das Ergebnis zu Par
+const shots = (n, par) => `${n} <small class="mute">(${toPar(par)})</small>`;
 const toPar = v => v === 0 ? 'Par' : v > 0 ? '+' + v : '−' + -v;
 // Erste jeder Wertung auf einen Blick: Brutto und Netto nebeneinander. value(r) liefert das Ergebnis als Text
 // noDouble (Brutto vor Netto): Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach

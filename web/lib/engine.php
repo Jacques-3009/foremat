@@ -10,7 +10,7 @@ class Problem extends Exception {}
    scoring: feste Wertung oder Liste zur Auswahl, team: [min, max] Spieler je Team, sizes: wählbare Teamgröße => Vorgabenanteil
    classes: getrennte Wertung Damen/Herren, gross: nur Brutto, netOnly: nur Netto anzeigen, off: im Menü ausgeblendet */
 const FORMATS = [
-    'both' => ['name' => 'Brutto + Netto', 'kind' => 'single', 'allowance' => 95, 'scoring' => ['stableford', 'stroke'], 'classes' => true,
+    'both' => ['name' => 'Brutto + Netto', 'kind' => 'single', 'allowance' => 95, 'scoring' => ['mixed', 'stableford', 'stroke'], 'classes' => true,
         'info' => 'Einzelspiel mit zwei Wertungen aus derselben Runde: Brutto ohne Vorgabe und Netto mit Vorgabe.'],
     'brutto' => ['name' => 'Nur Brutto', 'kind' => 'single', 'allowance' => 0, 'scoring' => ['stroke', 'stableford'], 'classes' => true, 'gross' => true,
         'info' => 'Einzelwertung ohne Vorgabe.'],
@@ -186,8 +186,10 @@ function rank_rows(array $rows, bool $high): array
     return $rows;
 }
 
-function scoring_of(array $rd): string
+/* mixed: Brutto als Zählspiel (reine Schlagzahl), Netto nach Stableford-Punkten */
+function scoring_of(array $rd, bool $net = true): string
 {
+    if ($rd['scoring'] === 'mixed') return $net ? 'stableford' : 'stroke';
     $s = FORMATS[$rd['format']]['scoring'];
     return is_array($s) ? $rd['scoring'] : $s;
 }
@@ -196,7 +198,7 @@ function scoring_of(array $rd): string
 function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = false): array
 {
     $pair = FORMATS[$rd['format']]['kind'] === 'pair';
-    $stb = scoring_of($rd) === 'stableford';
+    $stb = scoring_of($rd, $net) === 'stableford';
     $groups = [];
     foreach ($units as $u) $groups[$pair ? "{$u['flight']}-{$u['team']}" : 'u' . $u['id']][] = $u;
     $rows = [];
@@ -341,5 +343,6 @@ function board(array $rd, array $units, array $scores): array
     if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';
-    return ['type' => $kind === 'skins' ? 'skins' : scoring_of($rd), 'netto' => $f($rd, $units, $scores, true), 'brutto' => $f($rd, $units, $scores, false)];
+    return ['type' => $kind === 'skins' ? 'skins' : scoring_of($rd), 'netto' => $f($rd, $units, $scores, true), 'brutto' => $f($rd, $units, $scores, false)]
+        + ($rd['scoring'] === 'mixed' ? ['grossType' => 'stroke'] : []);
 }

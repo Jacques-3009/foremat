@@ -637,7 +637,7 @@ function totals(array $days): array
     foreach (['netto' => true, 'brutto' => false] as $side => $net) {
         $list = array_filter($used, fn($d) => !isset(FORMATS[$d['rd']['format']][$net ? 'gross' : 'netOnly']));
         if (!$list) continue;
-        $stroke = !array_filter($list, fn($d) => scoring_of($d['rd']) !== 'stroke');
+        $stroke = !array_filter($list, fn($d) => scoring_of($d['rd'], $net) !== 'stroke');
         $rows = [];
         foreach ($list as $k => $d) {
             $rd = $d['rd'];
@@ -645,11 +645,12 @@ function totals(array $days): array
             foreach (ranking($rd, build_units($rd), load_scores($d['id']), $net, true) as $r) {
                 foreach ($r['ids'] as $id) {
                     $p = $people[$id];
-                    $rows[$id] ??= ['ids' => [$id], 'name' => $p['name'], 'days' => [], 'thru' => 0, 'nr' => false, 'sort' => 0, 'class' => $net && $groups ? $groups['map'][$id] : (!$net && $days[0]['rd']['grossJoint'] ? 'N' : $p['gender'])];
+                    $rows[$id] ??= ['ids' => [$id], 'name' => $p['name'], 'days' => [], 'shots' => [], 'thru' => 0, 'nr' => false, 'sort' => 0, 'class' => $net && $groups ? $groups['map'][$id] : (!$net && $days[0]['rd']['grossJoint'] ? 'N' : $p['gender'])];
                     if (!$r['thru']) continue;
                     $v = $stroke ? $r['toPar'] : $r['points'];
                     $rows[$id]['days'][$k + 1] = $stroke && $r['nr'] ? null : $v;
                     $rows[$id]['sort'] += $v;
+                    if ($stroke) $rows[$id]['shots'][$k + 1] = $r['total'];
                     $rows[$id]['thru']++;
                     if ($stroke && ($r['nr'] || ($rd['finished'] && $r['thru'] < count(played_holes($rd))))) $rows[$id]['nr'] = true;
                 }
@@ -659,6 +660,7 @@ function totals(array $days): array
             // im Zählspiel muss jeder beendete Tag gespielt sein
             foreach ($list as $k => $d) if ($stroke && $d['rd']['finished'] && !isset($r['days'][$k + 1])) $r['nr'] = true;
             $r['days'] = (object)$r['days'];
+            $r['shots'] = (object)$r['shots'];
         }
         unset($r);
         $out[$side] = ['type' => $stroke ? 'stroke' : 'stableford', 'days' => array_map(fn($k) => $k + 1, array_keys($list)), 'rows' => rank_classes(array_values($rows), !$stroke)];

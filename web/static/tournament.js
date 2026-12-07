@@ -56,7 +56,7 @@ async function roundForm(pg, id, add = false) {
     if (add) S.days[0].date = plus(old.days.at(-1).date);
   } else {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
-    S = { name: '', netClasses: false, netJoint: false, grossJoint: false, noDouble: false, days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'stableford', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
+    S = { name: '', netClasses: false, netJoint: false, grossJoint: false, noDouble: false, days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'mixed', teamSize: null, allowance: 95, holes: 'all', counts: true }] };
   }
   let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
   let theme = old?.round.theme || null, recolor = false; // Farben aus dem Logo, recolor = geändert
@@ -79,7 +79,7 @@ async function roundForm(pg, id, add = false) {
     ${c?.holes.length === 18 ? `<label>Löcher<select data-b="days.${i}.holes">${opt('all', '1 bis 18', d.holes)}${opt('front', '1 bis 9', d.holes)}${opt('back', '10 bis 18', d.holes)}</select></label>` : ''}
     <label>Spielform<select data-change="format" data-i="${i}">${Object.entries(F).filter(([k, v]) => !v.off || k === d.format).map(([k, v]) => opt(k, v.name, d.format)).join('')}</select></label>
     ${f.sizes ? `<label>Teamgröße<select data-change="size" data-i="${i}">${opt(2, '2er-Team', d.teamSize)}${opt(4, '4er-Team', d.teamSize)}</select></label>` : ''}
-    ${Array.isArray(f.scoring) ? `<label>Zählweise<select data-change="scoring" data-i="${i}">${f.scoring.map(k => opt(k, { stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' }[k], d.scoring)).join('')}</select></label>` : ''}
+    ${Array.isArray(f.scoring) ? `<label>Zählweise<select data-change="scoring" data-i="${i}">${f.scoring.map(k => opt(k, { mixed: 'Brutto Schläge, Netto Stableford', stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' }[k], d.scoring)).join('')}</select></label>` : ''}
     ${f.gross ? '' : `<label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="days.${i}.allowance" value="${esc(d.allowance)}"></label>`}</div>
     <p class="mute" style="margin-top:12px">${esc(f.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}${+d.teamSize === 4 ? ' Fehlt jemand, geht es auch zu dritt.' : ''}</p>
     ${!multi() ? '' : canCount(d) ? `<label class="check"><input type="checkbox" data-change="counts" data-i="${i}"${d.counts ? ' checked' : ''}><span>Zählt zur Gesamtwertung${kind(d) === 'single' ? '' : ' (jeder Spieler bekommt das Ergebnis seines Teams)'}</span></label>` : '<p class="mute">Diese Spielform zählt nur für die Tageswertung.</p>'}</div>`;
@@ -251,11 +251,11 @@ function totalView(pg, code) {
     if (!d) return draw(`<h1>Gesamtwertung</h1><p>${esc(err || 'Wird geladen …')}</p>`);
     Theme.apply(d.theme);
     const side = d[net] ? net : d.netto ? 'netto' : 'brutto', b = d[side], stroke = b?.type === 'stroke';
-    const cell = v => v === undefined ? '–' : v === null ? 'gestr.' : stroke ? toPar(v) : v;
-    draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge zu Par' : 'Stableford-Punkte'}` : ''}</p>${err ? `<div class="note">${esc(err)}</div>` : ''}
-    ${winners(d, d.groups, d.state === 'done', r => (d.brutto.rows.includes(r) ? d.brutto : d.netto).type === 'stroke' ? toPar(r.sort) : r.sort, d.noDouble)}${!b ? '<p>Die Gesamtwertung erscheint, sobald der erste Tag begonnen hat, der dafür zählt.</p>' : `${d.netto && d.brutto ? `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>` : ''}
+    const cell = (r, n) => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : stroke ? shots(r.shots[n], r.days[n]) : r.days[n], sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort);
+    draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${err ? `<div class="note">${esc(err)}</div>` : ''}
+    ${winners(d, d.groups, d.state === 'done', r => (d.brutto.rows.includes(r) ? d.brutto : d.netto).type === 'stroke' ? sum(r) : r.sort, d.noDouble)}${!b ? '<p>Die Gesamtwertung erscheint, sobald der erste Tag begonnen hat, der dafür zählt.</p>' : `${d.netto && d.brutto ? `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>` : ''}
     ${byClass(b.rows, side === 'netto' && d.groups).map(([t, rows]) => `${t ? `<h2>${esc(t)}</h2>` : ''}<div class="scroll"><table><tr><th>Pl.</th><th>Name</th>${b.days.map(n => `<th class="n">Tag ${n}</th>`).join('')}<th class="n">Gesamt</th></tr>
-      ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong></td>${b.days.map(n => `<td class="n">${cell(r.days[n])}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? toPar(r.sort) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}`}`);
+      ${rows.map(r => `<tr><td>${r.pos ?? '–'}</td><td><strong>${esc(r.name)}</strong></td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}`}`);
   }
   const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); } catch (e) { err = e.message; } if (pg === page) show(); };
   acts.net = b => { net = b.dataset.v; show(); };
