@@ -32,7 +32,7 @@ function handle(string $method, string $a, string $b, string $c): never
             $set = !empty(config()['pin']) || pin_hash_stored();
             $me = who();
             out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
-                'claude' => has_claude(), 'mail' => mail_on(), 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'privacyUrl' => config()['privacy_url'] ?? '', 'imprintUrl' => config()['imprint_url'] ?? '', 'formats' => FORMATS]);
+                'claude' => has_claude(), 'mail' => mail_on(), 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS]);
 
         // Anmeldung
         case 'POST setup':

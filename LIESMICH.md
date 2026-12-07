@@ -22,7 +22,7 @@ Turnier anlegen, Link verschicken, Spieler sammeln sich im Kader, Flights eintei
    Achtung: Die PHP-Version kann auch andere Websites im selben Paket betreffen.
 2. In `web` die Datei `config.example.php` als `config.php` kopieren und Datenbankdaten und PIN eintragen.
    Für Bestätigungs- und Passwort-Mails außerdem `url` und `mail_from` (ein vorhandenes Postfach). Ohne sie gelten neue Konten ohne Bestätigung, das ist im Internet nicht zu empfehlen.
-   Weil E-Mail-Adressen gespeichert werden, gehören auch `privacy_url` und `imprint_url` dazu.
+   Impressum und Datenschutz sind in `web/index.html` auf tema.golf verlinkt.
 3. Den **Inhalt** von `web` per SFTP in einen eigenen Ordner auf dem Webspace laden, z. B. `foremat`.
    `lib/vendor` (über 5.000 Dateien) wird nur für Scans und Fotos gebraucht und kann sonst wegbleiben.
    Auch die Dateien `.htaccess` und `lib/.htaccess` müssen mit.
