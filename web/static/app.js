@@ -58,13 +58,13 @@ function draw(html) {
 // ---------- Navigation ----------
 function nav() {
   const h = location.hash, link = (to, t, on) => `<a href="${to}"${on.some(x => h.startsWith(x)) ? ' class="on" aria-current="page"' : ''}>${t}</a>`;
-  $('#nav').innerHTML = link('#/runden', 'Runden', ['#/runde', '#/bearbeiten']) + link('#/neu', 'Neue Runde', ['#/neu']) + link('#/plaetze', 'Golfplätze', ['#/pl']) + '<button data-act="logout">Abmelden</button>';
+  $('#nav').innerHTML = link('#/admin', 'Admin', ['#/admin']) + link('#/runden', 'Runden', ['#/runde', '#/bearbeiten']) + link('#/neu', 'Neue Runde', ['#/neu']) + link('#/plaetze', 'Golfplätze', ['#/pl']) + '<button data-act="logout">Abmelden</button>';
   $('#nav').hidden = !me.organizer;
 }
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = '';
-  acts = { logout: () => { localStorage.removeItem('token'); me = {}; if (location.hash === '#/') route(); else location.hash = '#/'; }, again: route };
+  acts = { logout: async () => { try { await api('logout', { method: 'POST', body: {} }); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; if (location.hash === '#/') route(); else location.hash = '#/'; }, again: route };
   const id = ++page, [, a = '', b = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
@@ -76,7 +76,7 @@ async function route() {
     nav();
     if (!a) return home();
     if (!me.organizer) return login();
-    await ({ runden: rounds, neu: roundForm, runde: roundView, bearbeiten: roundForm, plaetze: courses, platz: courseForm }[a] || home)(id, b);
+    await ({ admin, runden: rounds, neu: roundForm, runde: roundView, bearbeiten: roundForm, plaetze: courses, platz: courseForm }[a] || home)(id, b);
   } catch (e) {
     if (id === page) app.innerHTML = `<div class="note">${esc(e.message)}</div><button data-act="again">Erneut versuchen</button>`;
   }
@@ -85,17 +85,67 @@ async function route() {
 function home() {
   draw(`<section class="hero"><h1>Jeder Platz. Jedes Spiel.</h1><p>Gib den Code deiner Runde ein oder scanne den QR-Code deines Flights.</p>
   <form data-submit="join"><input name="code" aria-label="Code der Runde" placeholder="Code" autocapitalize="characters" autocomplete="off" required><button>Öffnen</button></form></section>
-  ${me.organizer ? '<div class="row"><a class="btn" href="#/neu">Neue Runde anlegen</a><a class="btn sec" href="#/runden">Meine Runden</a><a class="btn sec" href="#/plaetze">Golfplätze</a></div>'
-    : '<h2>Du organisierst die Runde?</h2><p>Melde dich an, um Golfplätze und Runden anzulegen.</p><a class="btn sec" href="#/runden">Als Organisator anmelden</a>'}`);
+  ${me.organizer ? '<div class="row"><a class="btn" href="#/admin">Zur Admin-Ansicht</a><a class="btn sec" href="#/neu">Neue Runde anlegen</a></div>'
+    : '<h2>Du organisierst die Runde?</h2><p>Melde dich an, um Golfplätze und Runden anzulegen.</p><a class="btn sec" href="#/admin">Als Admin anmelden</a>'}`);
   acts.join = f => { const c = f.code.value.trim().toUpperCase(); location.hash = `#/${c.length > 6 ? 'f' : 'live'}/${encodeURIComponent(c)}`; };
 }
 function login() {
   const first = me.canSetup;
-  draw(`<h1>${first ? 'Organisator-PIN festlegen' : 'Als Organisator anmelden'}</h1>
+  draw(`<h1>${first ? 'Admin-PIN festlegen' : 'Als Admin anmelden'}</h1>
   ${!me.pinSet && !first ? '<div class="note">Es gibt noch keine PIN. Öffne Foremat zuerst an dem Rechner, auf dem es läuft, unter http://localhost:8000.</div>' : `
-  <p>${first ? 'Mit dieser PIN verwaltest du Plätze und Runden. Sie braucht mindestens 6 Zeichen.' : 'Gib deine PIN ein.'}</p>
-  <form data-submit="go" class="card" style="max-width:360px"><label>PIN<input name="pin" type="password" autocomplete="${first ? 'new' : 'current'}-password" required minlength="${first ? 6 : 1}"></label><br><button>${first ? 'PIN speichern' : 'Anmelden'}</button></form>`}`);
+  <p>${first ? 'Mit dieser PIN verwaltest du Plätze und Runden. Sie braucht mindestens 6 Zeichen.' : 'Gib deine Admin-PIN ein. Einen Benutzernamen brauchst du nicht.'}</p>
+  <form data-submit="go" class="card" style="max-width:360px"><label>PIN<input name="pin" type="password" autocomplete="${first ? 'new' : 'current'}-password" required minlength="${first ? 6 : 1}"></label><br><button>${first ? 'PIN speichern' : 'Anmelden'}</button></form>
+  ${first ? '' : '<p class="mute">PIN vergessen? Am PC hilft die Datei pin-zuruecksetzen.bat im Foremat-Ordner, auf dem Webserver steht die PIN in config.php.</p>'}`}`);
   acts.go = async f => { try { save('token', (await api(first ? 'setup' : 'login', { method: 'POST', body: { pin: f.pin.value } })).token); route(); } catch (e) { toast(e.message); } };
+}
+
+// ---------- Admin ----------
+async function admin(pg) {
+  let d = await api('admin');
+  if (pg !== page) return;
+  const phone = k => k ? `<span class="on-air">${k} ${k > 1 ? 'Handys' : 'Handy'}</span>` : '<span class="off-air">kein Handy</span>';
+  const open = () => d.open.map(r => `<div class="card"><div class="row between"><div><h3>${esc(r.name)}</h3><span class="mute">${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}</span></div>
+    <div class="row"><a class="btn sec" href="#/live/${r.code}">Rangliste</a><a class="btn sec" href="#/runde/${r.id}">Verwalten</a></div></div>
+    <div class="scroll"><table><tr><th>Flight</th><th>Spieler</th><th>Verbunden</th><th class="n">Löcher</th><th></th></tr>${r.flights.map((f, i) => `<tr><td>${i + 1}</td><td>${esc(f.names.join(', '))}</td><td>${phone(f.phones)}</td><td class="n">${f.done}/${r.holes}</td><td class="n"><a href="#/f/${f.code}">Scores ändern</a></td></tr>`).join('')}</table></div></div>`).join('') || '<p>Gerade ist keine Runde offen.</p>';
+  app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/neu">Neue Runde anlegen</a><a class="btn sec" href="#/platz/neu">Golfplatz anlegen</a></div>
+  <p style="margin-top:14px"><a href="#/runden">${d.rounds} ${d.rounds === 1 ? 'Runde' : 'Runden'}</a> und <a href="#/plaetze">${d.courses} ${d.courses === 1 ? 'Golfplatz' : 'Golfplätze'}</a> gespeichert.</p>
+  <h2>Offene Runden</h2><div id="open">${open()}</div>
+  <h2>Zugang</h2><div class="grid">
+  <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><br><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><br><button>PIN ändern</button></form>`}</div>
+  <div class="card"><h3>Angemeldete Geräte</h3><p id="devices"></p><button class="sec" data-act="others" data-wait>Andere Geräte abmelden</button></div></div>
+  <h2>Daten</h2><div class="grid">
+  <div class="card"><h3>Sicherung</h3><p>Alle Plätze, Runden und Scores als Datei. Sie enthält Namen und Handicaps.</p><button class="sec" data-act="backup" data-wait>Sicherung herunterladen</button></div>
+  <div class="card"><h3>Golfplätze übernehmen</h3><p>Liest die Plätze aus einer Sicherung ein, zum Beispiel vom PC auf den Webserver. Vorhandene Plätze bleiben unverändert.</p><label>Sicherung wählen<input type="file" accept=".json,application/json" data-change="restore"></label></div></div>
+  <h2>System</h2><p>Datenbank: ${d.mysql ? 'MySQL' : 'lokal auf diesem PC'}. Scans und Fotos einlesen: ${d.claude ? 'eingerichtet' : 'nicht eingerichtet'}.</p>`;
+  const devices = () => { $('#devices').textContent = d.devices === 1 ? 'Nur dieses Gerät ist als Admin angemeldet.' : `${d.devices} Geräte sind als Admin angemeldet.`; };
+  devices();
+  // aktualisiert nur die Statusteile, damit Eingaben in den Formularen erhalten bleiben
+  const refresh = async () => { const x = await api('admin'); if (pg !== page) return; d = x; const h = open(); if (h !== refresh.last) $('#open').innerHTML = refresh.last = h; devices(); };
+  refresh.last = open();
+  timer = setInterval(() => document.hidden || refresh().catch(() => {}), 8000);
+  Object.assign(acts, {
+    pin: async f => { try { await api('pin', { method: 'POST', body: { old: f.old.value, new: f.neu.value } }); f.reset(); toast('PIN geändert. Andere Geräte wurden abgemeldet.'); await refresh(); } catch (e) { toast(e.message); } },
+    others: async () => { await api('logout-others', { method: 'POST', body: {} }); await refresh(); toast('Andere Geräte wurden abgemeldet.'); },
+    backup: async () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(await api('backup'))], { type: 'application/json' }));
+      a.download = `foremat-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    },
+    restore: async el => {
+      try {
+        const file = el.files[0];
+        if (!file) return;
+        const b = await file.text().then(JSON.parse).catch(() => null);
+        if (b?.app !== 'Foremat' || !Array.isArray(b.courses)) throw new Error('Das ist keine Foremat-Sicherung.');
+        const have = await api('courses'), add = b.courses.filter(c => c.id !== 'demo' && !have.some(h => h.name === c.name && h.country === c.country));
+        for (const c of add) await api('courses', { method: 'POST', body: c });
+        toast(add.length ? `${add.length} ${add.length === 1 ? 'Golfplatz' : 'Golfplätze'} übernommen.` : 'Alle Plätze aus der Sicherung sind schon vorhanden.');
+      } catch (e) { toast(e.message); }
+      el.value = '';
+    },
+  });
 }
 
 // ---------- Golfplätze ----------

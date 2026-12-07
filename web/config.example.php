@@ -6,6 +6,6 @@ return [
     'db_name' => '',
     'db_user' => '',
     'db_password' => '',
-    'pin' => '',          // Organisator-PIN, mindestens 8 Zeichen, schwer zu erraten
+    'pin' => '',          // Admin-PIN, mindestens 8 Zeichen, schwer zu erraten
     'claude_key' => '',   // freiwillig: API-Schlüssel für Scans und Fotos
 ];

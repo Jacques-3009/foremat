@@ -1,7 +1,7 @@
 'use strict';
 // Liest Scorekarten und Vorgabentabellen aus PDFs mit echtem Text, direkt im Browser.
 // Scans und Fotos gehen (falls eingerichtet) über den Server an Claude.
-// Das Ergebnis ist immer nur ein Vorschlag, den der Organisator vor dem Speichern prüft.
+// Das Ergebnis ist immer nur ein Vorschlag, den der Admin vor dem Speichern prüft.
 const Importer = (() => {
   const COLORS = { weiß: 'Weiß', weiss: 'Weiß', white: 'Weiß', gelb: 'Gelb', yellow: 'Gelb', blau: 'Blau', blue: 'Blau', rot: 'Rot', red: 'Rot', schwarz: 'Schwarz', black: 'Schwarz', orange: 'Orange', grün: 'Grün', green: 'Grün', gold: 'Gold', silber: 'Silber',
     blanco: 'Weiß', blancas: 'Weiß', amarillo: 'Gelb', amarillas: 'Gelb', azul: 'Blau', azules: 'Blau', rojo: 'Rot', rojas: 'Rot' };

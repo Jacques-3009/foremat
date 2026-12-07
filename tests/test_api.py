@@ -77,4 +77,17 @@ for bad in (dict(course, holes=course['holes'][:10]), dict(course, country='de')
 for p in (f'rounds/{rid}', f"rounds/{r2['id']}", f'courses/{cid}'):
     ok(org('DELETE', p)[0] == 200, p)
 ok(call('GET', f'live/{f1}')[0] == 404 and org('GET', f'rounds/{rid}')[0] == 404, 'gelöscht')
+# Admin: PIN ändern meldet andere Geräte ab
+ok(call('GET', 'admin')[0] == 401 and call('GET', 'backup')[0] == 401, 'Admin ohne Anmeldung')
+s, d = org('GET', 'admin')
+ok(s == 200 and d['open'] == [], d)
+ok(org('GET', 'backup')[1]['courses'][0]['id'] == 'demo', 'Sicherung')
+if not d['pinInConfig']:
+    T2 = call('POST', 'login', {'pin': PIN})[1]['token']
+    ok(org('POST', 'pin', {'old': 'falsch', 'new': 'neue-pin-1'})[0] == 403, 'PIN ändern mit falscher PIN')
+    ok(org('POST', 'pin', {'old': PIN, 'new': 'neue-pin-1'})[0] == 200, 'PIN ändern')
+    ok(call('GET', 'courses', token=T2)[0] == 401 and org('GET', 'courses')[0] == 200, 'andere Geräte abgemeldet')
+    ok(org('POST', 'pin', {'old': 'neue-pin-1', 'new': PIN})[0] == 200, 'PIN zurück')
+org('POST', 'logout')
+ok(org('GET', 'admin')[0] == 401, 'abgemeldet')
 print('Alle Tests bestanden')

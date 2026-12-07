@@ -66,7 +66,7 @@ function ident(mixed $v): ?string
     return is_string($v) && preg_match('/^[A-Za-z0-9]{1,20}$/', $v) ? $v : null;
 }
 
-// ---------- Anmeldung des Organisators ----------
+// ---------- Admin-Anmeldung ----------
 
 function pin_hash_stored(): ?string
 {
@@ -86,9 +86,14 @@ function logged_in(): bool
     return $t !== '' && row('SELECT 1 AS x FROM foremat_sessions WHERE token=? AND created>?', [hash('sha256', $t), time() - 90 * 86400]) !== null;
 }
 
+function my_session(): string
+{
+    return hash('sha256', $_SERVER['HTTP_X_TOKEN'] ?? '');
+}
+
 function organizer(): void
 {
-    if (!logged_in()) fail(401, 'Bitte als Organisator anmelden.');
+    if (!logged_in()) fail(401, 'Bitte als Admin anmelden.');
 }
 
 function new_session(): never
@@ -99,7 +104,8 @@ function new_session(): never
     out(['token' => $t]);
 }
 
-function login(string $pin): never
+/* Prüft die PIN und bremst Rateversuche. */
+function check_pin(string $pin): void
 {
     run('DELETE FROM foremat_fails WHERE ts<?', [time() - 300]);
     $id = code(16);
@@ -112,7 +118,6 @@ function login(string $pin): never
     $ok = $own !== '' ? hash_equals(hash('sha256', $own), hash('sha256', $pin)) : password_verify($pin, pin_hash_stored() ?? '');
     if (!$ok) fail(403, 'Die PIN stimmt nicht.');
     run('DELETE FROM foremat_fails WHERE id=?', [$id]);
-    new_session();
 }
 
 function share_url(): string
@@ -296,6 +301,36 @@ function save_scores(string $c, array $list): array
     return live_state($id, $flight);
 }
 
+/* Flight-Code => Anzahl Handys, die sich in den letzten 45 Sekunden gemeldet haben */
+function phones_online(): array
+{
+    return array_column(rows('SELECT code,COUNT(*) AS n FROM foremat_phones WHERE seen>? GROUP BY code', [time() - 45]), 'n', 'code');
+}
+
+function admin_state(): array
+{
+    $on = phones_online();
+    $open = [];
+    $all = rows('SELECT id,code,json FROM foremat_rounds ORDER BY created DESC');
+    foreach ($all as $r) {
+        $rd = json_decode($r['json'], true);
+        if ($rd['finished']) continue;
+        $count = []; // Einheit => eingetragene Löcher
+        $played = played_holes($rd);
+        foreach (rows('SELECT unit,hole FROM foremat_scores WHERE round_id=? AND strokes IS NOT NULL', [$r['id']]) as $s) {
+            if (in_array((int)$s['hole'], $played, true)) $count[$s['unit']] = ($count[$s['unit']] ?? 0) + 1;
+        }
+        $flights = array_map(fn($f) => ['code' => $f['code'], 'names' => array_column($f['players'], 'name'), 'phones' => (int)($on[$f['code']] ?? 0), 'done' => null], $rd['flights']);
+        foreach (build_units($rd) as $u) {
+            $n = $count[$u['id']] ?? 0;
+            $flights[$u['flight']]['done'] = min($flights[$u['flight']]['done'] ?? $n, $n);
+        }
+        $open[] = ['id' => $r['id'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'], 'holes' => count($played), 'flights' => $flights];
+    }
+    return ['open' => $open, 'rounds' => count($all), 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
+        'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE created>?', [time() - 90 * 86400])['n'], 'pinInConfig' => !empty(config()['pin']), 'claude' => has_claude(), 'mysql' => is_mysql()];
+}
+
 // ---------- Verteiler ----------
 
 function handle(string $method, string $a, string $b, string $c): never
@@ -314,7 +349,29 @@ function handle(string $method, string $a, string $b, string $c): never
             put('foremat_meta', ['k' => 'pin'], ['v' => password_hash($pin, PASSWORD_DEFAULT)]);
             new_session();
         case 'POST login':
-            login(text(body()['pin'] ?? null, 100, 'PIN'));
+            check_pin(text(body()['pin'] ?? null, 100, 'PIN'));
+            new_session();
+        case 'GET admin':
+            out(admin_state());
+        case 'POST pin':
+            if (!empty(config()['pin'])) fail(409, 'Auf diesem Server steht die PIN in config.php und wird dort geändert.');
+            $d = body();
+            $new = text($d['new'] ?? null, 100, 'neue PIN');
+            if (strlen($new) < 6) fail(422, 'Die neue PIN braucht mindestens 6 Zeichen.');
+            check_pin(text($d['old'] ?? null, 100, 'bisherige PIN'));
+            put('foremat_meta', ['k' => 'pin'], ['v' => password_hash($new, PASSWORD_DEFAULT)]);
+            run('DELETE FROM foremat_sessions WHERE token<>?', [my_session()]);
+            out(['ok' => true]);
+        case 'POST logout':
+            run('DELETE FROM foremat_sessions WHERE token=?', [my_session()]);
+            out(['ok' => true]);
+        case 'POST logout-others':
+            run('DELETE FROM foremat_sessions WHERE token<>?', [my_session()]);
+            out(['ok' => true]);
+        case 'GET backup':
+            out(['app' => 'Foremat', 'date' => date('c'), 'courses' => array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')),
+                'rounds' => array_map(fn($r) => ['id' => $r['id'], 'code' => $r['code'], 'round' => json_decode($r['json'], true)], rows('SELECT id,code,json FROM foremat_rounds')),
+                'scores' => rows('SELECT round_id,unit,hole,strokes FROM foremat_scores')]);
         case 'GET courses':
             $list = array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses'));
             usort($list, fn($x, $y) => strcasecmp($x['name'], $y['name']));
@@ -342,7 +399,7 @@ function handle(string $method, string $a, string $b, string $c): never
             out(['id' => $id]);
         case 'GET rounds/*':
             $r = get_round($b);
-            $on = array_column(rows('SELECT code,COUNT(*) AS n FROM foremat_phones WHERE seen>? GROUP BY code', [time() - 45]), 'n', 'code');
+            $on = phones_online();
             $phones = [];
             foreach ($r['rd']['flights'] as $f) $phones[$f['id']] = (int)($on[$f['code']] ?? 0);
             out(['id' => $b, 'code' => $r['code'], 'round' => $r['rd'], 'phones' => $phones,

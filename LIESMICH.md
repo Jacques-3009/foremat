@@ -4,7 +4,8 @@ Golf-Spielformen auf jedem Platz, mit Live-Scoring über mehrere Flights. PHP 8.
 
 ## Lokal starten
 
-`start.bat` doppelklicken. Beim ersten Start legst du am Rechner deine Organisator-PIN fest. Die Daten liegen im Ordner `data`.
+`start.bat` doppelklicken. Der Server läuft in einem minimierten Fenster „Foremat-Server“, das offen bleiben muss.
+Beim ersten Start legst du am Rechner deine Admin-PIN fest. Vergessen? `pin-zuruecksetzen.bat` ausführen, dann neu festlegen. Die Daten liegen im Ordner `data`.
 Handys im selben WLAN können mitmachen. Fragt Windows nach der Firewall, den Zugriff für private Netzwerke erlauben.
 
 ## Auf STRATO-Webhosting installieren
@@ -17,7 +18,7 @@ Handys im selben WLAN können mitmachen. Fragt Windows nach der Firewall, den Zu
    Auch die Dateien `.htaccess` und `lib/.htaccess` müssen mit.
 4. Eine Subdomain mit SSL-Zertifikat auf den Ordner legen und öffnen. Die Tabellen (`foremat_…`) entstehen von selbst.
 
-Lokale Daten und Serverdaten sind getrennt.
+Lokale Daten und Serverdaten sind getrennt. Golfplätze überträgst du in der Admin-Ansicht über „Sicherung“ und „Golfplätze übernehmen“.
 
 ## Scans und Fotos einlesen
 
