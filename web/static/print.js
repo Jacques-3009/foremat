@@ -74,9 +74,22 @@ async function startList(pg, id) {
     return mates[0] === p ? `<td class="n" rowspan="${mates.length}">${x.units[nr] ? hcp(x.units[nr].ph) : '–'}</td>` : '';
   };
   const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td><strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong></td>${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
+  // Startliste als Text für die WhatsApp-Gruppe: Namen, Flights und Startzeiten, wie auf dem Ausdruck ohne Vorgaben
+  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return [q.first, q.last].filter(Boolean).join(' '); };
+  const waText = () => `⛳ *Startliste: ${r.name}*${many ? ` (Tag ${d.nr})` : ''}
+📅 ${fdate(r.date)}, ${r.course.name}
+
+${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${x.players.map(full).join(', ')}`).join('\n\n')}
+
+Bitte seid rechtzeitig an eurem Tee. Mit eingeschalteten Benachrichtigungen erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start:
+${shareLink('e', d.invite)}`;
+  let wa = false;
+  const waBox = () => wa ? `<div class="watext card sand" style="margin-top:16px"><h3>Startliste für WhatsApp</h3><p>${esc(waText())}</p><div class="row"><button data-act="waCopy">Text kopieren</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(waText())}" target="_blank" rel="noopener">In WhatsApp öffnen</a></div></div>` : '';
   Theme.apply(r.theme);
-  draw(`<div class="noprint"><h1>Startliste</h1>${list.length ? '' : '<p>Es sind noch keine Flights eingeteilt.</p>'}<div class="row">${list.length ? '<button data-act="print">Als PDF speichern oder drucken</button>' : ''}<a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${list.length ? printHelp : ''}</div>
+  draw(`<div class="noprint"><h1>Startliste</h1>${list.length ? '' : '<p>Es sind noch keine Flights eingeteilt.</p>'}<div class="row">${list.length ? '<button data-act="print">Als PDF speichern oder drucken</button>' : ''}${list.length ? '<button class="sec" data-act="wa">Per WhatsApp teilen</button>' : ''}<a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div><div id="wa"></div>${list.length ? printHelp : ''}</div>
   ${list.length ? `<article class="sheet"><header class="sheethead"><div><h1>${esc(r.name)}</h1><h2>Startliste${many ? ` Tag ${d.nr}` : ''}</h2><p>${fdate(r.date)}, ${esc(r.course.name)}<br>${esc(f.name)}${host ? `<br>Organisator: ${esc(host.name)}` : ''}</p></div>${logoImg(r.logo)}</header>
     <table class="starts"><thead><tr>${timed ? '<th>Tee Time</th>' : ''}<th>Tee</th><th class="n">Flight</th><th>Name</th>${teams ? '<th>Team</th>' : ''}<th>Abschlag</th>${f.gross ? '' : '<th class="n">Vorgabe</th>'}</tr></thead>${list.map(x => `<tbody>${x.players.map((p, j) => row(x, p, j)).join('')}</tbody>`).join('')}</table></article>` : ''}`);
   acts.print = () => printPage(`${r.name} Startliste${many ? ` Tag ${d.nr}` : ''}`);
+  acts.wa = () => { wa = !wa; $('#wa').innerHTML = waBox(); $('#wa').scrollIntoView({ block: 'nearest' }); };
+  acts.waCopy = () => copy(waText(), 'Startliste kopiert. Jetzt in WhatsApp einfügen.');
 }
