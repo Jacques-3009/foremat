@@ -79,7 +79,7 @@ async function startList(pg, id) {
   const waText = () => `⛳ *Startliste: ${r.name}*${many ? ` (Tag ${d.nr})` : ''}
 📅 ${fdate(r.date)}, ${r.course.name}
 
-${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${x.players.map(full).join(', ')}`).join('\n\n')}
+${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${teams ? [...new Set(x.players.map(p => p.team))].map(t => `Team ${t}: ${x.players.filter(p => p.team === t).map(full).join(', ')}`).join(r.scoring === 'match' ? '\ngegen ' : '\n') : x.players.map(full).join(', ')}`).join('\n\n')}
 
 Bitte seid rechtzeitig an eurem Tee. Mit eingeschalteten Benachrichtigungen erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start:
 ${shareLink('e', d.invite)}`;
