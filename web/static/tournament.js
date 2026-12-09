@@ -199,7 +199,7 @@ So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
 3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
 
 🔔 *Benachrichtigungen einschalten*
-Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde vor eurem Start und sagt euch, mit wem ihr im Flight spielt.
+Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde vor eurem Start, sagt euch, mit wem ihr im Flight spielt, und meldet sich 15 Minuten vorher noch einmal.
 
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
   const invite = () => {
@@ -388,11 +388,11 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     return sub && load(P) === sub.endpoint ? 'on' : 'off';
   };
   const worker = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('Das klappt gerade nicht. Bitte lade die Seite neu und versuche es noch einmal.')), 10000))]);
-  const pushBox = () => !push ? '' : `<div id="push" class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Stunde vor deinem Start eine Erinnerung mit deinen Flight-Partnern, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
+  const pushBox = () => !push ? '' : `<div id="push" class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Stunde und 15 Minuten vor deinem Start eine Erinnerung, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
     : push === 'install' ? '<p>Foremat kann dich an deinen Start erinnern. Auf dem iPhone geht das, wenn Foremat auf dem Home-Bildschirm liegt: Tippe in Safari auf Teilen, dann auf „Zum Home-Bildschirm“. Öffne Foremat danach über das Symbol und melde dich dort an.</p>'
     : push === 'none' ? '<p>Dieser Browser unterstützt keine Benachrichtigungen. Nimm auf Android Chrome und auf dem iPhone Safari.</p>'
     : push === 'denied' ? '<p>Benachrichtigungen sind für Foremat auf diesem Gerät gesperrt. Du kannst sie in den Einstellungen des Browsers oder Handys erlauben.</p>'
-    : '<p>Foremat erinnert dich eine Stunde vor deinem Start und nennt deine Flight-Partner. Außerdem meldet es den Turnierstart und sagt Bescheid, wenn du ein Ergebnis bestätigen sollst.</p><button data-act="pushOn" data-wait>Einschalten</button>'}</div>`;
+    : '<p>Foremat erinnert dich eine Stunde vor deinem Start mit deinen Flight-Partnern und 15 Minuten vorher noch einmal. Außerdem meldet es den Turnierstart und sagt Bescheid, wenn du ein Ergebnis bestätigen sollst.</p><button data-act="pushOn" data-wait>Einschalten</button>'}</div>`;
   const tellPush = (sub, more) => api(`join/${code}/push`, { method: 'POST', player: load(K, ''), body: { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...more } });
   const checkPush = async () => {
     push = await pushState().catch(() => '') || (part === 'push' && d.me?.pushKey && d.state !== 'done' ? 'none' : '');

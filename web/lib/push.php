@@ -1,11 +1,12 @@
 <?php
 /* Push-Nachrichten an angemeldete Spieler (Web Push, RFC 8291/8292) ohne fremde Bibliothek.
-   Anlässe: Start in etwa einer Stunde mit den Flight-Partnern, Turnier gestartet, Ergebnis bestätigen. */
+   Anlässe: Start in etwa einer Stunde mit den Flight-Partnern, Start in 15 Minuten, Turnier gestartet, Ergebnis bestätigen. */
 declare(strict_types=1);
 
 /* Nur die Push-Dienste der Browserhersteller, damit niemand den Server fremde Adressen aufrufen lässt */
 const PUSH_HOSTS = '~^https://(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)/[\x21-\x7e]{1,900}$~D';
 const REMIND_MINUTES = 60; // der Zeitdienst ruft alle 5 Minuten auf, die Erinnerung kommt also 56 bis 60 Minuten vorher
+const REMIND_SOON = 17; // zweite Erinnerung, kommt 13 bis 17 Minuten vorher
 /* Länder mit mehreren Zeitzonen, bei denen fast alle Plätze in einer liegen. Sonst zählt die Zeitzone des Handys. */
 const ZONES = ['ES' => 'Europe/Madrid', 'PT' => 'Europe/Lisbon', 'NZ' => 'Pacific/Auckland', 'CN' => 'Asia/Shanghai', 'CL' => 'America/Santiago', 'EC' => 'America/Guayaquil'];
 
@@ -225,11 +226,12 @@ function zone_of(string $country, ?string $phone): DateTimeZone
     return $same ? $all[0] : new DateTimeZone($phone ?: 'Europe/Berlin');
 }
 
-/* Erinnert Spieler, deren Flight in höchstens REMIND_MINUTES startet. Läuft höchstens einmal je Minute, angestoßen durch beliebige Aufrufe. */
+/* Erinnert Spieler, deren Flight in höchstens REMIND_MINUTES und noch einmal in höchstens REMIND_SOON Minuten startet.
+   Wer erst kurz vorher eingeteilt wird, bekommt nur die zweite Erinnerung. Läuft höchstens einmal je Minute, angestoßen durch beliebige Aufrufe. */
 function remind(): void
 {
     run('DELETE FROM foremat_sent WHERE created<?', [time() - 3 * 86400]);
-    $list = [];
+    $list = $soon = [];
     foreach (rows('SELECT DISTINCT round_id FROM foremat_push') as $x) {
         $days = days($x['round_id']);
         if (!$days || strtotime(end($days)['rd']['date']) < time() - 14 * 86400) { // zwei Wochen nach dem Turnier sind die Geräte-Adressen überflüssig
@@ -245,14 +247,21 @@ function remind(): void
                 foreach (push_subs($x['round_id'], array_column($f['players'], 'id')) as $sub) {
                     $left = (int)round(((new DateTime("{$rd['date']} {$s['time']}", zone_of($rd['course']['country'], $sub['tz'])))->getTimestamp() - time()) / 60);
                     if ($left < 1 || $left > REMIND_MINUTES) continue;
-                    $key = substr(hash('sha256', "{$sub['id']}|{$d['id']}|{$s['time']}"), 0, 40);
+                    $near = $left <= REMIND_SOON;
+                    $key = substr(hash('sha256', "{$sub['id']}|{$d['id']}|{$s['time']}" . ($near ? '|bald' : '')), 0, 40);
                     if (run((is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . ' INTO foremat_sent(id,created) VALUES(?,?)', [$key, time()])->rowCount() !== 1) continue;
+                    $go = '#/einladung/' . array_column($days, 'invite', 'id')[$x['round_id']];
+                    if ($near) {
+                        $soon[] = [$sub, 'Dein Start erfolgt in ' . ($left >= 13 ? 15 : $left) . ($left === 1 ? ' Minute' : ' Minuten'), "Bitte begib dich langsam zu deiner Teebox (Tee {$s['tee']}) und sei pünktlich. {$rd['name']}, {$s['time']} Uhr", $go];
+                        continue;
+                    }
                     $mates = array_map(fn($p) => trim(($p['first'] ?? '') . ' ' . ($p['last'] ?? '')) ?: $p['name'], array_values(array_filter($f['players'], fn($p) => $p['id'] !== $sub['player'])));
                     $with = $mates ? ' mit ' . (count($mates) > 1 ? implode(', ', array_slice($mates, 0, -1)) . ' und ' . end($mates) : $mates[0]) : '';
-                    $list[] = [$sub, 'Dein Flight startet in ' . ($left >= 55 ? 'einer Stunde' : "$left " . ($left === 1 ? 'Minute' : 'Minuten')), "{$rd['name']}: {$s['time']} Uhr, Tee {$s['tee']}. Flight " . ($i + 1) . "$with.", '#/einladung/' . array_column($days, 'invite', 'id')[$x['round_id']]];
+                    $list[] = [$sub, 'Dein Flight startet in ' . ($left >= 55 ? 'einer Stunde' : "$left " . ($left === 1 ? 'Minute' : 'Minuten')), "{$rd['name']}: {$s['time']} Uhr, Tee {$s['tee']}. Flight " . ($i + 1) . "$with.", $go];
                 }
             }
         }
     }
     push_send($list, 1800);
+    push_send($soon, 900);
 }
