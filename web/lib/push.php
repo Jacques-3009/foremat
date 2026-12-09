@@ -1,11 +1,11 @@
 <?php
 /* Push-Nachrichten an angemeldete Spieler (Web Push, RFC 8291/8292) ohne fremde Bibliothek.
-   Anlässe: Start in etwa 30 Minuten, Turnier gestartet, Ergebnis bestätigen. */
+   Anlässe: Start in etwa einer Stunde mit den Flight-Partnern, Turnier gestartet, Ergebnis bestätigen. */
 declare(strict_types=1);
 
 /* Nur die Push-Dienste der Browserhersteller, damit niemand den Server fremde Adressen aufrufen lässt */
 const PUSH_HOSTS = '~^https://(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)/[\x21-\x7e]{1,900}$~D';
-const REMIND_MINUTES = 35;
+const REMIND_MINUTES = 60; // der Zeitdienst ruft alle 5 Minuten auf, die Erinnerung kommt also 56 bis 60 Minuten vorher
 /* Länder mit mehreren Zeitzonen, bei denen fast alle Plätze in einer liegen. Sonst zählt die Zeitzone des Handys. */
 const ZONES = ['ES' => 'Europe/Madrid', 'PT' => 'Europe/Lisbon', 'NZ' => 'Pacific/Auckland', 'CN' => 'Asia/Shanghai', 'CL' => 'America/Santiago', 'EC' => 'America/Guayaquil'];
 
@@ -247,7 +247,9 @@ function remind(): void
                     if ($left < 1 || $left > REMIND_MINUTES) continue;
                     $key = substr(hash('sha256', "{$sub['id']}|{$d['id']}|{$s['time']}"), 0, 40);
                     if (run((is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . ' INTO foremat_sent(id,created) VALUES(?,?)', [$key, time()])->rowCount() !== 1) continue;
-                    $list[] = [$sub, "Dein Flight startet in $left " . ($left === 1 ? 'Minute' : 'Minuten'), "{$rd['name']}: {$s['time']} Uhr, Tee {$s['tee']}, Flight " . ($i + 1), '#/einladung/' . array_column($days, 'invite', 'id')[$x['round_id']]];
+                    $mates = array_map(fn($p) => trim(($p['first'] ?? '') . ' ' . ($p['last'] ?? '')) ?: $p['name'], array_values(array_filter($f['players'], fn($p) => $p['id'] !== $sub['player'])));
+                    $with = $mates ? ' mit ' . (count($mates) > 1 ? implode(', ', array_slice($mates, 0, -1)) . ' und ' . end($mates) : $mates[0]) : '';
+                    $list[] = [$sub, 'Dein Flight startet in ' . ($left >= 55 ? 'einer Stunde' : "$left " . ($left === 1 ? 'Minute' : 'Minuten')), "{$rd['name']}: {$s['time']} Uhr, Tee {$s['tee']}. Flight " . ($i + 1) . "$with.", '#/einladung/' . array_column($days, 'invite', 'id')[$x['round_id']]];
                 }
             }
         }
