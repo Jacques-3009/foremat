@@ -8,11 +8,17 @@ const device = load('device') || uid() + uid();
 save('device', device);
 let me = {}, timer = null, S = null, page = 0, acts = {};
 
+// Vorschau für den Admin: {as: 'org:<id>' | 'player:<id>' | 'guest', label}. Gilt nur in diesem Tab, gespeichert wird darin nichts.
+const view = () => { try { return JSON.parse(sessionStorage.getItem('view')); } catch { return null; } };
+const viewSet = v => { try { v ? sessionStorage.setItem('view', JSON.stringify(v)) : sessionStorage.removeItem('view'); } catch { /* Speicher gesperrt */ } };
+
 // ---------- Hilfen ----------
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
 async function api(path, { method = 'GET', body, player } = {}) {
-  const headers = { 'X-Token': load('token', '') }, [p, query] = path.split('?');
-  if (player) headers['X-Player'] = player;
+  const headers = { 'X-Token': load('token', '') }, [p, query] = path.split('?'), v = view();
+  if (v && method !== 'GET') throw new ApiError('Das ist nur eine Vorschau, hier wird nichts gespeichert. Beende die Vorschau oben, um selbst etwas zu ändern.', 423);
+  if (v) headers['X-View-As'] = v.as;
+  else if (player) headers['X-Player'] = player;
   if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
   const url = `api.php?p=${encodeURIComponent(p)}${query ? '&' + query : ''}${method === 'GET' || method === 'POST' ? '' : '&m=' + method}`;
   let r;
@@ -130,8 +136,14 @@ function draw(html) {
 function nav() {
   const h = location.hash, link = (to, t, ...on) => `<a href="${to}"${[to, ...on].some(x => h.startsWith(x)) ? ' class="on" aria-current="page"' : ''}>${t}</a>`;
   $('#nav').innerHTML = (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', '#/turnier', '#/bearbeiten', '#/tag') + link('#/neu', 'Neues Turnier') +
-    (me.role === 'admin' ? link('#/plaetze', 'Golfplätze', '#/platz') : link('#/konto', 'Konto')) + '<button data-act="logout">Abmelden</button>';
+    (me.role === 'admin' ? link('#/plaetze', 'Golfplätze', '#/platz') : link('#/konto', 'Konto')) + (view() ? '<button data-act="viewEnd">Vorschau beenden</button>' : '<button data-act="logout">Abmelden</button>');
   $('#nav').hidden = !me.role;
+  // Hinweisband während der Vorschau
+  let bar = $('#viewbar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'viewbar'; bar.setAttribute('role', 'status'); document.body.prepend(bar); }
+  const v = view();
+  bar.hidden = !v;
+  bar.innerHTML = v ? `<span><strong>Vorschau:</strong> So sieht es ${esc(v.label)}. Hier wird nichts gespeichert.</span><button data-act="viewEnd">Vorschau beenden</button>` : '';
 }
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
@@ -140,8 +152,10 @@ const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';
-  acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route };
+  acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route,
+    viewEnd: () => { const back = view()?.back || '#/admin'; viewSet(null); location.hash === back ? route() : go(back); } };
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
+  if (a === 'admin' && view()) viewSet(null); // zurück im Admin-Bereich: Vorschau aus
   scrollTo(0, 0);
   nav();
   homeIcon(null);

@@ -121,6 +121,10 @@ button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .cupt{display:inline-block;padding:0 .45em;border:2px solid;border-radius:5px;font-size:.78em;font-weight:700;white-space:nowrap;background:#fff;vertical-align:.1em}
 /* Kaderliste: deutliche Trennlinie zwischen den Nettoklassen */
 .squadlist tbody.cls+tbody.cls tr:first-child th,.squadlist tbody.cls+tbody.cls tr:first-child td{border-top:3px solid var(--navy)}
+#viewbar{position:sticky;top:0;z-index:50;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;background:#fff3cd;color:#5b4300;border-bottom:2px solid #f2b705;padding:8px 14px;font-size:15px}
+#viewbar[hidden]{display:none}
+#viewbar button{padding:6px 12px;min-height:0}
+@media print{#viewbar{display:none}}
 .squadlist .clshead th{background:var(--sand);text-align:left;font-size:1.02em;padding-top:8px;padding-bottom:8px}
 .cc-blau{color:#1565c0}.cc-rot{color:#c62828}.cc-gruen{color:#2e7d32}.cc-orange{color:#e65100}.cc-lila{color:#6a1b9a}.cc-schwarz{color:#111}.cc-tuerkis{color:#00838f}.cc-pink{color:#ad1457}
 .cc-gelb{color:#6d5300;border-color:#f2b705!important;background:#fff6cc!important}.cc-weiss{color:#444;border-color:#9e9e9e!important;border-style:dashed!important}

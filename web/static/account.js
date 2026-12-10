@@ -114,6 +114,7 @@ async function admin(pg) {
   app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Neues Turnier anlegen</a></div>
   <p style="margin-top:14px"><a href="#/turniere">${count(d.rounds.length, 'Turnier', 'Turniere')}</a> und <a href="#/plaetze">${count(d.courses, 'Golfplatz', 'Golfplätze')}</a> gespeichert.</p>
   <div id="reports"></div><h2>Offene Turniere</h2><div id="open">${live()}</div>
+  <h2>Ansichten der Rollen</h2><p>Öffne ein Turnier so, wie es der Organisator, ein Spieler oder ein Zuschauer sieht. In der Vorschau wird nichts gespeichert, oben steht ein Hinweis mit „Vorschau beenden“.</p><div id="views"></div>
   <h2>Organisatoren</h2><div id="users">${users()}</div><p style="margin-top:12px"><button class="sec" data-act="ads" data-wait>Werbe-Einwilligungen herunterladen</button></p><p class="mute">Enthält nur Organisatoren, die zugestimmt und ihre E-Mail-Adresse bestätigt haben, mit Zeitpunkt und Wortlaut. Lade die Liste vor jedem Versand neu, damit Widerrufe berücksichtigt sind.</p>
   <h2>Zugang</h2><div class="grid">
   <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><button>PIN ändern</button></form>`}</div>
@@ -123,12 +124,36 @@ async function admin(pg) {
   <div class="card"><h3>Golfplätze übernehmen</h3><p>Liest die Plätze aus einer Sicherung ein, zum Beispiel vom PC auf den Webserver. Vorhandene Plätze bleiben unverändert.</p><label>Sicherung wählen<input type="file" accept=".json,application/json" data-change="restore"></label></div></div>
   <h2>System</h2><p>Datenbank: ${d.mysql ? 'MySQL' : 'lokal auf diesem PC'}. E-Mail-Versand: ${d.mail ? 'eingerichtet' : 'nicht eingerichtet, Konten gelten ohne Bestätigung'}. Scans und Fotos einlesen: ${d.claude ? 'eingerichtet' : 'nicht eingerichtet'}.</p>`;
   // aktualisiert nur die Statusteile, damit Eingaben in den Formularen erhalten bleiben
+  // Ansichten der Rollen: Turnier und Spieler wählen, dann je Rolle öffnen
+  let vid = d.rounds.find(r => r.state !== 'done')?.id || d.rounds[0]?.id, vd = null, vp = '';
+  const btn = (as, label, to, text) => `<button class="sec" data-act="viewOpen" data-as="${esc(as)}" data-label="${esc(label)}" data-to="${esc(to)}">${text}</button>`;
+  const views = () => {
+    if (!d.rounds.length) return '<p class="mute">Es gibt noch kein Turnier.</p>';
+    const pick = `<label class="narrow">Turnier<select data-change="viewRound">${d.rounds.map(r => opt(r.id, `${r.name} (${r.owner})`, vid)).join('')}</select></label>`;
+    if (!vd) return pick + '<p class="mute">Wird geladen …</p>';
+    const r = d.rounds.find(x => x.id === vid), many = vd.days.length > 1, people = vd.squad;
+    const p = people.find(x => x.id === vp) || people.find(x => !x.host && !x.pending) || people[0], fl = p && vd.round.flights.find(f => f.players.some(x => x.id === p.id));
+    const who = x => `${x.name}${x.pending ? ' (noch nicht angemeldet)' : x.host ? ' (Organisator)' : ''}`;
+    return `${pick}<div class="grid">
+    <div class="card"><h3>Admin</h3><p>Das bist du: alle Turniere, alle Organisatoren, Golfplätze anlegen und ändern, diese Admin-Seite.</p><a class="btn sec" href="#/turnier/${esc(vid)}">Turnier verwalten</a></div>
+    <div class="card"><h3>Organisator</h3>${r.ownerId ? `<p>So sieht ${esc(r.owner)} das Turnier: nur die eigenen Turniere, Golfplätze nur zur Auswahl, kein Admin-Bereich.</p><div class="row">${btn('org:' + r.ownerId, `der Organisator ${r.owner}`, '#/turnier/' + vid, 'Turnier ansehen')}${btn('org:' + r.ownerId, `der Organisator ${r.owner}`, '#/turniere', 'Turnierliste')}</div>` : '<p>Dieses Turnier hast du als Admin angelegt. Es gibt keinen Organisator, dessen Ansicht du öffnen kannst.</p>'}</div>
+    <div class="card"><h3>Spieler</h3><p>Die Einladung vor der Anmeldung, so wie sie ein neuer Spieler über den Link sieht:</p>${btn('guest', 'ein Spieler vor der Anmeldung', '#/einladung/' + vd.invite, 'Einladung ansehen')}
+      ${people.length ? `<p style="margin-top:12px">Nach der Anmeldung, mit Flight, Startzeit und Scorekarte:</p><label>Spieler<select data-change="viewPlayer">${people.map(x => opt(x.id, who(x), p.id)).join('')}</select></label>
+      <div class="row">${btn('player:' + p.id, `${p.name} als Spieler`, '#/einladung/' + vd.invite, 'Als Spieler ansehen')}${fl && vd.state !== 'draft' ? btn('player:' + p.id, `${p.name} bei der Scoreeingabe`, '#/f/' + fl.code, `Scorekarte Flight ${vd.round.flights.indexOf(fl) + 1}`) : ''}</div>
+      ${p.pending ? '<p class="mute">Dieser Spieler hat sich noch nicht angemeldet. Er sieht die Einladung erst nach seiner Anmeldung so.</p>' : ''}` : '<p class="mute">Noch ist niemand im Kader.</p>'}</div>
+    <div class="card"><h3>Zuschauer</h3><p>Ohne Anmeldung, über den Live-Link: nur Ranglisten und Teamwertung, ohne Eingabe.</p><div class="row">${btn('guest', 'ein Zuschauer', '#/live/' + vd.code, 'Live-Rangliste')}${many ? btn('guest', 'ein Zuschauer', '#/gesamt/' + vd.code, 'Gesamtwertung') : ''}</div></div></div>`;
+  };
+  const viewLoad = async () => { vd = null; put('#views', views()); if (!vid) return; const x = await api('rounds/' + vid); if (pg !== page) return; vd = x; vp = ''; put('#views', views()); };
   const last = {}, put = (id, h) => { if (last[id] !== h) $(id).innerHTML = last[id] = h; };
   const paint = () => { put('#reports', reports()); put('#open', live()); put('#users', users()); $('#devices').textContent = d.devices === 1 ? 'Nur dieses Gerät ist als Admin angemeldet.' : `${d.devices} Geräte sind als Admin angemeldet.`; };
   const refresh = async () => { const x = await api('admin'); if (pg !== page) return; d = x; paint(); };
   paint();
+  viewLoad().catch(e => put('#views', `<div class="note">${esc(e.message)}</div>`));
   timer = setInterval(() => document.hidden || refresh().catch(() => {}), 8000);
   Object.assign(acts, {
+    viewRound: el => { vid = el.value; viewLoad().catch(e => toast(e.message)); },
+    viewPlayer: el => { vp = el.value; put('#views', views()); },
+    viewOpen: b => { viewSet({ as: b.dataset.as, label: b.dataset.label, back: '#/admin' }); go(b.dataset.to); },
     pin: submit(async f => { await post('pin', { old: f.old.value, new: f.neu.value }); f.reset(); toast('PIN geändert. Andere Geräte wurden abgemeldet.'); await refresh(); }),
     report: async b => { if (b.dataset.do !== 'done' && !confirm('Bild wirklich entfernen?')) return; await post(`reports/${b.dataset.id}/${b.dataset.do}`); await refresh(); },
     others: async () => { await post('logout-others'); await refresh(); toast('Andere Geräte wurden abgemeldet.'); },

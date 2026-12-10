@@ -581,14 +581,14 @@ function phones_online(): array
 function list_rounds(): array
 {
     $me = need_user();
-    $sql = 'SELECT r.id,r.code,r.json,u.name AS owner_name,(SELECT COUNT(*) FROM foremat_squad s WHERE s.round_id=r.id) AS n FROM foremat_rounds r LEFT JOIN foremat_users u ON u.id=r.owner WHERE r.parent IS NULL';
+    $sql = 'SELECT r.id,r.code,r.json,r.owner,u.name AS owner_name,(SELECT COUNT(*) FROM foremat_squad s WHERE s.round_id=r.id) AS n FROM foremat_rounds r LEFT JOIN foremat_users u ON u.id=r.owner WHERE r.parent IS NULL';
     $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND r.owner=? ORDER BY r.created DESC", [$me['id']]);
-    return array_map(function ($r) {
+    return array_map(function ($r) use ($me) {
         $days = days($r['id']);
         $rd = $days[0]['rd'];
         $shown = pick_day($days, false);
         return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'],
-            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'];
+            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner']] : []);
     }, $list);
 }
 
@@ -736,7 +736,9 @@ function invited(string $code): array
 function invited_player(array $r): ?array
 {
     $s = $_SERVER['HTTP_X_PLAYER'] ?? '';
-    $p = $s === '' ? null : row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
+    $v = viewing();
+    if (str_starts_with($v, 'player:')) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND id=?', [root_id($r), substr($v, 7)]); // Vorschau des Admins
+    else $p = $s === '' || $v !== '' ? null : row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
     $u = $p ? null : who(); // der angemeldete Organisator braucht für sein eigenes Turnier keinen zweiten Login
     if ($u && $u['role'] === 'org' && $u['id'] === $r['owner'] && empty($r['rd']['hostOut'])) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $u['email']]);
     if ($p && (string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
@@ -854,7 +856,7 @@ function seen_phone(string $code, string $device): void
 {
     $p = row('SELECT seen FROM foremat_phones WHERE code=? AND device=?', [$code, $device]);
     $few = $p || row('SELECT COUNT(*) AS n FROM foremat_phones WHERE code=?', [$code])['n'] < 50;
-    if ($few && (!$p || $p['seen'] < time() - 15)) put('foremat_phones', ['code' => $code, 'device' => $device], ['seen' => time()]);
+    if ($few && viewing() === '' && (!$p || $p['seen'] < time() - 15)) put('foremat_phones', ['code' => $code, 'device' => $device], ['seen' => time()]);
 }
 
 function live_state(string $id, ?string $flight, int $known = 0): array

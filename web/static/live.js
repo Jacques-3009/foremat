@@ -6,8 +6,8 @@ const MAX_SCORE = 8; // Schläge für ein gestrichenes Loch, wie MAX_SCORE in li
 // mode "tag": genau dieser Turniertag, sonst springt die Zuschauerseite zum aktuellen Tag
 function live(code, pg, mode) {
   let fix = mode === 'korrigieren';
-  const K = 'live:' + code, Q = 'queue:' + code;
-  const queue = load(Q, {});
+  const K = 'live:' + code, Q = view() ? null : 'queue:' + code; // Vorschau des Admins: Eingaben nur auf dieser Seite, nie gespeichert oder später gesendet
+  const queue = Q ? load(Q, {}) : {};
   let st = load(K), tab = null, net = null, hole = null, busy = false, err = '', online = true;
 
   let changed = false, done = false; // Korrektur: etwas geändert / Meldung nach „Fertig“ zeigen
@@ -36,7 +36,7 @@ function live(code, pg, mode) {
         });
         const d = await api(`live/${code}/scores`, { method: 'POST', body: { items, correct: closed() }, player: player() });
         batch.forEach(([k, q]) => { if (queue[k] === q) delete queue[k]; });
-        save(Q, queue);
+        Q && save(Q, queue);
         take(d);
       }
       online = true; err = '';
@@ -57,7 +57,7 @@ function live(code, pg, mode) {
     const k = u.id + '|' + h, prev = queue[k];
     // wird gerade noch die vorige Eingabe gesendet, merken wir uns deren Wert (siehe base in save_scores)
     queue[k] = { strokes: v, t: Date.now(), ...(soft ? { soft } : {}), ...(prev?.sent ? { base: prev.strokes } : prev && 'base' in prev ? { base: prev.base } : {}) };
-    save(Q, queue);
+    Q && save(Q, queue);
     show();
     sync();
   }

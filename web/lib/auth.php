@@ -43,9 +43,30 @@ function who(): ?array
     if (($_SERVER['HTTP_X_TOKEN'] ?? '') === '') return $who = null;
     $s = row('SELECT user_id FROM foremat_sessions WHERE token=? AND created>?', [my_session(), time() - SESSION_DAYS * 86400]);
     if (!$s) return $who = null;
-    if ($s['user_id'] === null) return $who = ['role' => 'admin', 'id' => null, 'name' => 'Admin'];
+    if ($s['user_id'] === null) return $who = ($v = view_as()) === false ? ['role' => 'admin', 'id' => null, 'name' => 'Admin'] : $v;
     $u = row('SELECT id,name,email FROM foremat_users WHERE id=? AND verified=1 AND blocked=0', [$s['user_id']]);
     return $who = $u ? ['role' => 'org'] + $u : null;
+}
+
+/* Vorschau für den Admin: Seiten so laden, wie sie ein Organisator ("org:<id>"), ein Spieler ("player:<id>") oder ein Gast ("guest") sieht.
+   Gilt nur für lesende Anfragen. Rückgabe: der Organisator, null (nicht angemeldet) für Spieler und Gast, false ohne Vorschau. */
+function view_as(): array|null|false
+{
+    $v = $_SERVER['HTTP_X_VIEW_AS'] ?? '';
+    if ($v === '' || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') return false;
+    $GLOBALS['view_as'] = $v;
+    if (str_starts_with($v, 'org:')) {
+        $u = row('SELECT id,name,email FROM foremat_users WHERE id=?', [substr($v, 4)]);
+        return $u ? ['role' => 'org'] + $u : fail(404, 'Diesen Organisator gibt es nicht mehr.');
+    }
+    return null;
+}
+
+/* Läuft gerade eine Vorschau? Dann z. B. kein Handy als verbunden zählen */
+function viewing(): string
+{
+    who();
+    return $GLOBALS['view_as'] ?? '';
 }
 
 function need_user(): array
