@@ -78,6 +78,19 @@ const winners = (b, groups, final, value, noDouble) => {
   const net = rows => `<div><h3>Netto</h3><table>${byClass(rows, groups).map(([t, list]) => `<tbody><tr><th colspan="3">${label(t)}</th></tr>${[...medals(list)].map(([r, m]) => `<tr><td>${medalIcon(m)}</td><td><strong>${esc(r.name)}</strong></td><td class="n">${value(r)}</td></tr>`).join('') || '<tr><td></td><td>–</td><td></td></tr>'}</tbody>`).join('')}</table></div>`;
   return b?.netto || b?.brutto ? `<div class="winners${final ? ' final' : ''}"><h2>${final ? 'Sieger' : 'Es führen'}</h2><div class="grid">${b.brutto ? gross(b.brutto.rows || b.brutto) : ''}${b.netto ? net(b.netto.rows || b.netto) : ''}</div>${noDouble && b.netto && b.brutto ? '<p class="mute" style="margin:10px 0 0">Brutto vor Netto: Bruttosieger bekommen keinen Nettopreis, der Nächste rückt nach.</p>' : ''}</div>` : '';
 };
+// Kennzeichen am Namen: Nettoklasse als farbiger Kreis (A, B, C), Team der Teamwertung als umrandetes Fähnchen
+const classTag = k => k && /[ABC]$/.test(k) ? `<span class="nc nc-${k.slice(-1)}" role="img" title="Netto ${k.slice(-1)}" aria-label="Netto ${k.slice(-1)}">${k.slice(-1)}</span>` : '';
+const cupTag = (t, names) => t == null || !names?.[t] ? '' : `<span class="cupt cup-${t}" title="${esc(names[t])}">⚑ ${esc(names[t])}</span>`;
+const tags = (r, names) => [classTag(r.nc), ...(r.cup || []).map(t => cupTag(t, names))].filter(Boolean).join(' ');
+// Teamwertung (alle Teilnehmer in 2 oder 3 Teams), wie cup_board() in lib/rounds.php
+const CUPSCORE = { avg: 'Durchschnitt je Spieler', sum: 'Summe aller Ergebnisse', drop: 'Summe, das schlechteste Ergebnis je Team ist gestrichen' };
+const cupBoard = (c, final, title = 'Teamwertung') => {
+  if (!c) return '';
+  const stroke = c.type === 'stroke', val = v => v === null ? '–' : stroke ? toPar(v) : String(v).replace('.', ','), top = c.teams.filter(t => t.pos === 1);
+  const names = c.teams.slice().sort((a, b) => a.nr - b.nr).map(t => t.name);
+  return `<h2>${title}</h2>${top.length ? `<div class="winners${final ? ' final' : ''}"><h3>${final ? (top.length > 1 ? 'Siegerteams' : 'Siegerteam') : 'Es führt'}</h3><p>${top.map(t => `${final ? medalIcon(MEDALS[0]) + ' ' : ''}${cupTag(t.nr - 1, names)} <strong>${val(t.value)}</strong>`).join('<br>')}</p></div>` : ''}<p class="mute">${CUPSCORE[c.score]}, ${stroke ? 'Netto zu Par, weniger ist besser' : 'Stableford-Punkte'}</p><table class="rank"><tr><th>Pl.</th><th>Team</th><th class="n">${c.score === 'avg' ? 'Ø' : 'Gesamt'}</th></tr>
+    ${c.teams.map(t => `<tr><td>${t.pos ? `<span class="pos${t.pos === 1 ? ' p1' : ''}">${t.pos}</span>` : '–'}</td><td>${cupTag(t.nr - 1, names)}<br><small class="mute">${t.players.map(p => p.dropped ? `<s>${esc(p.name)} ${val(p.value)}</s> (gestrichen)` : `${esc(p.name)} ${val(p.value)}`).join(', ') || 'noch keine Spieler'}</small></td><td class="n big">${val(t.value)}</td></tr>`).join('')}</table>`;
+};
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 6000); }
@@ -122,7 +135,7 @@ function nav() {
 }
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
-const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, druck: printView };
+const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, kaderliste: squadList, druck: printView };
 const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
@@ -132,7 +145,7 @@ async function route() {
   scrollTo(0, 0);
   nav();
   homeIcon(null);
-  if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
+  if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste', 'kaderliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
   app.innerHTML = '<p class="mute">Wird geladen …</p>';

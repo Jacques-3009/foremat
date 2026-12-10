@@ -287,6 +287,8 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
+            + (isset($rd['groups']) ? ['nc' => $rd['groups'][$us[0]['ids'][0]] ?? null] : []) // Nettoklasse für die Farbe am Namen
+            + (isset($rd['cup']) ? ['cup' => array_values(array_unique(array_filter(array_map(fn($id) => $rd['cup'][(string)$id] ?? null, array_merge(...array_column($us, 'ids'))), fn($t) => $t !== null)))] : [])
             + ($ids ? ['ids' => array_merge(...array_column($us, 'ids'))] : []);
     }
     $rows = rank_classes($rows, $stb);

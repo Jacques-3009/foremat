@@ -115,6 +115,14 @@ button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .winners th{padding:10px 8px 4px;color:var(--navy)}
 .winners tbody td:first-child{width:1%;white-space:nowrap}
 .medal{font-size:1.25em;line-height:1}
+/* Nettoklasse als farbiger Kreis, Team der Teamwertung als umrandetes Fähnchen */
+.nc{display:inline-grid;place-items:center;width:1.45em;height:1.45em;border-radius:50%;color:#fff;font-size:.78em;font-weight:700;vertical-align:.1em;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.nc-A{background:#1565c0}.nc-B{background:#2e7d32}.nc-C{background:#e65100}
+.cupt{display:inline-block;padding:0 .45em;border:2px solid;border-radius:5px;font-size:.78em;font-weight:700;white-space:nowrap;background:#fff;vertical-align:.1em}
+/* Kaderliste: deutliche Trennlinie zwischen den Nettoklassen */
+.squadlist tbody.cls+tbody.cls tr:first-child th,.squadlist tbody.cls+tbody.cls tr:first-child td{border-top:3px solid var(--navy)}
+.squadlist .clshead th{background:var(--sand);text-align:left;font-size:1.02em;padding-top:8px;padding-bottom:8px}
+.cup-0{color:#6a1b9a}.cup-1{color:#c62828}.cup-2{color:#00838f}
 .themebox{margin-top:14px;max-width:360px;background:var(--sand)}
 .themebox b{display:block;background:var(--navy);color:#fff;padding:12px 14px;font:500 18px Alexandria,sans-serif}
 .themebox span{display:block;padding:12px 14px;color:var(--navy);font-weight:600}

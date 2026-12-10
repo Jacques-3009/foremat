@@ -23,16 +23,16 @@ async function printView(pg, id) {
 
   function dayBody(st) {
     const b = st.board;
-    if (b.type === 'match') return table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
+    if (b.type === 'match') return cupBoard(st.cup, st.finished) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
     const side = (key, title) => {
       if (!b[key]) return '';
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
       return classes(title, skins ? b[key].rows : b[key], key === 'netto' && st.groups,
         [['Pl.'], ['Name'], ['Flight', 1], ...(key === 'netto' ? [['Vorgabe', 1]] : []), ['Löcher', 1], ...(stroke ? [['zu Par', 1]] : []), [stroke ? 'Schläge' : skins ? 'Skins' : 'Punkte', 1]],
-        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medal}`, r.flight, ...(key === 'netto' ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
     };
     const typeOf = k => (k === 'brutto' && b.grossType) || b.type;
-    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', 'Brutto') + side('netto', 'Netto') + tieNote(st.tiebreak);
+    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', 'Brutto') + side('netto', 'Netto') + cupBoard(st.cup, st.finished) + tieNote(st.tiebreak);
   }
   function totalBody() {
     const sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort), isStroke = k => total[k].type === 'stroke';
@@ -40,9 +40,9 @@ async function printView(pg, id) {
       const b = total[key];
       if (!b) return '';
       return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1]],
-        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, total.cupNames)} ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
     };
-    return winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + tieNote(total.tiebreak);
+    return winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + tieNote(total.tiebreak);
   }
 
   function show() {
@@ -60,6 +60,33 @@ async function printView(pg, id) {
 }
 
 // Startliste eines Turniertages zum Aushängen, nach Startzeit sortiert. Ohne HCPI und E-Mail: Dafür gilt die Einwilligung der Spieler nicht.
+// Kaderliste: alle Spieler vom besten zum schlechtesten HCPI, getrennt nach Nettoklassen mit Trennlinie, dazu Wertung und Team
+async function squadList(pg, id) {
+  const d = await api('rounds/' + id);
+  if (pg !== page) return;
+  const r = d.round, many = d.days.length > 1, classes = r.netClasses && d.groups, host = d.squad.find(p => p.host);
+  const people = d.squad.filter(p => !(p.host && d.hostOut));
+  const sorted = people.filter(p => !p.pending).sort((a, b) => a.hi - b.hi || byLast(a).localeCompare(byLast(b), 'de'));
+  const open = people.filter(p => p.pending);
+  // Abschnitte in der Reihenfolge der Ranglisten: Damen A bis C, Herren A bis C, gemeinsam A bis C
+  const parts = classes ? ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N'].map(k => [k, sorted.filter(p => d.groups.map[p.id] === k)]).filter(x => x[1].length) : [['', sorted]];
+  const one = v => (v < 0 ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ','); // HCPI immer mit Nachkommastelle
+  const how = !classes ? 'Ohne Nettoklassen: alle Spieler in einer Liste.' : r.netLimits ? `Feste HCPI-Grenzen: Netto A bis ${one(r.netLimits[0])}${r.netLimits[1] !== undefined ? `, Netto B bis ${one(r.netLimits[1])}` : ''}, wer genau auf der Grenze liegt, gehört zur besseren Klasse.`
+    : (r.netCount || 3) === 1 ? 'Eine Nettoklasse: alle Spieler spielen in Netto A.' : `Automatisch: ${(r.netCount || 3) === 2 ? 'zwei' : 'drei'} etwa gleich große Gruppen nach HCPI, gleicher HCPI immer in derselben Klasse.`;
+  let nr = 0;
+  const row = p => `<tr><td class="n">${++nr}</td><td><strong>${esc(byLast(p))}</strong>${p.host ? ' <small class="mute">Organisator</small>' : ''}</td><td class="n">${p.pending ? '–' : one(p.hi)}</td><td>${p.pending ? '–' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${classes ? `<td>${classTag(d.groups.map[p.id]) || '–'}</td>` : ''}${d.cup ? `<td>${cupTag(d.cup.map[p.id], d.cup.names) || '–'}</td>` : ''}</tr>`;
+  const cols = 4 + !!classes + !!d.cup;
+  const head = `<tr><th class="n">Nr.</th><th>Name</th><th class="n">HCPI</th><th>Wertung</th>${classes ? '<th>Klasse</th>' : ''}${d.cup ? '<th>Team</th>' : ''}</tr>`;
+  Theme.apply(r.theme);
+  draw(`<div class="noprint"><h1>Kaderliste</h1>${people.length ? '' : '<p>Noch ist niemand im Kader.</p>'}<div class="row">${people.length ? '<button data-act="print">Als PDF speichern oder drucken</button>' : ''}<a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${people.length ? printHelp : ''}</div>
+  ${people.length ? `<article class="sheet"><header class="sheethead"><div><h1>${esc(r.name)}</h1><h2>Kaderliste nach HCPI</h2><p>${many ? `${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `${fdate(r.date)}, ${esc(r.course.name)}`}<br>${people.length} Spieler${host ? `<br>Organisator: ${esc(host.name)}` : ''}</p></div>${logoImg(r.logo)}</header>
+    <p>${how}</p>
+    <table class="squadlist"><thead>${head}</thead>${parts.map(([k, list]) => `<tbody class="cls">${k ? `<tr class="clshead"><th colspan="${cols}">${classTag(k)} ${esc(d.groups.labels[k] || '')}, ${list.length} Spieler</th></tr>` : ''}${list.map(row).join('')}</tbody>`).join('')}
+    ${open.length ? `<tbody class="cls"><tr class="clshead"><th colspan="${cols}">Noch ohne HCPI, meldet sich per Link an</th></tr>${open.map(row).join('')}</tbody>` : ''}</table>
+    ${d.cup ? `<p class="mute" style="margin-top:12px">Teams: ${d.cup.names.map((n, i) => `${cupTag(i, d.cup.names)} ${Object.values(d.cup.map).filter(t => t === i).length} Spieler`).join(', ')}</p>` : ''}</article>` : ''}`);
+  acts.print = () => printPage(`${r.name} Kaderliste`);
+}
+
 async function startList(pg, id) {
   const d = await api('rounds/' + id);
   if (pg !== page) return;
