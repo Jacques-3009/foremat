@@ -169,6 +169,38 @@ async function roundView(pg, id) {
   const teeFor = p => { const ts = d.round.course.tees; return (ts.find(t => t.gender === p.gender && t.name.toLowerCase() === (p.gender === 'W' ? 'rot' : 'gelb')) || ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0]).id; };
   const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, time: f.time, start: f.start, players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team })) })); dirty = false; };
   const free = () => d.squad.filter(p => !(p.host && d.hostOut) && !flights.some(f => f.players.some(x => x.id === p.id)));
+  // Verteilt die Spieler auf die freien Plätze (slots: freie Plätze je Flight) so, dass sich möglichst wenige schon an anderen Tagen im selben Flight trafen.
+  // Ohne andere Tage bleibt die bisherige Reihenfolge. Ergebnis: neue Spieler je Flight und die Zahl der Paarungen, die sich wiederholen.
+  const mix = (rest, slots) => {
+    const met = new Map(), key = (a, b) => a < b ? a + ' ' + b : b + ' ' + a, seen = (a, b) => met.get(key(a, b)) || 0;
+    for (const f of d.met || []) for (const a of f) for (const b of f) if (a < b) met.set(key(a, b), seen(a, b) + 1);
+    const fixed = flights.map(f => f.players.map(x => x.id)).concat(slots.slice(flights.length).map(() => []));
+    // Wiederholungen in Flight i mit den neuen Spielern g: jedes Paar, an dem ein neuer Spieler beteiligt ist; mehrfache Treffen zählen stärker
+    const cost = (g, i, f = x => x ** 2) => { const all = fixed[i].concat(g); let s = 0; all.forEach((a, x) => all.slice(x + 1).forEach(b => { if (x >= fixed[i].length || all.indexOf(b) >= fixed[i].length) s += f(seen(a, b)); })); return s; };
+    const total = (gs, f) => gs.reduce((s, g, i) => s + cost(g, i, f), 0);
+    const build = order => {
+      const gs = slots.map(() => []);
+      for (const p of order) {
+        let best = -1, bc = Infinity;
+        slots.forEach((n, i) => { if (gs[i].length >= n) return; const c = fixed[i].concat(gs[i]).reduce((s, b) => s + seen(p, b) ** 2, 0); if (c < bc) { bc = c; best = i; } });
+        gs[best].push(p);
+      }
+      for (let better = true; better;) { // tauschen, solange es Wiederholungen spart
+        better = false;
+        for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) for (let x = 0; x < gs[i].length; x++) for (let y = 0; y < gs[j].length; y++) {
+          const a = gs[i][x], b = gs[j][y], gi = gs[i].map(v => v === a ? b : v), gj = gs[j].map(v => v === b ? a : v);
+          if (cost(gi, i) + cost(gj, j) < cost(gs[i], i) + cost(gs[j], j)) { gs[i] = gi; gs[j] = gj; better = true; }
+        }
+      }
+      return gs;
+    };
+    let groups = build(rest), score = total(groups);
+    for (let k = 0; k < 30 && score > 0; k++) { // mehrere Anläufe in zufälliger Reihenfolge, der beste gewinnt
+      const order = rest.slice().sort(() => Math.random() - .5), gs = build(order), s = total(gs);
+      if (s < score) { groups = gs; score = s; }
+    }
+    return { groups, repeats: total(groups, x => x ? 1 : 0) };
+  };
   const place = (pid, f) => f.players.push({ id: pid, tee: teeFor(person(pid)), team: d.round.teamSize === 4 || f.players.length < 2 ? 1 : 2 });
   const move = (pid, label, cur) => `<select aria-label="${label}" data-change="move" data-p="${pid}">${opt('', cur < 0 ? 'Flight wählen' : 'nicht eingeteilt', '')}${flights.map((f, i) => f.players.length < 4 || i === cur ? opt(i, 'Flight ' + (i + 1), cur) : '').join('')}${opt('neu', 'neuer Flight', '')}</select>`;
 
@@ -218,7 +250,7 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
     return `<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
-    ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span></span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
+    ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span></span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
     ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span></span>
       <select aria-label="Abschlag für ${esc(p.name)}" data-change="tee" data-i="${i}" data-j="${j}">${tees.map(t => opt(t.id, teeTitle(t), x.tee)).join('')}</select>
       ${teams() ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}</div>`).join('')}
@@ -289,7 +321,18 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
       dirty = true;
       show();
     },
-    auto: () => { free().forEach(p => { let f = flights.find(f => f.players.length < 4); if (!f) flights.push(f = { players: [] }); place(p.id, f); }); dirty = true; show(); },
+    auto: () => {
+      const rest = free().map(p => p.id), slots = flights.map(f => 4 - f.players.length);
+      // neue Flights: Teams zu zweit füllen Viererflights, sonst möglichst gleich groß (13 Spieler: 4, 3, 3, 3 statt 4, 4, 4, 1)
+      const n = rest.length - slots.reduce((a, b) => a + b, 0), k = Math.ceil(n / 4);
+      if (teams()) for (let m = n; m > 0; m -= 4) slots.push(Math.min(4, m));
+      else for (let i = 0; i < k; i++) slots.push(Math.floor(n / k) + (i < n % k ? 1 : 0));
+      while (flights.length < slots.length) flights.push({ players: [] });
+      const { groups, repeats } = mix(rest, slots);
+      groups.forEach((g, i) => g.forEach(pid => place(pid, flights[i])));
+      dirty = true; show();
+      if (d.met?.length) toast(repeats ? `Neu gemischt. ${repeats} ${repeats > 1 ? 'Paarungen ließen' : 'Paarung ließ'} sich nicht vermeiden.` : 'Neu gemischt: Niemand spielt noch einmal mit denselben Partnern.');
+    },
     // ohne Neuzeichnen, sonst springt der Cursor beim Tippen der Uhrzeit weg
     time: el => { const i = +el.dataset.i; flights[i].time = el.value && el.value !== plan(i).time ? el.value : null; dirty = true; draw.last = null; app.querySelector('.savebar').hidden = false; const b = app.querySelector('[data-act=start]'); if (b) b.disabled = true; },
     from: el => { const i = +el.dataset.i; flights[i].start = +el.value === plan(i).tee ? null : +el.value; dirty = true; show(); },

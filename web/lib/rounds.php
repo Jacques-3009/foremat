@@ -600,7 +600,9 @@ function show_round(string $id): array
     $days = days($root);
     $nr = array_search($id, array_column($days, 'id'), true);
     $prev = $nr > 0 ? array_map(fn($f) => array_column($f['players'], 'id'), $days[$nr - 1]['rd']['flights']) : [];
-    return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'all' => state_all($days), 'groups' => net_groups($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host'])), 'hostOut' => !empty($rd['hostOut']),
+    $met = []; // Flights der anderen Tage, damit "Automatisch verteilen" neue Zusammensetzungen bildet
+    foreach ($days as $x) if ($x['id'] !== $id) foreach ($x['rd']['flights'] as $f) $met[] = array_column($f['players'], 'id');
+    return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'met' => $met, 'all' => state_all($days), 'groups' => net_groups($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host'])), 'hostOut' => !empty($rd['hostOut']),
         'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']),
         'code' => $r['code'], 'invite' => array_column($days, 'invite', 'id')[$root], 'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
