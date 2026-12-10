@@ -17,7 +17,7 @@ function live(code, pg, mode) {
   const player = () => st?.invite ? load('player:' + st.invite, '') : '';
   // Ist das Ergebnis gespeichert, zählt nur der Stand vom Server, nicht eine ältere Eingabe auf diesem Handy
   const val = (u, h) => { const q = !locked() && queue[u.id + '|' + h]; return q ? q.strokes : u.scores[h] ?? null; };
-  const take = d => { if (!d.same) st = d; else if (st) st.user = d.user; save(K, st); };
+  const take = d => { if (!d.same) st = d; else if (st) st.user = d.user; save(K, st); if (!d.same) remember(d.manage, d.name); };
   const poll = () => api(`live/${code}?v=${st?.version || 0}&d=${device}`, { player: player() });
 
   async function sync() {

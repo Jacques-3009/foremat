@@ -121,6 +121,7 @@ button.next{width:100%;min-height:56px;margin-top:16px;font-size:19px}
 .cupt{display:inline-block;padding:0 .45em;border:2px solid;border-radius:5px;font-size:.78em;font-weight:700;white-space:nowrap;background:#fff;vertical-align:.1em}
 /* Kaderliste: deutliche Trennlinie zwischen den Nettoklassen */
 .squadlist tbody.cls+tbody.cls tr:first-child th,.squadlist tbody.cls+tbody.cls tr:first-child td{border-top:3px solid var(--navy)}
+#nav a.home{font-weight:800}
 #viewbar{position:sticky;top:0;z-index:50;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;background:#fff3cd;color:#5b4300;border-bottom:2px solid #f2b705;padding:8px 14px;font-size:15px}
 #viewbar[hidden]{display:none}
 #viewbar button{padding:6px 12px;min-height:0}

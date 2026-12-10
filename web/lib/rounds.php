@@ -873,6 +873,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
+    if ($m = manage_of($r)) $out['manage'] = $m;
     if (count($days) > 1) $out += ['days' => day_list($days), 'shown' => pick_day($days, false)['code'], 'nr' => array_search($id, array_column($days, 'id'), true) + 1];
     if (!$rd['started']) return $out + ['starts' => array_map(fn($i) => start_of($rd, $i), array_keys($rd['flights'])), 'lineup' => array_map(fn($f) => array_map(display_name(...), $f['players']), $rd['flights'])];
     $units = build_units($rd);
@@ -1006,12 +1007,19 @@ function totals(array $days): array
     return $out;
 }
 
+/* Darf der Angemeldete dieses Turnier verwalten? Dann bekommt er dessen Id für den HOME-Knopf */
+function manage_of(array $r): ?string
+{
+    $u = who();
+    return $u && ($u['role'] === 'admin' || $u['id'] === $r['owner']) ? $r['id'] : null;
+}
+
 function total_state(string $id): array
 {
     $r = get_round($id);
     $days = days(root_id($r));
     $state = state_all($days);
-    return ['name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'icon' => $days[0]['rd']['icon'] ?? null, 'theme' => $days[0]['rd']['theme'] ?? null, 'host' => host_of($r['owner']), 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
+    return ['manage' => manage_of($r), 'name' => $days[0]['rd']['name'], 'logo' => $days[0]['rd']['logo'] ?? null, 'icon' => $days[0]['rd']['icon'] ?? null, 'theme' => $days[0]['rd']['theme'] ?? null, 'host' => host_of($r['owner']), 'state' => $state, 'days' => day_list($days), 'live' => $state === 'live' ? pick_day($days, false)['code'] : null] + totals($days);
 }
 
 // ---------- Ergebnis speichern und bestätigen ----------

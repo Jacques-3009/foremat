@@ -188,6 +188,7 @@ async function roundForm(pg, id, add = false) {
 async function roundView(pg, id) {
   let d = await api('rounds/' + id), flights = [], dirty = false, edit = null;
   if (pg !== page) return;
+  remember(id, d.round.name); // für HOME und das Foremat-Logo
   const fmt = () => me.formats[d.round.format], teams = () => fmt().team && d.round.teamSize !== 4;
   const person = pid => d.squad.find(p => p.id === pid);
   const pTags = p => [classTag(d.round.netClasses && d.groups?.map[p.id]), cupTag(d.cup?.map[p.id], d.cup?.names)].filter(Boolean).join(' ');
@@ -333,8 +334,8 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
     },
     reopen: step('reopen'),
     resetScores: step('reset', `Alle Scores und Scorekarten ${many() ? `von Tag ${d.nr}` : 'dieses Turniers'} löschen und ${many() ? 'den Tag' : 'das Turnier'} wieder auf „in Vorbereitung“ setzen? Kader, Flights und Einstellungen bleiben erhalten. Das lässt sich nicht rückgängig machen.`),
-    remove: async () => { if (confirm(`„${d.round.name}“ mit Kader und allen Scores endgültig löschen?`)) { await api('rounds/' + d.root, { method: 'DELETE' }); location.hash = '#/turniere'; } },
-    removeDay: async () => { if (confirm(`Tag ${d.nr} mit Flights und Scores endgültig löschen?`)) { await api('rounds/' + id, { method: 'DELETE' }); location.hash = '#/turnier/' + d.root; } },
+    remove: async () => { if (confirm(`„${d.round.name}“ mit Kader und allen Scores endgültig löschen?`)) { await api('rounds/' + d.root, { method: 'DELETE' }); localStorage.removeItem('cur'); location.hash = '#/turniere'; } },
+    removeDay: async () => { if (confirm(`Tag ${d.nr} mit Flights und Scores endgültig löschen?`)) { await api('rounds/' + id, { method: 'DELETE' }); save('cur', { id: d.root, name: d.round.name }); location.hash = '#/turnier/' + d.root; } },
     takePrev: () => { flights = d.prev.map(() => ({ players: [] })); d.prev.forEach((ids, i) => ids.filter(x => person(x) && !out(person(x))).forEach(p => place(p, flights[i]))); flights = flights.filter(f => f.players.length); dirty = true; show(); },
     move: el => {
       const pid = el.dataset.p, v = el.value;
@@ -419,7 +420,7 @@ function totalView(pg, code) {
     ${byClass(b.rows, side === 'netto' && d.groups).map(([t, rows, won = side === 'netto' ? medals(rows) : gold(rows)]) => `${t ? `<h2 class="cls">${esc(t)}</h2>` : ''}<div class="scroll"><table class="rank"><tr><th>Pl.</th><th>Name</th>${b.days.map(n => `<th class="n">Tag ${n}</th>`).join('')}<th class="n">Gesamt</th></tr>
       ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${tags(r, d.cupNames)} ${medalIcon(won.get(r))}</td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td></tr>`).join('')}</table></div>`).join('')}${cupBoard(d.cup, d.state === 'done', 'Teamwertung gesamt')}${tieNote(d.tiebreak)}`}${reportLink(code)}`);
   }
-  const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); } catch (e) { err = e.message; } if (pg === page) show(); };
+  const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); remember(d.manage, d.name); } catch (e) { err = e.message; } if (pg === page) show(); };
   acts.net = b => { net = b.dataset.v; show(); };
   show();
   refresh();

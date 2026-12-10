@@ -12,6 +12,9 @@ let me = {}, timer = null, S = null, page = 0, acts = {};
 const view = () => { try { return JSON.parse(sessionStorage.getItem('view')); } catch { return null; } };
 const viewSet = v => { try { v ? sessionStorage.setItem('view', JSON.stringify(v)) : sessionStorage.removeItem('view'); } catch { /* Speicher gesperrt */ } };
 
+// HOME-Knopf: merkt sich das Turnier, das der Organisator zuletzt angesehen hat
+const remember = (id, name) => { const c = load('cur', null); if (id && (c?.id !== id || c.name !== name)) { save('cur', { id, name }); nav(); } };
+
 // ---------- Hilfen ----------
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
 async function api(path, { method = 'GET', body, player } = {}) {
@@ -135,7 +138,13 @@ function draw(html) {
 // ---------- Navigation ----------
 function nav() {
   const h = location.hash, link = (to, t, ...on) => `<a href="${to}"${[to, ...on].some(x => h.startsWith(x)) ? ' class="on" aria-current="page"' : ''}>${t}</a>`;
-  $('#nav').innerHTML = (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', '#/turnier', '#/bearbeiten', '#/tag') + link('#/neu', 'Neues Turnier') +
+  // HOME: das zuletzt geöffnete Turnier, auch über das Foremat-Logo erreichbar
+  const cur = me.role ? load('cur', null) : null, short = t => t.length > 22 ? t.slice(0, 21) + '…' : t;
+  $('.brand').href = cur ? '#/turnier/' + cur.id : me.role ? '#/turniere' : '#/';
+  $('.brand').title = cur ? 'Zur Turnierseite: ' + cur.name : '';
+  const here = cur && ['turnier', 'bearbeiten', 'tag', 'kaderliste', 'startliste', 'druck'].some(x => h === `#/${x}/${cur.id}`);
+  const home = cur ? `<a class="home${here ? ' on' : ''}" href="#/turnier/${esc(cur.id)}" title="Zur Turnierseite: ${esc(cur.name)}"${here ? ' aria-current="page"' : ''}><span aria-hidden="true">⌂</span> ${esc(short(cur.name))}</a>` : '';
+  $('#nav').innerHTML = home + (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', ...(cur ? [] : ['#/turnier', '#/bearbeiten', '#/tag'])) + link('#/neu', 'Neues Turnier') +
     (me.role === 'admin' ? link('#/plaetze', 'Golfplätze', '#/platz') : link('#/konto', 'Konto')) + (view() ? '<button data-act="viewEnd">Vorschau beenden</button>' : '<button data-act="logout">Abmelden</button>');
   $('#nav').hidden = !me.role;
   // Hinweisband während der Vorschau
@@ -152,7 +161,7 @@ const ADMIN = { plaetze: courses, platz: courseForm };
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';
-  acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); me = {}; go('#/'); }, again: route,
+  acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); localStorage.removeItem('cur'); me = {}; go('#/'); }, again: route,
     viewEnd: () => { const back = view()?.back || '#/admin'; viewSet(null); location.hash === back ? route() : go(back); } };
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   if (a === 'admin' && view()) viewSet(null); // zurück im Admin-Bereich: Vorschau aus
@@ -173,6 +182,7 @@ async function route() {
     const v = USER[a] || (me.role === 'admin' && ADMIN[a]) || home;
     await v(id, b);
   } catch (e) {
+    if (e.status === 404 && load('cur', null)?.id === b) { localStorage.removeItem('cur'); nav(); } // Turnier gibt es nicht mehr
     if (id === page) app.innerHTML = `<div class="note">${esc(e.message)}</div><button data-act="again">Erneut versuchen</button>`;
   }
 }
