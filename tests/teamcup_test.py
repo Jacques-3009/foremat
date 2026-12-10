@@ -54,8 +54,8 @@ for fmt, extra in CASES:
     day = {x: y for x, y in dict(date='2027-07-01', course=cid, format=f, scoring=sc, allowance=al, time='10:00', gap=10, startTee=1, **{x: y for x, y in extra.items() if x != 'scoring'}).items() if y is not None}
     for n, score in ((3, 'avg'), (2, 'sum'), (3, 'drop')):
         k += 1
-        names = ['Blau', 'Rot', 'Grün'][:n] if score != 'sum' else ['', 'Rot']
-        body = dict(name=f'T {fmt}{extra} {n}{score}', teamCup=n, teamScore=score, teamNames=names, **(dict(days=[day, dict(day, date='2027-07-02')]) if multi else day))
+        cols = ['gelb', 'schwarz', 'weiss'][:n] if score != 'sum' else []  # sum: Standardfarben
+        body = dict(name=f'T {fmt}{extra} {n}{score}', teamCup=n, teamScore=score, teamColors=cols, **(dict(days=[day, dict(day, date='2027-07-02')]) if multi else day))
         r = call('rounds', body, A)
         if 'ERR' in r: fails.append((fmt, extra, n, score, 'anlegen', r)); continue
         rid = r['id']
@@ -64,7 +64,7 @@ for fmt, extra in CASES:
         byname = {p['first']: p['id'] for p in g['squad']}
         got = [g['cup']['map'][byname[f'P{i:02d}']] for i in range(12)] if g.get('cup') else None
         check(got == SNAKE[n], fmt, extra, n, 'Verteilung', got)
-        want_names = [x or f'Team {i + 1}' for i, x in enumerate(names)]
+        want_names = [dict(name='Team ' + dict(gelb='Gelb', schwarz='Schwarz', weiss='Weiß', blau='Blau', rot='Rot', gruen='Grün')[c], color=c) for c in (cols or ['blau', 'rot', 'gruen'])[:n]]
         check(g['cup'] and g['cup']['names'] == want_names, fmt, extra, 'Namen', g.get('cup', {}).get('names'))
         ids = [byname[f'P{i:02d}'] for i in range(12)]
         fl = [dict(players=[dict(id=x) for x in ids[j:j + 4]]) for j in range(0, 12, 4)]
@@ -115,7 +115,7 @@ for fmt, extra in CASES:
 
 # ungültige Eingaben, Ausschalten
 bad = dict(name='Falsch', date='2027-07-01', course=cid, format='stableford', scoring='stableford', allowance=100)
-for cfg in (dict(teamCup=4), dict(teamCup=2, teamScore='max'), dict(teamCup=2, teamNames=['x' * 40])):
+for cfg in (dict(teamCup=4), dict(teamCup=2, teamScore='max'), dict(teamCup=2, teamColors=['lila', 'lila']), dict(teamCup=3, teamColors=['blau', 'braun'])):
     check(call('rounds', dict(bad, **cfg), A).get('ERR') == 422, 'ungültig angenommen', cfg)
 r = call('rounds', dict(bad, teamCup=2), A)['id']
 check(call('rounds/' + r, t=A)['cup'] is None or call('rounds/' + r, t=A)['cup']['map'] == {}, 'leerer Kader')
