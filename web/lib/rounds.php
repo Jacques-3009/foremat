@@ -556,8 +556,13 @@ function save_flights(string $id, array $d): never
 function set_state(string $id, string $what): never
 {
     if ($what === 'start') later(fn() => push_started($id));
-    change_round($id, function ($rd) use ($what) {
+    change_round($id, function ($rd) use ($what, $id) {
         $was = state_of($rd);
+        if ($what === 'reset' && $was !== 'draft') { // Testergebnisse weg, Kader, Flights und Einstellungen bleiben
+            run('DELETE FROM foremat_scores WHERE round_id=?', [$id]);
+            run('DELETE FROM foremat_cards WHERE round_id=?', [$id]);
+            return ['started' => false, 'finished' => false] + $rd;
+        }
         if ($what === 'start' && $was === 'draft') return ['started' => true] + $rd; // save_round prüft die Aufstellung
         if ($what === 'finish' && $was === 'live') return ['finished' => true] + $rd;
         if ($what === 'reopen' && $was === 'done') return ['finished' => false] + $rd;

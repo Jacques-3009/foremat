@@ -64,3 +64,4 @@ Benachrichtigungen in allen Spielformen: siehe Kopf von `tests/push_formats_test
 Vorbereitete Spieler (nur Name, Rest per Anmeldung): `python tests/prepared_test.py` gegen einen frischen Testserver
 Nettoklassen (Anzahl, feste Grenzen): `python tests/netclass_test.py` gegen einen frischen Testserver
 Teamwertung (2 oder 3 Teams nach HCPI): `python tests/teamcup_test.py` gegen einen frischen Testserver
+Ergebnisse zurücksetzen: `python tests/reset_test.py` gegen einen frischen Testserver
