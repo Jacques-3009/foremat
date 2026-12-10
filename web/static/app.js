@@ -21,6 +21,30 @@ async function api(path, { method = 'GET', body, player } = {}) {
   if (r.ok && d) return d;
   throw new ApiError(d?.detail || 'Der Server antwortet nicht richtig. Bitte noch einmal versuchen.', r.ok ? 500 : r.status);
 }
+/* Symbol für den Home-Bildschirm. iPhone/iPad: Das Symbol soll das Turnier öffnen, es hat dort einen eigenen Speicher und kennt die zuletzt geöffneten Turniere nicht.
+   Hat das Turnier ein Logo, nehmen iPhone und Android das Symbol und den Namen des Turniers. Die Turnierseiten rufen das nach dem Laden mit icon und name auf. */
+function homeIcon(icon, name) {
+  const [, a = '', b = ''] = location.hash.split('/'), page = ['einladung', 'f', 'live', 'gesamt', 'turnier'].includes(a) && /^\w{4,20}$/.test(b);
+  const set = (sel, attr, v) => { const el = $(sel); if (el.getAttribute(attr) !== v) el.setAttribute(attr, v); };
+  icon = page && /^\w{16}$/.test(icon || '') ? icon : null;
+  set('link[rel=manifest]', 'href', page && (icon || 'standalone' in navigator) ? `api.php?p=manifest/${a}-${b}${icon ? '-' + icon : ''}` : 'static/manifest.json');
+  set('link[rel=apple-touch-icon]', 'href', icon ? `api.php?p=logo/${icon}` : 'static/icon-apple.png');
+  set('meta[name=apple-mobile-web-app-title]', 'content', icon && name ? name.slice(0, 45) : 'Foremat');
+}
+
+/* Quadratisches Symbol aus dem Logo: weißer Grund, Logo mittig mit Rand, damit Android es auch rund zuschneiden kann. Ergebnis: PNG als Base64 */
+async function makeIcon(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const c = document.createElement('canvas'), x = c.getContext('2d'), n = 512, k = n * .8 / Math.hypot(img.naturalWidth, img.naturalHeight); // ganz im Kreis mit 80 % Durchmesser, den Android sicher zeigt
+  c.width = c.height = n;
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, n, n);
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(img, (n - img.naturalWidth * k) / 2, (n - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+  return c.toDataURL('image/png').split(',')[1];
+}
+
 const logoImg = (logo, cls = '') => logo ? `<img class="tlogo ${cls}" src="api.php?p=logo/${esc(logo)}" alt="Logo des Turniers">` : '';
 const photoImg = (photo, cls = '') => photo ? `<img class="photo ${cls}" src="api.php?p=logo/${esc(photo)}" alt="">` : '';
 const hostLine = h => h ? `<p class="host">${photoImg(h.photo)}<span>Organisator<br><strong>${esc(h.name)}</strong></span></p>` : '';
@@ -107,8 +131,7 @@ async function route() {
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
   scrollTo(0, 0);
   nav();
-  // iPhone/iPad: Das Symbol auf dem Home-Bildschirm soll das Turnier öffnen. Es hat dort einen eigenen Speicher und kennt die zuletzt geöffneten Turniere nicht.
-  if ('standalone' in navigator) $('link[rel=manifest]').href = ['einladung', 'f', 'live', 'gesamt', 'turnier'].includes(a) && /^\w{4,20}$/.test(b) ? `api.php?p=manifest/${a}-${b}` : 'static/manifest.json';
+  homeIcon(null);
   if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
   if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());

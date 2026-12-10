@@ -153,7 +153,7 @@ async function roundForm(pg, id, add = false) {
       });
       if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
       const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
-      if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1] }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
+      if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1], icon: logo ? await makeIcon(logo).catch(() => null) : null }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
   });
@@ -232,7 +232,11 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
 
   function show() {
     const r = d.round, st = d.state;
-    Theme.apply(r.theme);
+    Theme.apply(r.theme); homeIcon(r.icon, r.name);
+    if (r.logo && !r.icon && !show.icon) { // Turniere mit Logo aus der Zeit vor den Turniersymbolen bekommen ihr Symbol nachträglich
+      show.icon = true;
+      makeIcon('api.php?p=logo/' + r.logo).then(icon => post(`rounds/${id}/logo`, { icon, theme: r.theme || null })).catch(() => {});
+    }
     draw(`${logoImg(r.logo)}<div class="row between"><h1>${esc(r.name)}</h1>${badge(d)}</div>${dayTabs(d.days, id, x => `#/turnier/${x.id}`)}<p>${many() ? `<strong>Tag ${d.nr} von ${d.days.length}</strong>, ` : ''}${fdate(r.date)}${startText(d.days[d.nr - 1].start, ', Start ')}, ${esc(r.course.name)}, ${esc(fmt().name)}${r.teamSize ? ` im ${r.teamSize}er-Team` : ''}${r.scoring === 'match' ? ' als Lochspiel' : ''}${fmt().gross ? '' : `, ${r.allowance} % Vorgabenanteil`}</p>
     <div class="row">${st === 'draft' ? `<button class="start" data-act="start" data-wait${dirty ? ' disabled' : ''}>${dayName()} starten</button>` : `<a class="btn" href="#/live/${d.code}">Rangliste</a>`}${st === 'live' ? '<button class="sec" data-act="finish" data-wait>' + dayName() + ' beenden</button>' : st === 'done' ? '<button class="sec" data-act="reopen" data-wait>Wieder öffnen</button>' : ''}${many() && d.all !== 'draft' ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}${d.all !== 'draft' ? `<a class="btn sec" href="#/druck/${id}">PDF / Drucken</a>` : ''}<a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><a class="btn sec" href="#/tag/${id}">Tag hinzufügen</a>${many() && id !== d.root ? `<button class="del" data-act="removeDay">Tag ${d.nr} löschen</button>` : ''}<button class="del" data-act="remove">${many() ? 'Ganzes Turnier löschen' : 'Löschen'}</button></div>
     ${st === 'draft' && d.problem && d.squad.length ? `<p class="mute" style="margin-top:12px">Vor dem Start: ${esc(d.problem)}</p>` : ''}
@@ -337,7 +341,7 @@ function totalView(pg, code) {
   let d = load(K), net = null, err = '';
   function show() {
     if (!d) return draw(`<h1>Gesamtwertung</h1><p>${esc(err || 'Wird geladen …')}</p>`);
-    Theme.apply(d.theme);
+    Theme.apply(d.theme); homeIcon(d.icon, d.name);
     const side = d[net] ? net : d.netto ? 'netto' : 'brutto', b = d[side], stroke = b?.type === 'stroke';
     const cell = (r, n) => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : stroke ? shots(r.shots[n], r.days[n]) : r.days[n], sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort);
     draw(`${logoImg(d.logo)}${dayTabs(d.days, 'total', x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${hostLine(d.host)}${err ? `<div class="note">${esc(err)}</div>` : ''}
@@ -399,7 +403,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (push === 'on') (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription().then(s => tellPush(s, { on: true })).catch(() => {}); // hält Zeitzone und Adresse aktuell
     if (pg === page) show();
   };
-  const show = () => { Theme.apply(d.theme); draw(head() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     join: submit(async f => {

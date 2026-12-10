@@ -154,10 +154,15 @@ function handle(string $method, string $a, string $b, string $c): never
             add_report($b, body());
         case 'GET tick': // für einen Zeitdienst, der Foremat alle paar Minuten aufruft: Erinnerungen laufen nach jeder Antwort mit
             out(['ok' => true]);
-        case 'GET manifest/*': // iPhone: Symbol auf dem Home-Bildschirm öffnet genau diese Seite
-            $go = preg_match('/^(einladung|f|live|gesamt|turnier)-([A-Za-z0-9]{4,20})$/D', $b, $m) ? "./#/$m[1]/$m[2]" : fail(404, 'Nicht gefunden.');
+        case 'GET manifest/*': // Symbol auf dem Home-Bildschirm öffnet genau diese Seite, mit dem Symbol des Turniers, wenn es ein Logo hat
+            $go = preg_match('/^(einladung|f|live|gesamt|turnier)-([A-Za-z0-9]{4,20})(?:-([A-Za-z0-9]{16}))?$/D', $b, $m) ? "./#/$m[1]/$m[2]" : fail(404, 'Nicht gefunden.');
+            $own = isset($m[3]) ? row("SELECT round_id FROM foremat_logos WHERE logo=? AND round_id LIKE 'icon-%'", [$m[3]]) : null;
+            $name = $own ? row('SELECT json FROM foremat_rounds WHERE id=?', [substr($own['round_id'], 5)]) : null;
+            $name = $name ? mb_substr(json_decode($name['json'], true)['name'], 0, 45) : null;
+            $icons = $own ? [['src' => "api.php?p=logo/$m[3]", 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'], ['src' => "api.php?p=logo/$m[3]", 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable']]
+                : array_map(fn($n) => ['src' => "static/icon-$n.png", 'sizes' => "{$n}x$n", 'type' => 'image/png'], [192, 512]);
             header('Content-Type: application/manifest+json');
-            out(['id' => "./?$b", 'start_url' => $go, 'scope' => './', 'icons' => array_map(fn($n) => ['src' => "static/icon-$n.png", 'sizes' => "{$n}x$n", 'type' => 'image/png'], [192, 512])] + json_decode(file_get_contents(__DIR__ . '/static/manifest.json'), true));
+            out(['id' => "./?$b", 'start_url' => $go, 'scope' => './', 'icons' => $icons] + ($name ? ['name' => $name, 'short_name' => mb_strlen($name) <= 15 ? $name : 'Foremat'] : []) + json_decode(file_get_contents(__DIR__ . '/static/manifest.json'), true));
         case 'GET total/*':
             out(total_state(resolve($b)[0]));
         case 'GET live/*':
