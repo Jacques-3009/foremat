@@ -100,19 +100,21 @@ async function startList(pg, id) {
     const mates = x.players.filter(q => q.team === p.team), nr = [...new Set(x.players.map(q => q.team))].indexOf(p.team);
     return mates[0] === p ? `<td class="n" rowspan="${mates.length}">${x.units[nr] ? hcp(x.units[nr].ph) : '–'}</td>` : '';
   };
-  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td><strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong> ${marks(p)}</td>${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
+  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td>${classes && d.groups.map[p.id] ? classTag(d.groups.map[p.id]) + ' ' : ''}<strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong> ${marks(p)}</td>${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
   // Nettoklasse und Team der Teamwertung, mit Erklärung über der Liste
-  const classes = r.netClasses && d.groups, marks = p => [classes ? classTag(d.groups.map[p.id]) : '', d.cup ? cupTag(d.cup.map[p.id], d.cup.names) : ''].filter(Boolean).join(' ');
+  const classes = r.netClasses && d.groups, marks = p => d.cup ? cupTag(d.cup.map[p.id], d.cup.names) : '';
   const legend = () => classes || d.cup ? `<p class="marks">${classes ? Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([k, t]) => `<span class="m">${classTag(k)} ${esc(t)}</span>`).join(' ') : ''}${classes && d.cup ? '<br>' : ''}${d.cup ? `Teamwertung: ${d.cup.names.map((n, i) => cupTag(i, d.cup.names)).join(' ')}` : ''}</p>` : '';
   // Startliste als Text für die WhatsApp-Gruppe: Namen, Flights und Startzeiten, wie auf dem Ausdruck ohne Vorgaben
-  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return [q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
-  // Kennzeichen im WhatsApp-Text: (A, Team Gelb)
-  const waMarks = p => { const k = classes && d.groups.map[p.id], t = d.cup && d.cup.names[d.cup.map[p.id]]; const m = [k ? k.slice(-1) : '', t ? t.name : ''].filter(Boolean); return m.length ? ` (${m.join(', ')})` : ''; };
-  const waLegend = () => classes ? '\n' + Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([, t]) => t).join(', ') : '';
+  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return waPre(p) + [q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
+  // Kennzeichen im WhatsApp-Text: 🔵 A  Anna Müller · Team Gelb, dann ein Spieler je Zeile
+  const DOT = { A: '🔵', B: '🟢', C: '🟠' }, waLines = !!(classes || d.cup);
+  const waPre = p => { const k = classes && d.groups.map[p.id]; return k ? `${DOT[k.slice(-1)] || ''} ${k.slice(-1)}  ` : ''; };
+  const waMarks = p => { const t = d.cup && d.cup.names[d.cup.map[p.id]]; return t ? ` · ${t.name}` : ''; };
+  const waLegend = () => classes ? '\n' + Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([k, t]) => `${DOT[k.slice(-1)] || ''} ${t}`).join('\n') : '';
   const waText = () => `⛳ *Startliste: ${r.name}*${many ? ` (Tag ${d.nr})` : ''}
 📅 ${fdate(r.date)}, ${r.course.name}${waLegend()}
 
-${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${teams ? [...new Set(x.players.map(p => p.team))].map(t => `Team ${t}: ${x.players.filter(p => p.team === t).map(full).join(', ')}`).join(r.scoring === 'match' ? '\ngegen ' : '\n') : x.players.map(full).join(', ')}`).join('\n\n')}
+${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${teams ? [...new Set(x.players.map(p => p.team))].map(t => `Team ${t}:${waLines ? '\n' : ' '}${x.players.filter(p => p.team === t).map(full).join(waLines ? '\n' : ', ')}`).join(r.scoring === 'match' ? '\ngegen ' : '\n') : x.players.map(full).join(waLines ? '\n' : ', ')}`).join('\n\n')}
 
 Bitte seid rechtzeitig an eurem Tee. Mit eingeschalteten Benachrichtigungen erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start:
 ${shareLink('e', d.invite)}`;
