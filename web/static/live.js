@@ -93,13 +93,13 @@ function live(code, pg, mode) {
     const lens = [...new Map(st.units.filter(u => u.lengths[hole]).map(u => [u.tee, u.lengths[hole]]))];
     return `<div class="holes">${order().map(x => `<button data-act="hole" data-h="${x}" data-key="h${x}" aria-label="Loch ${x + 1}, Par ${st.course.holes[x].par}${full(x) ? ', eingetragen' : ''}" ${x === hole ? 'aria-current="true"' : ''} class="${full(x) ? 'full' : ''}"><span>${x + 1}<small>Par ${st.course.holes[x].par}</small></span></button>`).join('')}</div>
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
-      <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${esc(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
+      <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${teeLabel(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
     ${st.units.map(u => {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
-      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? esc(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
+      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? teeLabel(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : `${h.par}<small>Par</small>` : v === 0 ? `${MAX_SCORE}×` : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
     ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par gespielt? Tippe auf die Zahl in der Mitte. Sonst passe die Schläge mit + und − an. Wer noch offen ist, bekommt beim Eintragen des Lochs Par. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.</p>`}`;
