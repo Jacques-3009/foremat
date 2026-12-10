@@ -105,9 +105,12 @@ async function startList(pg, id) {
   const classes = r.netClasses && d.groups, marks = p => [classes ? classTag(d.groups.map[p.id]) : '', d.cup ? cupTag(d.cup.map[p.id], d.cup.names) : ''].filter(Boolean).join(' ');
   const legend = () => classes || d.cup ? `<p class="marks">${classes ? Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([k, t]) => `<span class="m">${classTag(k)} ${esc(t)}</span>`).join(' ') : ''}${classes && d.cup ? '<br>' : ''}${d.cup ? `Teamwertung: ${d.cup.names.map((n, i) => cupTag(i, d.cup.names)).join(' ')}` : ''}</p>` : '';
   // Startliste als Text für die WhatsApp-Gruppe: Namen, Flights und Startzeiten, wie auf dem Ausdruck ohne Vorgaben
-  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return [q.first, q.last].filter(Boolean).join(' '); };
+  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return [q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
+  // Kennzeichen im WhatsApp-Text: (A, Team Gelb)
+  const waMarks = p => { const k = classes && d.groups.map[p.id], t = d.cup && d.cup.names[d.cup.map[p.id]]; const m = [k ? k.slice(-1) : '', t ? t.name : ''].filter(Boolean); return m.length ? ` (${m.join(', ')})` : ''; };
+  const waLegend = () => classes ? '\n' + Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([, t]) => t).join(', ') : '';
   const waText = () => `⛳ *Startliste: ${r.name}*${many ? ` (Tag ${d.nr})` : ''}
-📅 ${fdate(r.date)}, ${r.course.name}
+📅 ${fdate(r.date)}, ${r.course.name}${waLegend()}
 
 ${list.map(x => `*Flight ${x.nr}*${startText(x.start, ', ')}\n${teams ? [...new Set(x.players.map(p => p.team))].map(t => `Team ${t}: ${x.players.filter(p => p.team === t).map(full).join(', ')}`).join(r.scoring === 'match' ? '\ngegen ' : '\n') : x.players.map(full).join(', ')}`).join('\n\n')}
 
