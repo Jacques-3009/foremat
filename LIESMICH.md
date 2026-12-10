@@ -62,3 +62,4 @@ Spieler schalten sie auf ihrer Einladungsseite ein. Der Server verschickt sie se
 Die Erinnerung vor dem Start wird bei jedem Aufruf der App geprüft, höchstens einmal je Minute. Damit sie auch kommt, wenn gerade niemand Foremat offen hat, ruft ein Zeitdienst alle 5 Minuten `https://foremat.de/api.php?p=tick` auf.
 Benachrichtigungen in allen Spielformen: siehe Kopf von `tests/push_formats_test.py`
 Vorbereitete Spieler (nur Name, Rest per Anmeldung): `python tests/prepared_test.py` gegen einen frischen Testserver
+Nettoklassen (Anzahl, feste Grenzen): `python tests/netclass_test.py` gegen einen frischen Testserver

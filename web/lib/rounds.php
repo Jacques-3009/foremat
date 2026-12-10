@@ -123,6 +123,15 @@ function settings(array $d, ?array $old = null): array
         'hostOut' => $old['hostOut'] ?? false, // Organisator steht im Kader, spielt aber nicht mit
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
+    // Nettoklassen: 1 bis 3 (nur A, A/B, A/B/C). netLimits null = automatisch gleich große Gruppen, sonst die oberen HCPI-Grenzen von A (und B)
+    $rd['netCount'] = choice($d['netCount'] ?? $old['netCount'] ?? 3, [1, 2, 3], 'Anzahl der Nettoklassen');
+    $lim = array_key_exists('netLimits', $d) ? $d['netLimits'] : $old['netLimits'] ?? null;
+    if ($lim !== null) {
+        $lim = array_map(hcpi(...), is_array($lim) && array_is_list($lim) && count($lim) === $rd['netCount'] - 1 ? $lim : fail(422, FIELD . 'HCPI-Grenzen der Nettoklassen'));
+        foreach ($lim as $i => $v) if ($i && $v <= $lim[$i - 1]) fail(422, 'Die HCPI-Grenze für Netto B muss höher sein als die für Netto A.');
+        if (!$lim) $lim = null; // eine Klasse braucht keine Grenze
+    }
+    $rd['netLimits'] = $lim;
     $rd['grossJoint'] = (bool)($d['grossJoint'] ?? $old['grossJoint'] ?? false); // ebenso für Brutto
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
     $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
@@ -154,7 +163,7 @@ function clock(mixed $v): ?string
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $me = need_user();
     $old = null;
@@ -188,7 +197,7 @@ function add_day(string $id, array $d): never
         $root = my_round(root_id(my_round($id)), true);
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
-        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
         $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -203,7 +212,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -797,6 +806,8 @@ function live_state(string $id, ?string $flight, int $known = 0): array
 function net_groups(array $days, array $squad = []): ?array
 {
     ['netClasses' => $classes, 'netJoint' => $joint] = $days[0]['rd'];
+    $count = $days[0]['rd']['netCount'] ?? 3;
+    $lim = $days[0]['rd']['netLimits'] ?? null;
     if (!$classes && !$joint) return null;
     $people = [];
     foreach ($days as $d) {
@@ -812,13 +823,19 @@ function net_groups(array $days, array $squad = []): ?array
         sort($sorted);
         $range = [];
         foreach ($hi as $id => $v) {
-            $k = $g . 'ABC'[intdiv(3 * array_search($v, $sorted, true), count($sorted))];
+            // feste Grenzen: A bis einschließlich Grenze 1, B bis Grenze 2, Rest C; sonst gleich große Gruppen, gleicher HCPI immer in dieselbe Klasse
+            $i = $lim ? count(array_filter($lim, fn($l) => $v > $l + 1e-9)) : intdiv($count * array_search($v, $sorted, true), count($sorted));
+            $k = $g . 'ABC'[$i];
             $map[$id] = $k;
             $range[$k][] = $v;
         }
         ksort($range);
         foreach ($range as $k => $v) {
-            $labels[$k] = ['' => '', 'W' => 'Damen ', 'M' => 'Herren '][$g] . 'Netto ' . substr($k, -1) . ' (HCPI ' . fmt_hcp(min($v)) . (min($v) === max($v) ? '' : ' bis ' . fmt_hcp(max($v))) . ')';
+            $i = strpos('ABC', substr($k, -1));
+            $one = fn($x) => ($x < 0 ? '+' : '') . number_format(abs($x), 1, ',', ''); // Grenzen immer mit Nachkommastelle: 12,0
+            $span = !$lim ? fmt_hcp(min($v)) . (min($v) === max($v) ? '' : ' bis ' . fmt_hcp(max($v)))
+                : ($i === 0 ? 'bis ' . $one($lim[0]) : (isset($lim[$i]) ? $one($lim[$i - 1] + .1) . ' bis ' . $one($lim[$i]) : 'ab ' . $one($lim[$i - 1] + .1)));
+            $labels[$k] = ['' => '', 'W' => 'Damen ', 'M' => 'Herren '][$g] . 'Netto ' . substr($k, -1) . " (HCPI $span)";
         }
     }
     return ['map' => $map, 'labels' => $labels];

@@ -69,11 +69,11 @@ async function roundForm(pg, id, add = false) {
   const plus = date => { const d = new Date(date + 'T12:00'); d.setDate(d.getDate() + 1); return isNaN(d) ? '' : d.toISOString().slice(0, 10); };
   const fromRound = r => ({ date: r.date, country: r.course.country, course: r.course.id, format: r.format, scoring: r.scoring, teamSize: r.teamSize, allowance: r.allowance, holes: r.holes, counts: r.counts, time: r.time || '', gap: r.gap ?? 10, startTee: r.startTee || 1 });
   if (old) {
-    S = { name: old.round.name, logo: old.round.logo, netClasses: !!old.round.netClasses, netJoint: old.round.netJoint ?? !!old.round.netClasses, grossJoint: !!old.round.grossJoint, noDouble: !!old.round.noDouble, tiebreak: old.round.tiebreak || '', days: [fromRound(old.round)] };
+    S = { name: old.round.name, logo: old.round.logo, netClasses: !!old.round.netClasses, netJoint: old.round.netJoint ?? !!old.round.netClasses, netCount: old.round.netCount || 3, netLimits: old.round.netLimits?.map(v => (v < 0 ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',')) || null, grossJoint: !!old.round.grossJoint, noDouble: !!old.round.noDouble, tiebreak: old.round.tiebreak || '', days: [fromRound(old.round)] };
     if (add) S.days[0].date = plus(old.days.at(-1).date);
   } else {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
-    S = { name: '', netClasses: false, netJoint: false, grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'mixed', teamSize: null, allowance: 95, holes: 'all', counts: true, time: '', gap: 10, startTee: 1 }] };
+    S = { name: '', netClasses: false, netJoint: false, netCount: 3, netLimits: null, grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', scoring: 'mixed', teamSize: null, allowance: 95, holes: 'all', counts: true, time: '', gap: 10, startTee: 1 }] };
   }
   const asHost = fresh && me.role === 'org'; // der Organisator ist immer der erste Spieler im Kader
   if (asHost) Object.assign(S, { plays: true, hi: hcp(me.profile.hi), gender: me.profile.gender || '' });
@@ -119,11 +119,22 @@ async function roundForm(pg, id, add = false) {
     <div class="row"><label>${logo || (logo === undefined && S.logo) ? 'Anderes Logo wählen' : 'Logo wählen (freiwillig)'}<input type="file" accept="image/*" data-change="logo"></label>${logo || (logo === undefined && S.logo) ? '<button class="del" data-act="noLogo">Logo entfernen</button>' : ''}</div>
     ${hasLogo() ? `<div class="row" style="align-items:flex-end">${theme ? `<label>Hauptfarbe<input type="color" data-change="color" data-k="main" value="${esc(theme.main)}"></label><label>Helle Flächen<input type="color" data-change="color" data-k="soft" value="${esc(theme.soft)}"></label>` : ''}<button class="sec" data-act="${theme ? 'plain' : 'colorful'}">${theme ? 'Standardfarben verwenden' : 'Eigene Farben wählen'}</button></div>
     ${theme ? `<div class="themebox" style="--navy:${Theme.readable(theme.main)};--sand:${Theme.tint(theme.soft, .89)}"><b>${esc(S.name || 'Dein Turnier')}</b><span>So sehen die Farben aus</span></div>` : ''}` : ''}</div>
-    <h2>Wertung</h2><div class="grid">${gross ? joint('grossJoint', 'Brutto') : ''}${net ? joint('netJoint', 'Netto') : ''}<label>Bei Gleichstand<select data-b="tiebreak">${opt('hard', 'Stechen: schwerste Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('last', 'Stechen: letzte Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('', 'kein Stechen, Platz wird geteilt', S.tiebreak)}</select></label></div>${net ? `<label class="check" style="margin-top:12px"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Netto A, B und C</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI automatisch in drei gleich große Gruppen${S.netJoint ? ', Damen und Herren gemeinsam' : ', für Damen und Herren jeweils einzeln'}. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>` : ''}${net && gross ? `<label class="check"><input type="checkbox" data-change="noDouble"${S.noDouble ? ' checked' : ''}><span><strong>Brutto vor Netto:</strong> Wer Brutto gewinnt, bekommt keinen Nettopreis. In der Siegerübersicht rückt der Nächste nach.</span></label>` : ''}`}
+    <h2>Wertung</h2><div class="grid">${gross ? joint('grossJoint', 'Brutto') : ''}${net ? joint('netJoint', 'Netto') : ''}<label>Bei Gleichstand<select data-b="tiebreak">${opt('hard', 'Stechen: schwerste Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('last', 'Stechen: letzte Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('', 'kein Stechen, Platz wird geteilt', S.tiebreak)}</select></label></div>${net ? `<label class="check" style="margin-top:12px"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Nettoklassen</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI ein${S.netJoint ? ', Damen und Herren gemeinsam' : ', für Damen und Herren jeweils einzeln'}. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>${S.netClasses ? netBox() : ''}` : ''}${net && gross ? `<label class="check"><input type="checkbox" data-change="noDouble"${S.noDouble ? ' checked' : ''}><span><strong>Brutto vor Netto:</strong> Wer Brutto gewinnt, bekommt keinen Nettopreis. In der Siegerübersicht rückt der Nächste nach.</span></label>` : ''}`}
     ${S.days.map(dayFields).join('')}
     <p style="margin-top:12px">${me.role === 'admin' ? 'Ein Golfplatz fehlt? <a href="#/platz/neu">Golfplatz anlegen</a>' : `Ein Golfplatz fehlt? Neue Plätze legt der Admin an. Schreib eine E-Mail an <a href="${esc(ask)}">${esc(me.adminMail)}</a>, am besten mit Scorekarte und Vorgabentabelle.`}</p>
     <div class="row" style="margin-top:28px"><button data-act="save" data-wait>${add ? 'Tag hinzufügen' : edit ? 'Änderungen speichern' : 'Turnier anlegen'}</button><a class="btn sec" href="#/${id ? 'turnier/' + id : 'turniere'}">Abbrechen</a></div>`);
   }
+  // Nettoklassen: Anzahl und wahlweise feste HCPI-Grenzen
+  const netBox = () => `<div class="card sand"><div class="grid small"><label>Anzahl der Klassen<select data-change="netCount">${opt(1, 'nur Netto A', S.netCount)}${opt(2, 'Netto A und B', S.netCount)}${opt(3, 'Netto A, B und C', S.netCount)}</select></label>
+    ${S.netCount > 1 ? `<label>Einteilung<select data-change="netMode">${opt('', 'automatisch, gleich große Gruppen', S.netLimits ? '1' : '')}${opt('1', 'feste HCPI-Grenzen', S.netLimits ? '1' : '')}</select></label>` : ''}
+    ${S.netLimits ? S.netLimits.map((v, i) => `<label>Netto ${'AB'[i]} bis HCPI<input data-change="netLimit" data-i="${i}" placeholder="${['z. B. 12,0', 'z. B. 24,0'][i]}" value="${esc(v)}" autocomplete="off"></label>`).join('') : ''}</div>
+    <p class="mute" style="margin-top:8px">${S.netCount === 1 ? 'Alle Spieler spielen in einer Nettoklasse, sinnvoll bei wenigen Teilnehmern.' : S.netLimits ? `Wer genau auf der Grenze liegt, gehört zur besseren Klasse. Beispiel: Netto A bis 12,0, dann spielt HCPI 12,0 in A und 12,1 in B.${S.netJoint ? '' : ' Die Grenzen gelten für Damen und Herren.'}` : `Foremat bildet ${S.netCount === 2 ? 'zwei' : 'drei'} etwa gleich große Gruppen. Spieler mit gleichem HCPI kommen immer in dieselbe Klasse.`}</p></div>`;
+  const netLimits = () => {
+    if (!S.netClasses || !S.netLimits) return null;
+    const v = S.netLimits.map(num);
+    if (v.some(x => x === null || Number.isNaN(x))) throw new Error('Bitte trag die HCPI-Grenzen der Nettoklassen ein.');
+    return v;
+  };
   const on = fn => el => { const d = S.days[el.dataset.i]; fn(d, el.value, el); show(); };
   Object.assign(acts, {
     logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l.data; theme = l.theme; recolor = true; show(); } } catch (e) { toast(e.message); } },
@@ -133,6 +144,9 @@ async function roundForm(pg, id, add = false) {
     colorful: () => { theme = { main: '#00375d', soft: '#eae1c8' }; recolor = true; show(); },
     plays: el => { S.plays = el.checked; show(); },
     net: el => { S.netClasses = el.checked; show(); },
+    netCount: el => { S.netCount = +el.value; if (S.netLimits) S.netLimits = S.netLimits.concat(['', '']).slice(0, S.netCount - 1); if (S.netCount === 1) S.netLimits = null; show(); },
+    netMode: el => { S.netLimits = el.value ? Array(S.netCount - 1).fill('') : null; show(); },
+    netLimit: el => { S.netLimits[el.dataset.i] = el.value; },
     noDouble: el => { S.noDouble = el.checked; },
     joint: el => { S[el.dataset.k] = !!el.value; show(); },
     count: el => { const n = +el.value; while (S.days.length < n) { const last = S.days.at(-1); S.days.push({ ...last, date: plus(last.date) }); } S.days.length = n; show(); },
@@ -152,7 +166,7 @@ async function roundForm(pg, id, add = false) {
         return { date: d.date, course: d.course, format: d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts, time: d.time, gap: +d.gap, startTee: +d.startTee };
       });
       if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
-      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
+      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
       if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1], icon: logo ? await makeIcon(logo).catch(() => null) : null }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
