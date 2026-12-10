@@ -63,6 +63,7 @@ function db(): PDO
     if ($schema < 8) upgrade_8($db);
     if ($schema < 9) upgrade_9($db);
     if ($schema < 10) upgrade_10($db);
+    if ($schema < 11) upgrade_11($db);
     return $db;
 }
 
@@ -212,6 +213,17 @@ function upgrade_10(PDO $db): void
         }
     }
     $db->exec("UPDATE foremat_meta SET v='10' WHERE k='schema'");
+}
+
+/* Version 11: pending = 1, wenn der Organisator nur den Namen eingetragen hat; HCPI und Wertung ergänzt der Spieler bei seiner Anmeldung */
+function upgrade_11(PDO $db): void
+{
+    try {
+        $db->exec('ALTER TABLE foremat_squad ADD COLUMN pending SMALLINT');
+    } catch (PDOException $e) {
+        if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+    }
+    $db->exec("UPDATE foremat_meta SET v='11' WHERE k='schema'");
 }
 
 function run(string $sql, array $args = []): PDOStatement

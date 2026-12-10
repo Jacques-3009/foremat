@@ -288,6 +288,9 @@ function send_logo(string $logo): never
 function check_ready(array $rd): void
 {
     if (!$rd['flights']) fail(422, 'Bitte teile zuerst Spieler aus dem Kader in Flights ein.');
+    $ids = array_merge(...array_map(fn($f) => array_column($f['players'], 'id'), $rd['flights']));
+    $open = rows('SELECT name FROM foremat_squad WHERE pending=1 AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids);
+    if ($open) fail(422, 'Bei ' . implode(', ', array_column($open, 'name')) . ' fehlen noch HCPI und Wertung. Sie ergänzen das bei der Anmeldung über den Einladungslink, oder du trägst es unter „Ändern“ selbst ein.');
     $fmt = FORMATS[$rd['format']];
     foreach ($rd['flights'] as $i => $f) {
         $nr = 'Flight ' . ($i + 1);
@@ -393,8 +396,8 @@ function squad(string $id): array
     $host = host_mail($id);
     $list = array_map(function ($p) use ($host) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
-        return ['hi' => (float)$p['hi'], 'host' => $host !== null && $p['email'] === $host] + $p;
-    }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,created FROM foremat_squad WHERE round_id=?', [$id]));
+        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host] + $p;
+    }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
 }
@@ -459,7 +462,9 @@ function save_player(string $id, array $d): never
     $id = root_id(my_round($id));
     tx(function () use ($id, $d) {
         my_round($id, true);
-        $p = player_fields($d);
+        $later = trim((string)(is_scalar($d['hi'] ?? null) ? $d['hi'] : '')) === ''; // ohne HCPI: Spieler ergänzt HCPI und Wertung bei seiner Anmeldung
+        $p = $later ? ['hi' => 54.0, 'gender' => 'M'] + player_fields(['hi' => 54, 'gender' => 'M'] + $d) : player_fields($d);
+        $p['pending'] = $later ? 1 : 0;
         $mail = trim((string)(is_string($d['email'] ?? null) ? $d['email'] : '')) === '' ? null : email($d['email']);
         $pid = ident($d['id'] ?? null);
         if (!$pid) {
@@ -467,12 +472,13 @@ function save_player(string $id, array $d): never
             return;
         }
         $old = row('SELECT id,email FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id]) ?? fail(404, 'Spieler nicht gefunden.');
+        if ($later && $old['email'] !== null && $old['email'] === host_mail($id)) fail(422, FIELD . 'HCPI');
         if ($old['email'] !== null && $old['email'] === host_mail($id)) {
             $mail = $old['email']; // daran erkennt Foremat den Organisator
             run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$p['hi'], $p['gender'], $mail]);
         }
         if ($mail && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $pid])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
-        run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=? WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, $pid]);
+        run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, pending=? WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, $p['pending'], $pid]);
         sync_days($id, fn($rd) => sync_player($rd, $pid, $p));
     });
     out(['ok' => true]);
@@ -659,7 +665,7 @@ function join_round(string $code, array $d): never
     $hi = hcpi($d['hi'] ?? null);
     $try = throttle("join:{$r['id']}:$mail", 8, 900);
     $old = row('SELECT * FROM foremat_squad WHERE round_id=? AND email=?', [$r['id'], $mail]);
-    if ($old) {
+    if ($old && !$old['pending']) {
         if (abs((float)$old['hi'] - $hi) > .01) fail(403, 'Diese E-Mail-Adresse ist schon angemeldet, aber mit einem anderen HCPI. Gib den HCPI von deiner Anmeldung ein oder frag den Organisator.');
         forgive($try);
         out(['secret' => $old['secret']]);
@@ -674,9 +680,26 @@ function join_round(string $code, array $d): never
     $new = null;
     tx(function () use ($r, $p, $mail, &$new) {
         get_round($r['id'], true); // Sperre gegen doppelte Anmeldung
-        $new = add_player($r['id'], $p + ['terms' => time()], $mail);
+        $new = prepared($r['id'], $p, $mail);
+        if (!$new) {
+            $new = add_player($r['id'], $p + ['terms' => time()], $mail);
+            return;
+        }
+        // Der Organisator hat den Spieler schon mit Namen eingetragen: nur die fehlenden Angaben ergänzen, Flight und Abschlag passen sich an
+        run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, terms=?, pending=0 WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, time(), $new['id']]);
+        sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
     out(['secret' => $new['secret']]);
+}
+
+/* Vom Organisator vorbereiteter Eintrag für diesen Spieler: gleiche E-Mail-Adresse oder gleicher Name ohne E-Mail-Adresse, HCPI fehlt noch */
+function prepared(string $root, array $p, string $mail): ?array
+{
+    $key = fn($x) => strtr(preg_replace('/[^a-z0-9]+/', '', name_key($x)), ['ae' => 'a', 'oe' => 'o', 'ue' => 'u']); // Müller = Mueller = MÜLLER, Weiß = Weiss
+    foreach (rows('SELECT id,secret,name,first_name AS first,last_name AS last,email FROM foremat_squad WHERE round_id=? AND pending=1 ORDER BY created', [$root]) as $x) {
+        if ($x['email'] === $mail || $x['email'] === null && $key($x) === $key($p)) return $x;
+    }
+    return null;
 }
 
 /* Spieler aktualisiert vor dem Start seinen HCPI oder meldet sich ab. */
@@ -778,6 +801,7 @@ function net_groups(array $days, array $squad = []): ?array
         foreach ($d['rd']['flights'] as $f) foreach ($f['players'] as $p) $people[$p['id']] ??= $p;
     }
     if (!$people) $people = array_column($squad, null, 'id'); // noch keine Flights: Vorschau aus dem Kader
+    $people = array_diff_key($people, array_flip(array_column(array_filter($squad, fn($p) => $p['pending'] ?? false), 'id'))); // HCPI fehlt noch
     if (!$classes) return ['map' => array_fill_keys(array_keys($people), 'N'), 'labels' => ['N' => '']];
     $map = $labels = [];
     foreach ($joint ? [''] : ['W', 'M'] as $g) {
