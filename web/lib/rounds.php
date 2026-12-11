@@ -78,7 +78,7 @@ function pick_day(array $days, bool $player): array
 function day_list(array $days): array
 {
     return array_map(fn($d, $i) => ['id' => $d['id'], 'nr' => $i + 1, 'code' => $d['code'], 'date' => $d['rd']['date'], 'state' => state_of($d['rd']), 'course' => $d['rd']['course']['name'], 'start' => start_of($d['rd']),
-        'format' => FORMATS[$d['rd']['format']]['name'], 'counts' => $d['rd']['counts'] ?? false], $days, array_keys($days));
+        'format' => format_name($d['rd']), 'formatKey' => $d['rd']['variant'] ?? $d['rd']['format'], 'formatBase' => $d['rd']['format'], 'counts' => $d['rd']['counts'] ?? false], $days, array_keys($days));
 }
 
 function delete_round(string $id): void
@@ -110,8 +110,18 @@ function default_team(array $rd, int $i): int
 
 function settings(array $d, ?array $old = null): array
 {
-    $format = is_string($d['format'] ?? null) && isset(FORMATS[$d['format']]) ? $d['format'] : fail(422, 'Bitte eine Spielform wählen.');
+    // Spielform: fest programmiert oder eine eigene des Admins, die nach einer festen rechnet
+    $key = is_string($d['format'] ?? null) ? $d['format'] : '';
+    $was = $old ? $old['variant'] ?? $old['format'] : null;
+    $e = format_entry($key) ?? (isset(FORMATS[$key]) ? ['key' => $key, 'base' => $key, 'custom' => false, 'off' => false] // vorbereitete Spielformen, im Formular ausgeblendet
+        : ($key === $was ? ['key' => $key, 'base' => $old['format'], 'custom' => false, 'off' => false] : fail(422, 'Bitte eine Spielform wählen.'))); // bisherige Spielform bleibt, auch wenn es sie nicht mehr gibt
+    if ($e['off'] && $key !== $was) fail(422, 'Diese Spielform ist abgeschaltet. Bitte eine andere wählen.');
+    $format = $e['base'];
     $fmt = FORMATS[$format];
+    if (!empty($e['custom'])) {
+        if ($e['scoring']) $fmt['scoring'] = $e['scoring'];
+        if ($e['teamSize']) $fmt['sizes'] = [$e['teamSize'] => $fmt['sizes'][$e['teamSize']]];
+    }
     $cid = is_string($d['course'] ?? null) ? $d['course'] : '';
     $course = get_course($cid) ?? ($old && $old['course']['id'] === $cid ? $old['course'] : fail(422, 'Bitte einen Golfplatz wählen.'));
     if (!preg_match('/^\d{4}-\d\d-\d\d$/D', is_string($d['date'] ?? null) ? $d['date'] : '')) fail(422, FIELD . 'Datum');
@@ -122,6 +132,8 @@ function settings(array $d, ?array $old = null): array
         'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null, 'icon' => $old['icon'] ?? null, 'theme' => $old['theme'] ?? null,
         'hostOut' => $old['hostOut'] ?? false, // Organisator steht im Kader, spielt aber nicht mit
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
+    if (!empty($e['custom'])) $rd += ['variant' => $e['key'], 'formatName' => $e['name'], 'formatInfo' => $e['info']];
+    elseif ($old && $key === $was && isset($old['variant'])) $rd += array_intersect_key($old, ['variant' => 1, 'formatName' => 1, 'formatInfo' => 1]); // gelöschte eigene Spielform bleibt im Turnier
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
     // Nettoklassen: 1 bis 3 (nur A, A/B, A/B/C). netLimits null = automatisch gleich große Gruppen, sonst die oberen HCPI-Grenzen von A (und B)
     $rd['netCount'] = choice($d['netCount'] ?? $old['netCount'] ?? 3, [1, 2, 3], 'Anzahl der Nettoklassen');
@@ -587,7 +599,7 @@ function list_rounds(): array
         $days = days($r['id']);
         $rd = $days[0]['rd'];
         $shown = pick_day($days, false);
-        return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => FORMATS[$rd['format']]['name'],
+        return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd),
             'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner']] : []);
     }, $list);
 }
@@ -751,7 +763,7 @@ function invite_state(array $root, ?array $p): array
     $r = pick_day($days, true);
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
-    $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => FORMATS[$rd['format']]['name'], 'info' => FORMATS[$rd['format']]['info'],
+    $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
@@ -870,7 +882,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $c = $rd['course'];
     $days = days(root_id($r));
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
-        'format' => FORMATS[$rd['format']]['name'] . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
+        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if ($m = manage_of($r)) $out['manage'] = $m;

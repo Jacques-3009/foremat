@@ -111,7 +111,7 @@ async function admin(pg) {
     <td class="n"><button class="link" data-act="user" data-id="${u.id}" data-do="${+u.blocked || !+u.verified ? 'unblock' : 'block'}">${+u.blocked ? 'Entsperren' : +u.verified ? 'Sperren' : 'Freischalten'}</button> <button class="link" data-act="reset" data-id="${u.id}">Passwort-Link</button> <button class="link red" data-act="user" data-id="${u.id}" data-do="delete">Löschen</button></td></tr>`).join('')}</table></div>` : '<p>Noch hat sich niemand registriert.</p>';
   const reports = () => d.reports.length ? `<h2>Gemeldete Inhalte (${d.reports.length})</h2>${d.reports.map(r => `<div class="card"><h3>${esc(r.reason)}</h3><p>${esc(r.name)}, Organisator: ${esc(r.organizer)}, gemeldet am ${new Date(r.created * 1000).toLocaleString('de-DE')}${r.message ? `<br>„${esc(r.message)}“` : ''}${r.email ? `<br>Rückfragen: <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ''}</p>
     <div class="row">${logoImg(r.logo, 'small')}${photoImg(r.photo, 'large')}</div><div class="row" style="margin-top:12px"><a class="btn sec" href="#/turnier/${esc(r.round_id)}">Turnier ansehen</a>${r.logo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="logo">Logo entfernen</button>` : ''}${r.photo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="photo">Profilbild entfernen</button>` : ''}<button data-act="report" data-id="${r.id}" data-do="done">Erledigt</button></div></div>`).join('')}` : '';
-  app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Neues Turnier anlegen</a></div>
+  app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Neues Turnier anlegen</a><a class="btn sec" href="#/spielformen">Spielformen</a></div>
   <p style="margin-top:14px"><a href="#/turniere">${count(d.rounds.length, 'Turnier', 'Turniere')}</a> und <a href="#/plaetze">${count(d.courses, 'Golfplatz', 'Golfplätze')}</a> gespeichert.</p>
   <div id="reports"></div><h2>Offene Turniere</h2><div id="open">${live()}</div>
   <h2>Ansichten der Rollen</h2><p>Öffne ein Turnier so, wie es der Organisator, ein Spieler oder ein Zuschauer sieht. In der Vorschau wird nichts gespeichert, oben steht ein Hinweis mit „Vorschau beenden“.</p><div id="views"></div>
@@ -199,4 +199,58 @@ async function admin(pg) {
       el.value = '';
     },
   });
+}
+
+// ---------- Spielformen (Admin) ----------
+// Kategorien zuordnen, an- und abschalten, eigene Spielformen auf Basis einer fest programmierten anlegen
+const SCORING_NAMES = { mixed: 'Brutto Schläge, Netto Stableford', stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' };
+async function formatsPage(pg) {
+  let st = await api('formats');
+  if (pg !== page) return;
+  let form = null; // null = zu, sonst die bearbeitete eigene Spielform
+  const blank = () => ({ id: null, name: '', cat: 'fun', base: 'both', info: '', allowance: st.base.both.allowance, teamSize: null, scoring: null, off: false });
+  const cfg = list => ({ builtin: Object.fromEntries(list.filter(e => !e.custom).map(e => [e.key, { cat: e.cat, off: e.off }])), custom: list.filter(e => e.custom) });
+  const store = async list => { st = await post('formats', cfg(list)); show(); };
+  const baseName = k => st.base[k]?.name || k;
+  const row = e => `<tr><td><strong>${esc(e.name)}</strong>${e.custom ? ` <small class="mute">eigene, rechnet wie ${esc(baseName(e.base))}${e.teamSize ? `, ${e.teamSize}er-Team` : ''}</small>` : ''}</td>
+    <td><select aria-label="Kategorie für ${esc(e.name)}" data-change="fcat" data-k="${esc(e.key)}">${Object.entries(st.cats).map(([k, t]) => opt(k, t, e.cat)).join('')}</select></td>
+    <td><label class="check" style="margin:0"><input type="checkbox" data-change="fon" data-k="${esc(e.key)}"${e.off ? '' : ' checked'}><span>${e.off ? 'aus' : 'an'}</span></label></td>
+    <td class="n">${e.custom ? `<button class="link" data-act="fedit" data-k="${esc(e.key)}">Bearbeiten</button> <button class="link del" data-act="fdel" data-k="${esc(e.key)}">Löschen</button>` : ''}</td></tr>`;
+  const editor = () => {
+    if (!form) return '<p><button data-act="fnew">Neue Spielform anlegen</button></p>';
+    const b = st.base[form.base], sc = Array.isArray(b.scoring) ? b.scoring : null;
+    return `<form data-submit="fsave" class="card"><h3>${form.id ? `${esc(form.name)} bearbeiten` : 'Neue Spielform'}</h3><div class="grid">
+      <label>Name<input name="name" maxlength="40" required value="${esc(form.name)}" placeholder="z. B. Texas Scramble 3er"></label>
+      <label>Kategorie<select name="cat">${Object.entries(st.cats).map(([k, t]) => opt(k, t, form.cat)).join('')}</select></label>
+      <label>Rechnet wie<select name="base" data-change="fbase">${Object.entries(st.base).map(([k, f]) => opt(k, f.name, form.base)).join('')}</select></label>
+      ${b.gross ? '' : `<label>Vorgabenanteil in %<input name="allowance" type="number" min="0" max="100" value="${esc(form.allowance)}"></label>`}
+      ${b.sizes ? `<label>Teamgröße<select name="teamSize">${opt('', 'beim Anlegen wählbar', form.teamSize ?? '')}${Object.keys(b.sizes).map(n => opt(n, `immer ${n}er-Team`, form.teamSize ?? '')).join('')}</select></label>` : ''}</div>
+      ${sc && sc.length > 1 ? `<p style="margin:12px 0 4px"><strong>Zählweisen</strong></p>${sc.map(k => `<label class="check"><input type="checkbox" name="sc" value="${k}"${!form.scoring || form.scoring.includes(k) ? ' checked' : ''}><span>${SCORING_NAMES[k]}</span></label>`).join('')}` : ''}
+      <label style="margin-top:12px">Beschreibung für Organisatoren und Spieler<textarea name="info" maxlength="300" rows="3" placeholder="${esc(b.info)}">${esc(form.info)}</textarea></label>
+      <p class="mute">Ohne Beschreibung erscheint die Beschreibung von „${esc(b.name)}“. Gewertet wird genau wie bei „${esc(b.name)}“.</p>
+      <div class="row"><button>Speichern</button><button type="button" class="sec" data-act="fcancel">Abbrechen</button></div></form>`;
+  };
+  function show() {
+    draw(`<h1>Spielformen</h1><p>Im Turnierformular wählen Organisatoren zuerst die Kategorie und dann die Spielform. Hier ordnest du die Spielformen den Kategorien zu, schaltest sie an oder aus und legst eigene an. Ausgeschaltete Spielformen bleiben in bestehenden Turnieren erhalten.</p>
+    ${Object.entries(st.cats).map(([k, t]) => { const list = st.list.filter(e => e.cat === k); return `<h2>${esc(t)}</h2>${list.length ? `<div class="scroll"><table><tr><th>Spielform</th><th>Kategorie</th><th>Im Formular</th><th></th></tr>${list.map(row).join('')}</table></div>` : '<p class="mute">Noch keine Spielform in dieser Kategorie. Ohne Spielform erscheint die Kategorie im Formular nicht.</p>'}`; }).join('')}
+    <h2>Eigene Spielform</h2><p>Eine eigene Spielform rechnet nach einer vorhandenen Regel, bekommt aber einen eigenen Namen, eine Kategorie und eigene Voreinstellungen. Ganz neue Regeln, zum Beispiel Skins, müssen programmiert werden.</p><div id="feditor">${editor()}</div>`);
+  }
+  const change = (k, fn) => store(st.list.map(e => e.key === k ? fn({ ...e }) : e));
+  Object.assign(acts, {
+    fcat: el => change(el.dataset.k, e => ({ ...e, cat: el.value })).catch(x => { toast(x.message); show(); }),
+    fon: el => change(el.dataset.k, e => ({ ...e, off: !el.checked })).catch(x => { toast(x.message); show(); }),
+    fnew: () => { form = blank(); show(); $('#feditor').scrollIntoView({ block: 'start' }); },
+    fcancel: () => { form = null; show(); },
+    fedit: b => { form = { ...st.list.find(e => e.key === b.dataset.k) }; show(); $('#feditor').scrollIntoView({ block: 'start' }); },
+    fbase: el => { const f = app.querySelector('[data-submit=fsave]'); form = { ...form, name: f.name.value, cat: f.cat.value, info: f.info.value, base: el.value, allowance: st.base[el.value].allowance, teamSize: null, scoring: null }; show(); },
+    fdel: async b => { const e = st.list.find(x => x.key === b.dataset.k); if (!confirm(`„${e.name}“ löschen? Turniere, die sie schon nutzen, behalten sie.`)) return; await store(st.list.filter(x => x.key !== e.key)); toast(`„${e.name}“ gelöscht.`); },
+    fsave: submit(async f => {
+      const sc = [...f.querySelectorAll('[name=sc]')];
+      const e = { ...form, custom: true, name: f.name.value.trim(), cat: f.cat.value, base: f.base.value, info: f.info.value.trim(), allowance: f.allowance ? +f.allowance.value : st.base[f.base.value].allowance,
+        teamSize: f.teamSize?.value ? +f.teamSize.value : null, scoring: sc.length ? sc.filter(x => x.checked).map(x => x.value) : null };
+      await store(form.id ? st.list.map(x => x.key === form.id ? e : x) : [...st.list, e]);
+      toast(`„${e.name}“ gespeichert.`); form = null; show();
+    }),
+  });
+  show();
 }

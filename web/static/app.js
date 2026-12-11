@@ -157,7 +157,7 @@ function nav() {
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
 const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, kaderliste: squadList, druck: printView };
-const ADMIN = { plaetze: courses, platz: courseForm };
+const ADMIN = { plaetze: courses, platz: courseForm, spielformen: formatsPage };
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';

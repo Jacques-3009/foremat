@@ -6,7 +6,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
-foreach (['engine', 'store', 'input', 'auth', 'courses', 'rounds', 'push', 'report'] as $f) require __DIR__ . "/lib/$f.php";
+foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'push', 'report'] as $f) require __DIR__ . "/lib/$f.php";
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
@@ -33,7 +33,7 @@ function handle(string $method, string $a, string $b, string $c): never
             $set = !empty(config()['pin']) || pin_hash_stored();
             $me = who();
             out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'photo' => photo_of($me['id'] ?? null), 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
-                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS, 'reasons' => REASONS]);
+                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS, 'formatList' => format_list(), 'formatCats' => FORMAT_CATS, 'reasons' => REASONS]);
 
         // Anmeldung
         case 'POST setup':
@@ -70,6 +70,10 @@ function handle(string $method, string $a, string $b, string $c): never
         // Admin
         case 'GET admin':
             out(admin_state());
+        case 'GET formats':
+            out(formats_state());
+        case 'POST formats':
+            out(save_formats(body()));
         case 'POST pin':
             change_pin(body());
         case 'POST logout-others':
