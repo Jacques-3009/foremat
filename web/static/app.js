@@ -120,10 +120,19 @@ function eclecticTable(e, print = false) {
 const CUPSCORE = { avg: 'Durchschnitt je Spieler', sum: 'Summe aller Ergebnisse', drop: 'Summe, das schlechteste Ergebnis je Team ist gestrichen' };
 const cupBoard = (c, final, title = 'Teamwertung') => {
   if (!c) return '';
+  if (c.kind === 'flight') return flightBoard(c, final, title);
   const stroke = c.type === 'stroke', val = v => v === null ? '–' : stroke ? toPar(v) : String(v).replace('.', ','), top = c.teams.filter(t => t.pos === 1);
   const names = c.teams.slice().sort((a, b) => a.nr - b.nr);
   return `<h2>${title}</h2>${top.length ? `<div class="winners${final ? ' final' : ''}"><h3>${final ? (top.length > 1 ? 'Siegerteams' : 'Siegerteam') : 'Es führt'}</h3><p>${top.map(t => `${final ? medalIcon(MEDALS[0]) + ' ' : ''}${cupTag(t.nr - 1, names)} <strong>${val(t.value)}</strong>`).join('<br>')}</p></div>` : ''}<p class="mute">${CUPSCORE[c.score]}, ${stroke ? 'Netto zu Par, weniger ist besser' : 'Stableford-Punkte'}</p><table class="rank"><tr><th>Pl.</th><th>Team</th><th class="n">${c.score === 'avg' ? 'Ø' : 'Gesamt'}</th></tr>
     ${c.teams.map(t => `<tr><td>${t.pos ? `<span class="pos${t.pos === 1 ? ' p1' : ''}">${t.pos}</span>` : '–'}</td><td>${cupTag(t.nr - 1, names)}<br><small class="mute">${t.players.map(p => p.dropped ? `<s>${esc(p.name)} ${val(p.value)}</s> (gestrichen)` : `${esc(p.name)} ${val(p.value)}`).join(', ') || 'noch keine Spieler'}</small></td><td class="n big">${val(t.value)}</td></tr>`).join('')}</table>`;
+};
+// Flight gegen Flight (flight_board() in lib/rounds.php): jeder Flight ist ein Team, alle Flights gegeneinander
+const FLIGHTSCORE = { avg: 'Durchschnitt der Teams bzw. Spieler im Flight', sum: 'Summe aller Ergebnisse im Flight', drop: 'Summe, das schlechteste Ergebnis je Flight ist gestrichen' };
+const flightBoard = (c, final, title) => {
+  const stroke = c.type === 'stroke', val = v => v === null ? '–' : stroke ? toPar(v) : String(v).replace('.', ','), top = c.teams.filter(t => t.pos === 1);
+  return `<h2>${title}</h2>${top.length ? `<div class="winners${final ? ' final' : ''}"><h3>${final ? (top.length > 1 ? 'Siegerflights' : 'Siegerflight') : 'Es führt'}</h3><p>${top.map(t => `${final ? medalIcon(MEDALS[0]) + ' ' : ''}<strong>${esc(t.name)}</strong> ${val(t.value)}`).join('<br>')}</p></div>` : ''}
+  <p class="mute">${FLIGHTSCORE[c.score]}, ${stroke ? 'zu Par, weniger ist besser' : 'Stableford-Punkte'}${c.days ? `, Summe aus ${c.days} Tagen` : ''}</p><table class="rank"><tr><th>Pl.</th><th>Flight</th><th class="n">${c.score === 'avg' ? 'Ø' : 'Gesamt'}</th></tr>
+  ${c.teams.map(t => `<tr><td>${t.pos ? `<span class="pos${t.pos === 1 ? ' p1' : ''}">${t.pos}</span>` : '–'}</td><td><strong>${esc(t.name)}</strong>${c.days ? '' : `<br><small class="mute">${t.players.map(p => p.dropped ? `<s>${esc(p.name)} ${val(p.value)}</s> (gestrichen)` : `${esc(p.name)} ${val(p.value)}`).join(', ') || 'noch kein Ergebnis'}</small>`}</td><td class="n big">${val(t.value)}</td></tr>`).join('')}</table>`;
 };
 const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 12 }); };
 let toastT;

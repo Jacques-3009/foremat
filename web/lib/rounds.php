@@ -146,6 +146,9 @@ function settings(array $d, ?array $old = null): array
     $rd['netLimits'] = $lim;
     // Teamwertung: alle Teilnehmer in 2 oder 3 Teams (0 = keine). teamScore: avg = Durchschnitt, sum = Summe, drop = Summe ohne das schlechteste Ergebnis
     $rd['teamCup'] = choice($d['teamCup'] ?? $old['teamCup'] ?? 0, [0, 2, 3], 'Anzahl der Teams');
+    // Flight gegen Flight: jeder Flight ist ein Team, alle Flights spielen gegeneinander. Schließt die Teamwertung aus.
+    $rd['flightCup'] = (bool)($d['flightCup'] ?? $old['flightCup'] ?? false);
+    if ($rd['flightCup']) $rd['teamCup'] = 0;
     $rd['teamScore'] = choice($d['teamScore'] ?? $old['teamScore'] ?? 'avg', ['avg', 'sum', 'drop'], 'Teamwertung');
     // Teams heißen nach ihrer Farbe (Team Blau, Team Rot …), jede Farbe nur einmal
     $cols = $d['teamColors'] ?? $old['teamColors'] ?? [];
@@ -186,7 +189,7 @@ function clock(mixed $v): ?string
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $me = need_user();
     $old = null;
@@ -220,7 +223,7 @@ function add_day(string $id, array $d): never
         $root = my_round(root_id(my_round($id)), true);
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
-        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
         $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -235,7 +238,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -701,19 +704,114 @@ function cup_names(array $rd): array
 /* Ergebnis jedes Spielers an einem Tag: Netto, bei reinen Bruttoformen Brutto. Im Zählspiel zu Par, sonst Stableford-Punkte. In Teamformen zählt das Teamergebnis für jeden Spieler */
 function cup_values(array $rd, array $units, array $scores): array
 {
+    [$rows, $type] = cup_rows($rd, $units, $scores);
+    $vals = [];
+    foreach ($rows as $r) foreach ($r['ids'] as $id) $vals[(string)$id] = $r['value'];
+    return [$vals, $type];
+}
+
+/* Ergebnis jeder Einheit (Spieler oder Team) an einem Tag: [[{ids, name, flight, value}, …], 'stroke'|'stableford']; ohne Ergebnis nicht dabei */
+function cup_rows(array $rd, array $units, array $scores): array
+{
     if ($rd['format'] === 'bbb') { // Punkte statt Schläge
-        $vals = [];
-        foreach (bbb_rows($rd, $units, $scores, true) as $r) if ($r['thru']) foreach ($r['ids'] as $id) $vals[(string)$id] = $r['sort'];
-        return [$vals, 'stableford'];
+        $rows = [];
+        foreach (bbb_rows($rd, $units, $scores, true) as $r) if ($r['thru']) $rows[] = ['ids' => $r['ids'], 'name' => $r['name'], 'flight' => $r['flight'], 'value' => $r['sort']];
+        return [$rows, 'stableford'];
     }
     $net = !isset(FORMATS[$rd['format']]['gross']) && !isset(FORMATS[$rd['format']]['string']);
     if (!isset(FORMATS[$rd['format']]['scoring'])) $rd = ['format' => 'stableford'] + $rd; // Best Ball Aggregate: jeder Spieler mit seinen Stableford-Punkten
     $type = scoring_of($rd, $net) === 'stroke' ? 'stroke' : 'stableford';
-    $vals = [];
+    $rows = [];
     foreach (ranking($rd, $units, $scores, $net, true) as $r) {
-        if ($r['thru'] && !($type === 'stroke' && $r['nr'])) foreach ($r['ids'] as $id) $vals[(string)$id] = $type === 'stroke' ? $r['toPar'] : $r['points'];
+        if ($r['thru'] && !($type === 'stroke' && $r['nr'])) $rows[] = ['ids' => $r['ids'], 'name' => $r['name'], 'flight' => $r['flight'], 'value' => $type === 'stroke' ? $r['toPar'] : $r['points']];
     }
-    return [$vals, $type];
+    return [$rows, $type];
+}
+
+// ---------- Flight gegen Flight ----------
+
+/* Kann an diesem Tag Flight gegen Flight gespielt werden? Nicht im Lochspiel (dort spielen die Teams im Flight gegeneinander) und nicht bei Spaßwertungen */
+function flight_cup_day(array $rd): bool
+{
+    return !empty($rd['flightCup']) && !in_array(FORMATS[$rd['format']]['kind'], ['match', 'fun', 'skins'], true) && ($rd['scoring'] ?? null) !== 'match';
+}
+
+/* Die Teams: die Flights des ersten Tags. Spieler-ID => Team 0, 1, 2 … und die Namen (Flight 1 mit Tee Time) */
+function flight_teams(array $days): ?array
+{
+    if (empty($days[0]['rd']['flightCup'])) return null;
+    $first = null;
+    foreach ($days as $d) if (array_filter($d['rd']['flights'], fn($f) => $f['players'])) { $first = $d['rd']; break; }
+    if (!$first) return ['map' => [], 'names' => []];
+    $map = $names = [];
+    foreach (array_values(array_filter($first['flights'], fn($f) => $f['players'])) as $i => $f) {
+        foreach ($f['players'] as $p) $map[(string)$p['id']] = $i;
+        $names[] = 'Flight ' . ($i + 1);
+    }
+    return ['map' => $map, 'names' => $names];
+}
+
+/* Wertung Flight gegen Flight aus den Ergebnissen der Einheiten (cup_rows). Gleiche Form wie cup_board(), Teams ohne Farbe.
+   Wer am ersten Tag nicht dabei war, zählt für den Flight, mit dem er spielt. */
+function flight_board(array $days, array $rows, string $type): ?array
+{
+    $ft = flight_teams($days);
+    if (!$ft || !$ft['names']) return null;
+    $rd = $days[0]['rd'];
+    $low = $type === 'stroke';
+    $byFlight = [];
+    foreach ($rows as $r) foreach ($r['ids'] as $id) if (isset($ft['map'][(string)$id])) $byFlight[$r['flight']] ??= $ft['map'][(string)$id];
+    $got = array_fill(0, count($ft['names']), []);
+    foreach ($rows as $r) {
+        $t = null;
+        foreach ($r['ids'] as $id) if (isset($ft['map'][(string)$id])) { $t = $ft['map'][(string)$id]; break; }
+        $t ??= $byFlight[$r['flight']] ?? null;
+        if ($t !== null) $got[$t][] = $r;
+    }
+    $better = fn($a, $b) => [$a === null, $low ? $a : -$a] <=> [$b === null, $low ? $b : -$b];
+    $teams = [];
+    foreach ($ft['names'] as $i => $name) {
+        $vals = array_column($got[$i], 'value');
+        $drop = $rd['teamScore'] === 'drop' && count($vals) > 1 ? array_search($low ? max($vals) : min($vals), $vals, true) : null;
+        $use = $drop === null ? $vals : array_values(array_diff_key($vals, [$drop => 1]));
+        $value = !$use ? null : ($rd['teamScore'] === 'avg' ? round(array_sum($use) / count($use), 1) : array_sum($use));
+        $players = array_map(fn($k, $r) => ['name' => $r['name'], 'value' => $r['value'], 'dropped' => $k === $drop], array_keys($got[$i]), $got[$i]);
+        usort($players, fn($a, $b) => $better($a['value'], $b['value']));
+        $teams[] = ['nr' => $i + 1, 'name' => $name, 'color' => null, 'value' => $value, 'count' => count($use), 'players' => $players];
+    }
+    usort($teams, fn($a, $b) => $better($a['value'], $b['value']) ?: $a['nr'] <=> $b['nr']);
+    foreach ($teams as $k => &$t) $t['pos'] = $t['value'] === null ? null : ($k && $teams[$k - 1]['value'] === $t['value'] ? $teams[$k - 1]['pos'] : $k + 1);
+    unset($t);
+    return ['kind' => 'flight', 'type' => $type, 'score' => $rd['teamScore'], 'teams' => $teams];
+}
+
+/* Mehrere Tage: Wert eines Flights = Summe seiner Tageswerte. Gezählt werden die begonnenen Tage mit derselben Zählweise wie der erste. */
+function flight_total(array $days): ?array
+{
+    if (empty($days[0]['rd']['flightCup'])) return null;
+    $type = null;
+    $sum = [];
+    $base = null;
+    $n = 0;
+    foreach ($days as $d) {
+        if (!$d['rd']['started'] || !flight_cup_day($d['rd'])) continue;
+        [$rows, $t] = cup_rows($d['rd'], build_units($d['rd']), load_scores($d['id']));
+        $type ??= $t;
+        if ($t !== $type) continue;
+        $b = flight_board($days, $rows, $t);
+        if (!$b) continue;
+        $n++;
+        $base ??= $b;
+        foreach ($b['teams'] as $x) if ($x['value'] !== null) $sum[$x['nr']] = ($sum[$x['nr']] ?? 0) + $x['value'];
+    }
+    if (!$base || $n < 2) return $base;
+    $low = $type === 'stroke';
+    $teams = array_map(fn($x) => ['value' => isset($sum[$x['nr']]) ? round($sum[$x['nr']], 1) : null, 'players' => [], 'count' => 0] + $x, $base['teams']);
+    $better = fn($a, $b) => [$a === null, $low ? $a : -$a] <=> [$b === null, $low ? $b : -$b];
+    usort($teams, fn($a, $b) => $better($a['value'], $b['value']) ?: $a['nr'] <=> $b['nr']);
+    foreach ($teams as $k => &$t) $t['pos'] = $t['value'] === null ? null : ($k && $teams[$k - 1]['value'] === $t['value'] ? $teams[$k - 1]['pos'] : $k + 1);
+    unset($t);
+    return ['kind' => 'flight', 'type' => $type, 'score' => $base['score'], 'days' => $n, 'teams' => $teams];
 }
 
 /* Teamwertung aus den Ergebnissen der Spieler (vals: Spieler-ID => Wert). Wer noch kein Ergebnis hat, zählt nicht mit. */
@@ -913,6 +1011,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if ($cm = cup_map($days)) $rd['cup'] = $cm;
     $board = board($rd, $units, $scores);
     if (!empty($days[0]['rd']['teamCup'])) $out += ['cup' => cup_board($days, ...cup_values($rd, $units, $scores)), 'cupNames' => cup_names($days[0]['rd'])];
+    if (flight_cup_day($rd)) $out['flightCup'] = flight_board($days, ...cup_rows($rd, $units, $scores));
     if (isset(FORMATS[$rd['format']]['netOnly'])) unset($board['brutto']);
     if ($days[0]['rd']['noDouble'] && isset(FORMATS[$rd['format']]['classes'], $board['netto'], $board['brutto'])) {
         $out['noDouble'] = true;
@@ -1025,6 +1124,7 @@ function totals(array $days): array
         $out['cup'] = cup_board($days, $vals, $side['type']);
         $out['cupNames'] = cup_names($days[0]['rd']);
     }
+    if ($f = flight_total($days)) $out['flightCup'] = $f;
     if ($e = eclectic($days, load_scores(...))) $out['eclectic'] = $e;
     if ($out['netto']) $out['netto']['rows'] = skip_gross_winners($out['netto']['rows'], $out['noDouble'] && $out['brutto'] ? $out['brutto']['rows'] : []);
     if ($out['brutto']) $out['brutto']['rows'] = skip_gross_winners($out['brutto']['rows'], []);

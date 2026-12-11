@@ -32,7 +32,7 @@ async function printView(pg, id) {
         (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medal}`, r.flight, ...(key === 'netto' || st.string ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.show !== undefined ? esc(r.show) : r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
     };
     const typeOf = k => (k === 'brutto' && b.grossType) || b.type;
-    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', b.title || b.label ? b.title || 'Rangliste' : 'Brutto') + side('netto', b.title || (b.label ? 'Rangliste' : 'Netto')) + (b.note ? `<p class="mute">${esc(b.note)}</p>` : '') + partTables(b.parts, typeOf('netto') === 'stroke', st.cupNames, st.played.length / 2) + cupBoard(st.cup, st.finished) + tieNote(st.tiebreak);
+    return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', b.title || b.label ? b.title || 'Rangliste' : 'Brutto') + side('netto', b.title || (b.label ? 'Rangliste' : 'Netto')) + (b.note ? `<p class="mute">${esc(b.note)}</p>` : '') + partTables(b.parts, typeOf('netto') === 'stroke', st.cupNames, st.played.length / 2) + cupBoard(st.cup, st.finished) + cupBoard(st.flightCup, st.finished, 'Flight gegen Flight') + tieNote(st.tiebreak);
   }
   function totalBody() {
     const sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort), isStroke = k => total[k].type === 'stroke';
@@ -42,7 +42,7 @@ async function printView(pg, id) {
       return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1]],
         (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, total.cupNames)} ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
     };
-    return eclecticTable(total.eclectic, true) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + tieNote(total.tiebreak);
+    return eclecticTable(total.eclectic, true) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + cupBoard(total.flightCup, total.state === 'done', 'Flight gegen Flight gesamt') + tieNote(total.tiebreak);
   }
 
   function show() {
