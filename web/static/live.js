@@ -88,6 +88,12 @@ function live(code, pg, mode) {
   // Löcher in gespielter Reihenfolge, beim Start an Tee 10 zuerst 10 bis 18
   const order = () => { const k = Math.max(0, st.played.indexOf((st.start?.tee || 1) - 1)); return [...st.played.slice(k), ...st.played.slice(0, k)]; };
 
+  // Matchplay mit Vorgabe: vereinbarte Schläge je Partie, verteilt auf die schwersten Löcher
+  const giveBox = () => !st.agreed || !st.give ? '' : `<div class="card sand"><h3>Vereinbarte Vorgabe</h3>${st.give.map((g, k) => `<div class="give row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0"><span><strong>${esc(g.a)}</strong> gegen <strong>${esc(g.b)}</strong>:</span>
+    <select name="to" aria-label="Wer bekommt Schläge" data-change="give" data-k="${k}" ${locked() ? 'disabled' : ''}>${opt(0, `${g.a} bekommt`, g.to)}${opt(1, `${g.b} bekommt`, g.to)}</select>
+    <select name="n" aria-label="Anzahl Schläge" data-change="give" data-k="${k}" ${locked() ? 'disabled' : ''}>${Array.from({ length: st.played.length + 1 }, (_, n) => opt(n, n === 0 ? 'keine Schläge' : n === 1 ? '1 Schlag' : `${n} Schläge`, g.n)).join('')}</select></div>`).join('')}
+    <p class="mute" style="margin:6px 0 0">Die Schläge gibt es auf den schwersten Löchern (Stroke Index 1, 2, 3 …). Bitte vor dem ersten Loch eintragen.</p></div>`;
+
   function entry() {
     const i = st.played.indexOf(hole), h = st.course.holes[hole], n = st.played.length;
     const lens = [...new Map(st.units.filter(u => u.lengths[hole]).map(u => [u.tee, u.lengths[hole]]))];
@@ -95,13 +101,13 @@ function live(code, pg, mode) {
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
       <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${teeLabel(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
-    ${st.units.map(u => {
+    ${giveBox()}${st.units.map(u => {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       if (st.points) return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${teeLabel(u.tee)}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'keine Punkte eintragen' : v + ' Punkte', v === null ? locked() ? '–' : '0<small>Punkte</small>' : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${v === null || closed() ? '' : btn('x', 'Eingabe löschen', '⌫', 'x')}</div></div>`;
-      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? teeLabel(u.tee) : st.string ? `Schnur ${esc(u.ph)} m` : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
+      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross && !(st.agreed && +u.ph) ? teeLabel(u.tee) : st.string ? `Schnur ${esc(u.ph)} m` : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : `${h.par}<small>Par</small>` : v === 0 ? `${MAX_SCORE}×` : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
     ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">${st.points ? `Bingo (erster auf dem Grün), Bango (am nächsten zur Fahne), Bongo (zuerst im Loch): je Loch ${st.points} Punkte im Flight. Passe die Punkte mit + und − an. Wer offen ist, bekommt beim Eintragen 0 Punkte.` : `Par gespielt? Tippe auf die Zahl in der Mitte. Sonst passe die Schläge mit + und − an. Wer noch offen ist, bekommt beim Eintragen des Lochs Par. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.`}</p>`}`;
@@ -172,6 +178,11 @@ function live(code, pg, mode) {
       if (pg !== page) return;
       show();
       scrollTo(0, 0);
+    },
+    give: async el => {
+      const box = el.closest('.give');
+      take(await api(`live/${code}/give`, { method: 'POST', body: { match: +el.dataset.k, to: +box.querySelector('[name=to]').value, n: +box.querySelector('[name=n]').value }, player: player() }));
+      if (pg === page) show();
     },
     x: b => { const u = unit(b); set(u, hole, st.points ? closed() ? 0 : null : val(u, hole) === null || closed() ? 0 : null); }, // ein gespeichertes Ergebnis behält keine Lücken
   });

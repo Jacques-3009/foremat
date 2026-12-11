@@ -10,7 +10,7 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'p
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
-    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'GET logo/*', 'GET total/*',
+    'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'POST live/*/give', 'GET logo/*', 'GET total/*',
     'POST join/*/push', 'POST report/*', 'GET tick', 'GET manifest/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host',
     'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
@@ -177,6 +177,8 @@ function handle(string $method, string $a, string $b, string $c): never
             out(live_state($id, $flight, (int)($_GET['v'] ?? 0)));
         case 'POST live/*/card':
             out(change_card($b, body()));
+        case 'POST live/*/give':
+            out(set_give($b, body()));
         case 'POST live/*/scores':
             $d = body();
             out(save_scores($b, items($d['items'] ?? null, 1, 200, 'Scores'), ($d['correct'] ?? false) === true));

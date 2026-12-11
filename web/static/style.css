@@ -264,3 +264,6 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
 details.ecl{margin:6px 0}
 details.ecl summary{cursor:pointer;padding:6px 0}
 @media print{.ecltab{font-size:9pt}.ecltab .sc{min-width:18px;height:18px}.eclgold{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+/* Matchplay mit Vorgabe */
+.give select{width:auto;min-width:0;flex:0 1 auto}

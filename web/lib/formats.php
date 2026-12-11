@@ -22,6 +22,7 @@ function builtin_formats(): array
 
 function default_cat(array $f): string
 {
+    if (isset($f['cat'])) return $f['cat'];
     return $f['kind'] === 'single' ? 'single' : (in_array($f['kind'], ['skins', 'fun'], true) ? 'fun' : 'team');
 }
 

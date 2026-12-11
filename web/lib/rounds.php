@@ -327,7 +327,7 @@ function check_ready(array $rd): void
     foreach ($rd['flights'] as $i => $f) {
         $nr = 'Flight ' . ($i + 1);
         $teams = array_column($f['players'], 'team');
-        if ($rd['format'] === 'match' && count($teams) % 2) fail(422, "$nr: Das Lochspiel braucht 2 oder 4 Spieler.");
+        if (isset($fmt['pairs']) && count($teams) % 2) fail(422, "$nr: Das Lochspiel braucht 2 oder 4 Spieler.");
         if (!isset($fmt['team'])) continue;
         [$lo, $hi] = $rd['teamSize'] === 4 ? [3, 4] : ($rd['teamSize'] === 2 ? [2, 2] : $fmt['team']);
         $sizes = [count(array_keys($teams, 1, true)), count(array_keys($teams, 2, true))];
@@ -557,9 +557,10 @@ function save_flights(string $id, array $d): never
                         'team' => $rd['teamSize'] === 4 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
             }
             // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
-            if ($rd['format'] !== 'match') usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
+            if (!isset(FORMATS[$rd['format']]['pairs'])) usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
             $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players,
-                'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')];
+                'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
+                + (isset($known['give']) && array_column($known['players'], 'id') === array_column($players, 'id') ? ['give' => $known['give']] : []); // vereinbarte Vorgabe bleibt bei gleicher Paarung
         }
         save_round($id, ['flights' => $flights] + $rd);
     });
@@ -888,7 +889,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $c = $rd['course'];
     $days = days(root_id($r));
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
-        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'single' => isset(FORMATS[$rd['format']]['classes']),
+        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'agreed' => isset(FORMATS[$rd['format']]['agreed']), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if ($m = manage_of($r)) $out['manage'] = $m;
@@ -898,6 +899,10 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $scores = load_scores($id);
     foreach ($units as $u) {
         if ($u['flight'] === $fi) $out['units'][] = ['id' => $u['id'], 'name' => $u['name'], 'ph' => fmt_hcp($u['ph']), 'tee' => $u['teeName'], 'shots' => $u['shots'], 'lengths' => $u['lengths'], 'scores' => (object)($scores[$u['id']] ?? [])];
+    }
+    if ($fi !== null && isset(FORMATS[$rd['format']]['agreed'])) { // Partien des Flights mit vereinbarter Vorgabe
+        $mine = array_values(array_filter($units, fn($u) => $u['flight'] === $fi));
+        $out['give'] = array_map(fn($k) => ['a' => $mine[2 * $k]['name'], 'b' => $mine[2 * $k + 1]['name'], 'to' => $rd['flights'][$fi]['give'][$k][0] ?? 0, 'n' => $rd['flights'][$fi]['give'][$k][1] ?? 0], range(0, intdiv(count($mine), 2) - 1));
     }
     $cards = cards($r, $units);
     if ($groups = net_groups($days)) {
@@ -1114,6 +1119,30 @@ function load_scores(string $id): array
 }
 
 /* do: save, confirm, override (Organisator bestätigt), reopen */
+/* Matchplay mit Vorgabe: Spieler des Flights oder Organisator tragen die vereinbarte Vorgabe einer Partie ein (k = Partie im Flight, to = 0 erster, 1 zweiter Spieler) */
+function set_give(string $code, array $d): array
+{
+    [$id, $flight] = resolve($code);
+    if (!$flight) fail(403, 'Mit diesem Code kannst du nur zuschauen.');
+    who();
+    tx(function () use ($id, $flight, $d) {
+        $r = get_round($id, true);
+        $rd = $r['rd'];
+        if (!isset(FORMATS[$rd['format']]['agreed'])) fail(409, 'Eine vereinbarte Vorgabe gibt es nur bei Matchplay mit Vorgabe.');
+        if (state_of($rd) !== 'live') fail(409, 'Das geht nur, solange das Turnier läuft.');
+        $fi = flight_index($rd, $flight);
+        $who = scorer($r, $fi);
+        if (!$who['player'] && !$who['org']) fail(401, 'Bitte melde dich zuerst mit E-Mail und HCPI an.');
+        if (cards($r)[$fi]) fail(409, 'Das Ergebnis ist schon gespeichert. Zum Ändern bitte zuerst wieder öffnen.');
+        $k = choice($d['match'] ?? null, range(0, intdiv(count($rd['flights'][$fi]['players']), 2) - 1), 'Partie');
+        $rd['flights'][$fi]['give'][$k] = [choice($d['to'] ?? null, [0, 1], 'Spieler'), number($d['n'] ?? null, 0, count(played_holes($rd)) * 2, 'Vorgabe')];
+        $rd['flights'][$fi]['give'] += array_fill(0, $k, [0, 0]);
+        ksort($rd['flights'][$fi]['give']);
+        save_round($id, $rd);
+    });
+    return live_state($id, $flight);
+}
+
 function change_card(string $code, array $d): array
 {
     [$id, $flight] = resolve($code);

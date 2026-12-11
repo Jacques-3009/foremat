@@ -28,6 +28,11 @@ const FORMATS = [
         'info' => 'Klassischer Vierer: Zwei Spieler schlagen abwechselnd, auch beim Abschlag. Ein Ball, zwei Spieler, viel Vertrauen.'],
     'scramble' => ['name' => 'Scramble', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 100, 4 => 100],
         'info' => 'Texas Scramble im 2er- oder 4er-Team: Alle schlagen ab, der beste Ball wird ausgewählt. Von dort spielen alle weiter, bis der Ball im Loch ist.'],
+    // Matchplay Eins gegen Eins ohne WHS-Vorgabe: das Loch gewinnt, wer weniger Schläge braucht. Mit Vorgabe: vereinbarte Schläge auf den schwersten Löchern (flight['give'])
+    'matchplay' => ['name' => 'Matchplay', 'kind' => 'match', 'cat' => 'single', 'allowance' => 0, 'gross' => true, 'pairs' => true,
+        'info' => 'Eins gegen Eins im Lochspiel, gezählt werden die Schläge. Das Loch gewinnt, wer weniger Schläge braucht, bei gleicher Zahl ist es geteilt. Im Flight spielen der erste gegen den zweiten und der dritte gegen den vierten Spieler.'],
+    'matchplay_hcp' => ['name' => 'Matchplay mit Vorgabe', 'kind' => 'match', 'cat' => 'single', 'allowance' => 0, 'gross' => true, 'pairs' => true, 'agreed' => true,
+        'info' => 'Eins gegen Eins im Lochspiel mit einer Vorgabe, auf die sich beide Spieler geeinigt haben. Die Schläge gibt es auf den schwersten Löchern nach Stroke Index. Eingetragen wird die Vorgabe vor dem Start in der Live-Eingabe des Flights.'],
     // Sonder- und Spaßformate (kind fun): eigene Wertung in fun_board(), zählen nur für die Tageswertung
     'flag' => ['name' => 'Flaggenwettspiel', 'kind' => 'fun', 'allowance' => 100, 'scoring' => 'stroke',
         'info' => 'Jeder hat so viele Schläge wie das Par der gespielten Löcher plus seine Vorgabe. Wo der letzte Schlag liegt, steckt er sein Fähnchen. Wer am weitesten kommt, gewinnt. Sind nach dem letzten Loch noch Schläge übrig, zählen sie als Vorsprung.'],
@@ -41,7 +46,7 @@ const FORMATS = [
         'info' => 'Eine 18-Loch-Runde mit drei getrennten Netto-Wertungen: Front Nine (Loch 1 bis 9), Back Nine (Loch 10 bis 18) und alle 18 Löcher.'],
     // zurzeit nicht im Menü
     'stroke' => ['name' => 'Zählspiel', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stroke', 'off' => true, 'info' => ''],
-    'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100, 'off' => true, 'info' => ''],
+    'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100, 'pairs' => true, 'off' => true, 'info' => ''],
     'skins' => ['name' => 'Skins', 'kind' => 'skins', 'allowance' => 100, 'off' => true, 'info' => ''],
     'fourball_match' => ['name' => 'Vierball-Lochspiel', 'kind' => 'match', 'allowance' => 90, 'team' => [2, 2], 'off' => true, 'info' => ''],
     'chapman' => ['name' => 'Chapman-Vierer', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 2], 'off' => true, 'info' => ''],
@@ -179,6 +184,16 @@ function build_units(array $rd): array
         }
     }
     foreach ($units as &$u) $u['shots'] = shots_per_hole($u['ph'] - ($low[$u['id']] ?? 0), $sis);
+    unset($u);
+    if (isset($fmt['agreed'])) { // vereinbarte Vorgabe je Partie: give[k] = [Seite 0|1, Schläge]
+        foreach (match_groups($rd, $units) as $g) {
+            $fi = $g[0][0]['flight'];
+            $k = intdiv(array_search($g[0][0]['id'], array_column(array_values(array_filter($units, fn($x) => $x['flight'] === $fi)), 'id'), true), 2);
+            [$side, $n] = $rd['flights'][$fi]['give'][$k] ?? [0, 0];
+            foreach ($units as &$u) if ($u['id'] === $g[$side][0]['id'] && $n) [$u['ph'], $u['shots']] = [$n, shots_per_hole($n, $sis)];
+            unset($u);
+        }
+    }
     return $units;
 }
 
@@ -188,7 +203,7 @@ function match_groups(array $rd, array $units): array
     $out = [];
     foreach (array_keys($rd['flights']) as $fi) {
         $us = array_values(array_filter($units, fn($u) => $u['flight'] === $fi));
-        if ($rd['format'] === 'match') {
+        if (isset(FORMATS[$rd['format']]['pairs'])) {
             for ($i = 0; $i + 1 < count($us); $i += 2) $out[] = [[$us[$i]], [$us[$i + 1]]];
         } else {
             $out[] = [array_values(array_filter($us, fn($u) => $u['team'] === 1)), array_values(array_filter($us, fn($u) => $u['team'] === 2))];
