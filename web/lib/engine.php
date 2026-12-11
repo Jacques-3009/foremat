@@ -19,8 +19,8 @@ const FORMATS = [
     'stableford' => ['name' => 'Nur Netto (Stableford)', 'netOnly' => true, 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
         'info' => 'Stableford-Punkte mit Vorgabe.'],
     'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
-        'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand gibt es keinen Punkt.'],
-    'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 85, 3 => 80, 4 => 75],
+        'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand bekommt jedes Team ½ Punkt. Alle Teams aller Flights stehen in einer Rangliste nach Punkten.'],
+    'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 85, 3 => 80, 4 => 75],
         'info' => 'Jeder spielt seinen Ball, pro Loch zählt der beste im Team: im 2er-Team, im 3er-Team oder im ganzen 4er-Flight. Alle Teams stehen in einer Rangliste.'],
     'bb2of3' => ['name' => '2 Best Balls of 3', 'kind' => 'pair', 'allowance' => 90, 'scoring' => ['stableford', 'stroke'], 'team' => [3, 3], 'sizes' => [3 => 90], 'balls' => 2,
         'info' => 'Drei Spieler bilden ein Team, jeder spielt seinen Ball. Pro Loch werden die zwei besten Ergebnisse addiert (3er-Aggregate, 2 aus 3).'],
@@ -28,11 +28,11 @@ const FORMATS = [
         'info' => 'Der ganze 4er-Flight ist ein Team, jeder spielt seinen Ball. Pro Loch werden die zwei besten Ergebnisse addiert.'],
     'bb123' => ['name' => '1-2-3 Best Ball (Cha-Cha-Cha)', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke'], 'team' => [3, 4], 'sizes' => [3 => 90, 4 => 85], 'balls' => 'rotate',
         'info' => 'Der Flight ist ein Team, jeder spielt seinen Ball. Die Zahl der gewerteten Bälle wechselt: Loch 1 der beste Ball, Loch 2 die zwei besten, Loch 3 die drei besten, ab Loch 4 wieder von vorn.'],
-    'bbsum' => ['name' => 'Aggregate (alle Bälle zählen)', 'kind' => 'pair', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 100, 3 => 100, 4 => 100], 'balls' => 'all',
+    'bbsum' => ['name' => 'Aggregate (alle Bälle zählen)', 'kind' => 'pair', 'allowance' => 100, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 100, 3 => 100, 4 => 100], 'balls' => 'all',
         'info' => 'Jeder spielt seinen Ball, pro Loch werden die Ergebnisse aller Spieler des Teams addiert: im 2er-Team, im 3er-Team oder im ganzen 4er-Flight.'],
-    'bbplus' => ['name' => 'Best Ball + Aggregate', 'kind' => 'pair', 'allowance' => 90, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 90, 3 => 90, 4 => 90], 'balls' => 'plus',
+    'bbplus' => ['name' => 'Best Ball + Aggregate', 'kind' => 'pair', 'allowance' => 90, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 90, 3 => 90, 4 => 90], 'balls' => 'plus',
         'info' => 'Pro-Am- und Clubformat: Pro Loch zählt der beste Ball des Teams plus die Summe aller Bälle des Teams. So zählen der Beste und das ganze Team.'],
-    'fourball' => ['name' => 'Fourball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'match'], 'matchAllowance' => 90, 'team' => [2, 2],
+    'fourball' => ['name' => 'Fourball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'match', 'holes'], 'matchAllowance' => 90, 'team' => [2, 2],
         'info' => 'Zwei Spieler bilden ein Team, jeder spielt seinen eigenen Ball. Gewertet wird das bessere Ergebnis pro Loch. Als Lochspiel treten die zwei Teams im Flight gegeneinander an.'],
     'greensome' => ['name' => 'Greensome', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 2],
         'info' => 'Vierer mit Auswahldrive: Beide schlagen ab, das Team wählt den besseren Drive. Von dort wird im Wechsel weitergespielt.'],
@@ -120,6 +120,7 @@ function shots_per_hole(int $ph, array $sis): array
 function kind_of(array $rd): string
 {
     $f = FORMATS[$rd['format']];
+    if (is_array($f['scoring'] ?? null) && $rd['scoring'] === 'holes') return 'aggregate'; // Lochpunkte: 2 gegen 2 wie Best Ball Aggregate
     return is_array($f['scoring'] ?? null) && $rd['scoring'] === 'match' ? 'match' : $f['kind'];
 }
 
@@ -395,36 +396,67 @@ function matches(array $rd, array $units, array $scores): array
     return $out;
 }
 
-/* Best Ball Aggregate: je Loch ein Punkt für den besten Ball und einer für die niedrigere Summe. */
+/* Lochpunkte (Best Ball Aggregate und Zählweise „Lochpunkte“): Zwei Teams im Flight, je Loch gewinnt das bessere Team 1 Punkt, bei Gleichstand bekommt jedes ½.
+   Best Ball Aggregate vergibt je Loch zwei solche Punkte: bester Ball und Summe beider Bälle. Sonst zählt der Wert der gewerteten Bälle (balls) netto.
+   Gezählt wird in gespielter Reihenfolge ab dem Starttee, damit der Stand nach jedem gespielten Loch stimmt. */
 function aggregate(array $rd, array $units, array $scores): array
 {
     $played = played_holes($rd);
+    $both = FORMATS[$rd['format']]['kind'] === 'aggregate';
     $out = [];
     foreach (match_groups($rd, $units) as $sides) {
-        $pts = [0, 0];
+        $pts = [0.0, 0.0];
         $thru = 0;
-        foreach ($played as $i => $h) {
-            $best = $sum = [];
+        $first = array_search(start_of($rd, $sides[0][0]['flight'])['tee'] - 1, $played, true);
+        foreach (array_slice($played, $first ?: 0, null, true) + $played as $i => $h) {
+            $vals = [];
             foreach ($sides as $side) {
-                $vals = [];
+                $v = [];
                 foreach ($side as $u) {
                     $s = $scores[$u['id']][$h] ?? null;
-                    if ($s === null) continue 3;
-                    if ($s) $vals[] = $s - $u['shots'][$i];
+                    if ($s === null) break 3; // Loch zählt erst, wenn alle vier eingetragen sind
+                    if ($s) $v[] = $s - $u['shots'][$i];
                 }
-                $best[] = $vals ? min($vals) : 999;
-                $sum[] = count($vals) === count($side) ? array_sum($vals) : 999; // ein gestrichener Ball verliert die Summe
+                sort($v);
+                if ($both) $vals[] = [$v ? $v[0] : 999, count($v) === count($side) ? array_sum($v) : 999]; // ein gestrichener Ball verliert die Summe
+                else {
+                    [$use, $need] = counted_balls($rd, $h, count($side), $v);
+                    $vals[] = [count($use) < $need ? 999 : array_sum($use)];
+                }
             }
             $thru++;
-            foreach ([$best, $sum] as [$x, $y]) {
-                if ($x !== $y) $pts[$x < $y ? 0 : 1]++;
+            foreach (array_keys($vals[0]) as $k) {
+                [$x, $y] = [$vals[0][$k], $vals[1][$k]];
+                if ($x === $y) {
+                    $pts[0] += .5;
+                    $pts[1] += .5;
+                } else $pts[$x < $y ? 0 : 1]++;
             }
         }
         [$a, $b] = $sides;
         $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru, 'flight' => $a[0]['flight'] + 1,
-            'leader' => $pts[0] <=> $pts[1], 'status' => "$pts[0] : $pts[1]", 'done' => $thru === count($played)];
+            'ids' => [array_merge(...array_column($a, 'ids')), array_merge(...array_column($b, 'ids'))], 'points' => $pts,
+            'leader' => $pts[0] <=> $pts[1], 'status' => half($pts[0]) . ' : ' . half($pts[1]), 'done' => $thru === count($played)];
     }
     return $out;
+}
+
+function half(float $v): string
+{
+    return fmod($v, 1.0) ? (floor($v) ? (string)floor($v) : '') . '½' : (string)(int)$v;
+}
+
+/* Rangliste aller Teams über alle Flights nach Lochpunkten */
+function hole_table(array $matches): array
+{
+    $rows = [];
+    foreach ($matches as $m) {
+        foreach ([0, 1] as $s) $rows[] = ['name' => $s ? $m['b'] : $m['a'], 'ids' => $m['ids'][$s], 'flight' => $m['flight'], 'thru' => $m['thru'], 'points' => $m['points'][$s], 'against' => $s ? $m['a'] : $m['b']];
+    }
+    usort($rows, fn($x, $y) => $y['points'] <=> $x['points'] ?: $x['flight'] <=> $y['flight']);
+    foreach ($rows as $k => &$r) $r['pos'] = !$r['thru'] ? null : ($k && $rows[$k - 1]['points'] === $r['points'] && $rows[$k - 1]['pos'] ? $rows[$k - 1]['pos'] : $k + 1);
+    unset($r);
+    return $rows;
 }
 
 function skins(array $rd, array $units, array $scores, bool $net): array
@@ -624,7 +656,7 @@ function board(array $rd, array $units, array $scores): array
 {
     $kind = kind_of($rd);
     if ($kind === 'fun') return fun_board($rd, $units, $scores);
-    if ($kind === 'aggregate') return ['type' => 'match', 'matches' => aggregate($rd, $units, $scores)];
+    if ($kind === 'aggregate') return ['type' => 'match', 'holes' => FORMATS[$rd['format']]['kind'] === 'aggregate' ? 2 : 1, 'matches' => $m = aggregate($rd, $units, $scores), 'teams' => hole_table($m)];
     if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';

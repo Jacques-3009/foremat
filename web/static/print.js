@@ -23,7 +23,7 @@ async function printView(pg, id) {
 
   function dayBody(st) {
     const b = st.board;
-    if (b.type === 'match') return cupBoard(st.cup, st.finished) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
+    if (b.type === 'match') return cupBoard(st.cup, st.finished) + holeTable(b, st.cupNames) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
     const side = (key, title) => {
       if (!b[key]) return '';
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
@@ -42,7 +42,7 @@ async function printView(pg, id) {
       return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1]],
         (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, total.cupNames)} ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
     };
-    return eclecticTable(total.eclectic, true) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + cupBoard(total.flightCup, total.state === 'done', 'Flight gegen Flight gesamt') + tieNote(total.tiebreak);
+    return eclecticTable(total.eclectic, true) + holeTotal(total.holes, total.cupNames) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + cupBoard(total.flightCup, total.state === 'done', 'Flight gegen Flight gesamt') + tieNote(total.tiebreak);
   }
 
   function show() {

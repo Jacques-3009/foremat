@@ -27,9 +27,9 @@ function check(string $what, mixed $got, mixed $want): void
     echo "$what: ", json_encode($got), ' statt ', json_encode($want), "\n";
 }
 $b = fn($rd, $sc) => board($rd, build_units($rd), $sc);
-// Loch 1: bester Ball 3:4 (A), Summe 9:8 (B). Loch 2: bester Ball 4:4, Summe 8:gestrichen (A)
+// Loch 1: bester Ball 3:4 (A), Summe 9:8 (B). Loch 2: bester Ball 4:4 (je ½), Summe 8:gestrichen (A)
 $r = $b(test_round('aggregate', [0, 0, 0, 0], [1, 1, 2, 2]), ['p0' => [3, 4], 'p1' => [6, 4], 'p2' => [4, 4], 'p3' => [4, 0]]);
-check('Aggregate', $r['matches'][0]['status'], '2 : 1');
+check('Aggregate', $r['matches'][0]['status'], '2½ : 1½');
 // P3 bekommt gegenüber dem Besten einen Schlag auf Loch 1: 4:4 wird 4:3, Summe 8:7
 $r = $b(test_round('aggregate', [5, 5, 5, 6], [1, 1, 2, 2]), ['p0' => [4], 'p1' => [4], 'p2' => [4], 'p3' => [4]]);
 check('Aggregate mit Vorgabe', $r['matches'][0]['status'], '0 : 2');
