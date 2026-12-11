@@ -21,7 +21,7 @@ def ok(c, *m):
 A = call('POST', 'login', {'pin': PIN})[1]['token']
 adm = lambda m, p, b=None: call(m, p, b, A)
 s, st = adm('GET', 'formats')
-ok(s == 200 and len([e for e in st['list'] if not e['custom']]) == 16, 'sechzehn feste Spielformen', s)
+ok(s == 200 and len([e for e in st['list'] if not e['custom']]) == 21, 'einundzwanzig feste Spielformen', s)
 cats = {e['key']: e['cat'] for e in st['list']}
 ok(cats['both'] == 'single' and cats['stableford'] == 'single' and cats['scramble'] == 'team' and cats['fourball'] == 'team', 'Kategorien vorbelegt', cats)
 mail = f'otto{random.randint(1000, 9999)}@example.org'
@@ -51,7 +51,7 @@ s, st = adm('POST', 'formats', cfg([dict(e, cat='fun') if e['key'] == 'greensome
 ok(s == 200 and len([e for e in st['list'] if e['custom']]) == 9, 'eigene gespeichert', s, st if s != 200 else '')
 ok([e for e in st['list'] if e['key'] == 'greensome'][0]['cat'] == 'fun', 'Kategorie geändert')
 me = call('GET', 'me', token=O)[1]
-ok(len(me['formatList']) == 25 and me['formatCats']['fun'].startswith('Sonder'), 'Organisator bekommt die Liste')
+ok(len(me['formatList']) == 30 and me['formatCats']['fun'].startswith('Sonder'), 'Organisator bekommt die Liste')
 custom_of = {e['base']: e for e in st['list'] if e['custom']}
 ids = [e['key'] for e in st['list'] if e['custom']]
 ok(all(k.startswith('v') for k in ids) and len(set(ids)) == 9, 'Ids')

@@ -73,3 +73,4 @@ Matchplay und Matchplay mit Vorgabe: `python tests/matchplay_test.py` gegen eine
 Golfplätze nach Land und Region (Feld `region`, Vorschläge in `REGIONS` in app.js): ebenfalls in `tests/facility_test.py`.
 Platzprüfung (Knopf „Alle Plätze prüfen“ und „Platz prüfen“, `course_check()` in lib/courses.php): `python tests/coursecheck_test.py` gegen einen frischen Testserver. 9-Loch-Formel rechnet mit ungerundetem halbem Index wie die DGV/EGA-Tabellen.
 Flight gegen Flight (jeder Flight ein Team, `flightCup`, flight_board() in lib/rounds.php): `python tests/flightcup_test.py` gegen einen frischen Testserver.
+Best-Ball-Varianten (balls: 2 aus 3/4, 1-2-3, alle, Best Ball + Aggregate; 3er-Teams) und Ryder Cup (Teamwertung bei Lochspiel = Matchpunkte): `python tests/bestball_test.py` gegen einen frischen Testserver.

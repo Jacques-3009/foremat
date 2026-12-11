@@ -105,7 +105,7 @@ function default_tee(array $course, string $gender): string
 
 function default_team(array $rd, int $i): int
 {
-    return $rd['teamSize'] === 4 || $i < 2 ? 1 : 2;
+    return ($rd['teamSize'] ?? 0) >= 3 || $i < 2 ? 1 : 2; // ab 3 Spielern je Team ist der Flight ein Team
 }
 
 function settings(array $d, ?array $old = null): array
@@ -332,7 +332,7 @@ function check_ready(array $rd): void
         $teams = array_column($f['players'], 'team');
         if (isset($fmt['pairs']) && count($teams) % 2) fail(422, "$nr: Das Lochspiel braucht 2 oder 4 Spieler.");
         if (!isset($fmt['team'])) continue;
-        [$lo, $hi] = $rd['teamSize'] === 4 ? [3, 4] : ($rd['teamSize'] === 2 ? [2, 2] : $fmt['team']);
+        [$lo, $hi] = ($rd['teamSize'] ?? 0) >= 3 ? [min(3, $fmt['team'][1]), $rd['teamSize']] : ($rd['teamSize'] === 2 ? [2, 2] : $fmt['team']);
         $sizes = [count(array_keys($teams, 1, true)), count(array_keys($teams, 2, true))];
         foreach ($sizes as $s) {
             if ($s && ($s < $lo || $s > $hi)) fail(422, "$nr: Jedes Team braucht " . ($lo === $hi ? $lo : "$lo bis $hi") . ' Spieler.');
@@ -557,7 +557,7 @@ function save_flights(string $id, array $d): never
                 $used[$pid] = true;
                 $players[] = array_intersect_key($people[$pid], ['id' => 1, 'name' => 1, 'first' => 1, 'last' => 1, 'hi' => 1, 'gender' => 1])
                     + ['tee' => in_array($p['tee'] ?? null, $tees, true) ? $p['tee'] : default_tee($rd['course'], $people[$pid]['gender']),
-                        'team' => $rd['teamSize'] === 4 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
+                        'team' => ($rd['teamSize'] ?? 0) >= 3 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
             }
             // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
             if (!isset(FORMATS[$rd['format']]['pairs'])) usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
@@ -726,6 +726,50 @@ function cup_rows(array $rd, array $units, array $scores): array
         if ($r['thru'] && !($type === 'stroke' && $r['nr'])) $rows[] = ['ids' => $r['ids'], 'name' => $r['name'], 'flight' => $r['flight'], 'value' => $type === 'stroke' ? $r['toPar'] : $r['points']];
     }
     return [$rows, $type];
+}
+
+/* Ryder Cup: Lochspiel mit Teamwertung. Jede Partie bringt dem Team der Sieger 1 Punkt, geteilt je ½.
+   Gewertet werden nur Partien, in denen jede Seite aus einem Team besteht und beide Seiten verschiedene Teams sind.
+   Ergebnis: [Team => [Punkte entschieden, Punkte nach Zwischenstand, [Partien]]], Zahl nicht gewerteter Partien */
+function cup_match_points(array $days, array $rd, array $units, array $scores): array
+{
+    $map = cup_map($days) ?? [];
+    $res = kind_of($rd) === 'aggregate' ? aggregate($rd, $units, $scores) : matches($rd, $units, $scores);
+    $out = [];
+    $skip = 0;
+    foreach (match_groups($rd, $units) as $k => $sides) {
+        $m = $res[$k];
+        $t = array_map(fn($side) => array_values(array_unique(array_map(fn($id) => $map[(string)$id] ?? null, array_merge(...array_column($side, 'ids'))))), $sides);
+        if (count($t[0]) !== 1 || count($t[1]) !== 1 || $t[0][0] === null || $t[1][0] === null || $t[0][0] === $t[1][0]) {
+            $skip++;
+            continue;
+        }
+        foreach ([0, 1] as $s) {
+            $pts = $m['leader'] === 0 ? 0.5 : ($m['leader'] === ($s ? -1 : 1) ? 1.0 : 0.0);
+            $team = $t[$s][0];
+            $out[$team] ??= [0.0, 0.0, []];
+            if (!$m['thru']) $pts = null;
+            if ($m['done']) $out[$team][0] += $pts;
+            if ($pts !== null) $out[$team][1] += $pts;
+            $out[$team][2][] = ['name' => ($s ? $m['b'] : $m['a']) . ' gegen ' . ($s ? $m['a'] : $m['b']) . " ({$m['status']})", 'value' => $m['done'] ? $pts : null, 'dropped' => false];
+        }
+    }
+    return [$out, $skip];
+}
+
+/* Teamwertung aus Matchpunkten, gleiche Form wie cup_board(). value = entschiedene Punkte, live = mit laufenden Partien */
+function cup_match_board(array $rd0, array $pts, int $skip, int $days = 0): array
+{
+    $teams = [];
+    foreach (cup_names($rd0) as $i => ['name' => $name, 'color' => $color]) {
+        [$done, $live, $list] = $pts[$i] ?? [0.0, 0.0, []];
+        $teams[] = ['nr' => $i + 1, 'name' => $name, 'color' => $color, 'value' => $done, 'live' => $live, 'count' => count($list), 'players' => $list];
+    }
+    usort($teams, fn($a, $b) => [-$a['value'], -$a['live']] <=> [-$b['value'], -$b['live']] ?: $a['nr'] <=> $b['nr']);
+    $any = array_sum(array_column($teams, 'live')) > 0;
+    foreach ($teams as $k => &$t) $t['pos'] = !$any ? null : ($k && [$teams[$k - 1]['value'], $teams[$k - 1]['live']] === [$t['value'], $t['live']] ? $teams[$k - 1]['pos'] : $k + 1);
+    unset($t);
+    return ['type' => 'match', 'score' => 'match', 'teams' => $teams] + ($skip ? ['skipped' => $skip] : []) + ($days ? ['days' => $days] : []);
 }
 
 // ---------- Flight gegen Flight ----------
@@ -1010,7 +1054,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if ($fi !== null) $out += ['invite' => array_column($days, 'invite', 'id')[root_id($r)], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
     if ($cm = cup_map($days)) $rd['cup'] = $cm;
     $board = board($rd, $units, $scores);
-    if (!empty($days[0]['rd']['teamCup'])) $out += ['cup' => cup_board($days, ...cup_values($rd, $units, $scores)), 'cupNames' => cup_names($days[0]['rd'])];
+    if (!empty($days[0]['rd']['teamCup'])) $out += ['cup' => in_array(kind_of($rd), ['match', 'aggregate'], true) ? cup_match_board($days[0]['rd'], ...cup_match_points($days, $rd, $units, $scores)) : cup_board($days, ...cup_values($rd, $units, $scores)), 'cupNames' => cup_names($days[0]['rd'])];
     if (flight_cup_day($rd)) $out['flightCup'] = flight_board($days, ...cup_rows($rd, $units, $scores));
     if (isset(FORMATS[$rd['format']]['netOnly'])) unset($board['brutto']);
     if ($days[0]['rd']['noDouble'] && isset(FORMATS[$rd['format']]['classes'], $board['netto'], $board['brutto'])) {
@@ -1118,7 +1162,18 @@ function totals(array $days): array
         unset($r);
         $out[$side] = ['type' => $stroke ? 'stroke' : 'stableford', 'days' => array_map(fn($k) => $k + 1, array_keys($list)), 'rows' => rank_classes(array_values($rows), !$stroke)];
     }
-    if (!empty($days[0]['rd']['teamCup']) && ($side = $out['netto'] ?? $out['brutto'])) { // Teamwertung über alle Tage aus den Gesamtergebnissen der Spieler
+    $started = array_filter($days, fn($d) => $d['rd']['started']);
+    if (!empty($days[0]['rd']['teamCup']) && $started && !array_filter($started, fn($d) => !in_array(kind_of($d['rd']), ['match', 'aggregate'], true))) { // Ryder Cup: Matchpunkte aller Tage
+        $sum = [];
+        $skip = 0;
+        foreach ($started as $d) {
+            [$p, $s] = cup_match_points($days, $d['rd'], build_units($d['rd']), load_scores($d['id']));
+            $skip += $s;
+            foreach ($p as $t => [$a, $b]) $sum[$t] = [($sum[$t][0] ?? 0) + $a, ($sum[$t][1] ?? 0) + $b, []];
+        }
+        $out['cup'] = cup_match_board($days[0]['rd'], $sum, $skip, count($started));
+        $out['cupNames'] = cup_names($days[0]['rd']);
+    } elseif (!empty($days[0]['rd']['teamCup']) && ($side = $out['netto'] ?? $out['brutto'])) { // Teamwertung über alle Tage aus den Gesamtergebnissen der Spieler
         $vals = [];
         foreach ($side['rows'] as $r) if ($r['thru'] && !$r['nr']) foreach ($r['ids'] as $id) $vals[$id] = $r['sort'];
         $out['cup'] = cup_board($days, $vals, $side['type']);

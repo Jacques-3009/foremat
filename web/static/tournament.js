@@ -92,7 +92,7 @@ async function roundForm(pg, id, add = false) {
   const shown = d => L.filter(e => !e.off || e.key === d.choice);
   const apply = (d, e) => {
     const f = F[e.base], sc = e.scoring || f.scoring;
-    Object.assign(d, { choice: e.key, format: e.base, formatName: undefined, formatInfo: undefined, scoring: Array.isArray(sc) ? sc[0] : 'stableford', teamSize: f.sizes ? e.teamSize || 2 : null });
+    Object.assign(d, { choice: e.key, format: e.base, formatName: undefined, formatInfo: undefined, scoring: Array.isArray(sc) ? sc[0] : 'stableford', teamSize: f.sizes ? e.teamSize || +Object.keys(f.sizes)[0] : null });
     d.allowance = e.custom ? e.allowance : f.sizes ? f.sizes[d.teamSize] : f.allowance;
     d.counts = kind(d) === 'single';
   };
@@ -108,7 +108,7 @@ async function roundForm(pg, id, add = false) {
     ${c?.holes.length === 18 ? `<label>Löcher<select data-change="holes" data-i="${i}">${opt('all', '1 bis 18', d.holes)}${opt('front', '1 bis 9', d.holes)}${opt('back', '10 bis 18', d.holes)}</select></label>` : ''}
     <label>Kategorie<select data-change="cat" data-i="${i}">${Object.entries(CATS).filter(([k]) => shown(d).some(x => x.cat === k)).map(([k, t]) => opt(k, t, e.cat)).join('')}</select></label>
     <label>Spielform<select data-change="format" data-i="${i}">${shown(d).filter(x => x.cat === e.cat).map(x => opt(x.key, x.name, d.choice)).join('')}</select></label>
-    ${f.sizes && !e.teamSize ? `<label>Teamgröße<select data-change="size" data-i="${i}">${opt(2, '2er-Team', d.teamSize)}${opt(4, '4er-Team', d.teamSize)}</select></label>` : ''}
+    ${f.sizes && !e.teamSize && Object.keys(f.sizes).length > 1 ? `<label>Teamgröße<select data-change="size" data-i="${i}">${Object.keys(f.sizes).map(k => opt(k, `${k}er-Team${+k >= 3 ? ' (Flight)' : ''}`, d.teamSize)).join('')}</select></label>` : ''}
     ${Array.isArray(sc) && sc.length > 1 ? `<label>Zählweise<select data-change="scoring" data-i="${i}">${sc.map(k => opt(k, { mixed: 'Brutto Schläge, Netto Stableford', stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel' }[k], d.scoring)).join('')}</select></label>` : ''}
     ${f.gross ? '' : `<label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="days.${i}.allowance" value="${esc(d.allowance)}"></label>`}
     <label>Startzeit (erster Flight)<input type="time" data-b="days.${i}.time" value="${esc(d.time)}"></label>
@@ -150,6 +150,7 @@ async function roundForm(pg, id, add = false) {
     ${Array.from({ length: S.teamCup }, (_, i) => `<label>${i + 1}. Team<select data-change="teamColor" data-i="${i}">${TEAMCOL.map(([k, n]) => opt(k, 'Team ' + n, S.teamColors[i])).join('')}</select></label>`).join('')}` : ''}</div>
     ${S.teamCup ? `<p style="margin-top:8px">${S.teamColors.slice(0, S.teamCup).map((c, i) => cupTag(i, S.teamColors.map(k => ({ color: k, name: 'Team ' + TEAMCOL.find(x => x[0] === k)[1] })))).join(' ')}</p>` : ''}
     ${S.flightCup ? `<p class="mute" style="margin-top:8px">Jeder Flight bildet ein Team, alle Flights spielen gegeneinander. Gewertet wird das Ergebnis jedes Teams bzw. Spielers im Flight, netto (bei Bruttoformen brutto), im Zählspiel zu Par, sonst Stableford-Punkte. Bei 2er-Teams zählen beide Teams des Flights. ${S.teamScore === 'avg' ? 'Der Durchschnitt ist fair, auch wenn Flights unterschiedlich groß sind.' : S.teamScore === 'drop' ? 'Je Flight fällt das schlechteste Ergebnis automatisch weg.' : 'Bei ungleich großen Flights hat der größere Flight einen Vorteil.'}${multi() ? ' Die Flights des ersten Tags bilden die Teams; über mehrere Tage werden die Tageswerte addiert.' : ''}${S.days.some(d => F[d.format].kind === 'match' || d.scoring === 'match') ? ' An Tagen mit Lochspiel gibt es keine Flightwertung.' : ''}</p>` : ''}
+    ${S.teamCup && S.days.some(d => ['match', 'aggregate'].includes(F[d.format].kind) || d.scoring === 'match') ? `<p class="note" style="margin-top:8px"><strong>Ryder Cup:</strong> An Tagen mit Lochspiel zählt jede Partie: Sieg 1 Punkt für das Team, geteilt je ½. Teile die Flights so ein, dass in jeder Partie ${S.teamCup === 2 ? 'ein Team gegen das andere' : 'zwei verschiedene Teams gegeneinander'} spielt${S.days.some(d => F[d.format].kind !== 'match' && d.scoring === 'match' || F[d.format].kind === 'aggregate') ? ' (bei Vierball: 2 Spieler eines Teams gegen 2 des anderen)' : ''}. Die Farben der Teams siehst du in der Flight-Einteilung.</p>` : ''}
     ${S.teamCup ? `<p class="mute" style="margin-top:8px">Foremat verteilt die Spieler nach HCPI hin und zurück: die ${S.teamCup} besten an Team 1${S.teamCup === 3 ? ', 2 und 3' : ' und 2'}, die nächsten in umgekehrter Reihenfolge und so weiter. So werden die Teams gleich stark. Gewertet wird das Nettoergebnis jedes Spielers${multi() ? ', in der Gesamtwertung über alle Tage' : ''}. ${S.teamScore === 'avg' ? 'Der Durchschnitt ist fair, auch wenn ein Team einen Spieler mehr hat.' : S.teamScore === 'drop' ? 'Je Team fällt das schlechteste Ergebnis automatisch weg.' : 'Bei ungleich großen Teams hat das größere Team einen Vorteil.'}</p>` : ''}`;
   const netLimits = () => {
     if (!S.netClasses || !S.netLimits) return null;
@@ -205,7 +206,7 @@ async function roundView(pg, id) {
   let d = await api('rounds/' + id), flights = [], dirty = false, edit = null;
   if (pg !== page) return;
   remember(id, d.round.name); // für HOME und das Foremat-Logo
-  const fmt = () => me.formats[d.round.format], teams = () => fmt().team && d.round.teamSize !== 4;
+  const fmt = () => me.formats[d.round.format], teams = () => fmt().team && !(d.round.teamSize >= 3);
   const person = pid => d.squad.find(p => p.id === pid);
   const pTags = p => [classTag(d.round.netClasses && d.groups?.map[p.id]), cupTag(d.cup?.map[p.id], d.cup?.names)].filter(Boolean).join(' ');
   const teeFor = p => { const ts = d.round.course.tees; return (ts.find(t => t.gender === p.gender && t.name.toLowerCase() === (p.gender === 'W' ? 'rot' : 'gelb')) || ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0]).id; };
@@ -243,7 +244,7 @@ async function roundView(pg, id) {
     }
     return { groups, repeats: total(groups, x => x ? 1 : 0) };
   };
-  const place = (pid, f) => f.players.push({ id: pid, tee: teeFor(person(pid)), team: d.round.teamSize === 4 || f.players.length < 2 ? 1 : 2 });
+  const place = (pid, f) => f.players.push({ id: pid, tee: teeFor(person(pid)), team: d.round.teamSize >= 3 || f.players.length < 2 ? 1 : 2 });
   const move = (pid, label, cur) => `<select aria-label="${label}" data-change="move" data-p="${pid}">${opt('', cur < 0 ? 'Flight wählen' : 'nicht eingeteilt', '')}${flights.map((f, i) => f.players.length < 4 || i === cur ? opt(i, 'Flight ' + (i + 1), cur) : '').join('')}${opt('neu', 'neuer Flight', '')}</select>`;
 
   // Start eines Flights nach dem Plan des Tages, wie start_of() in lib/engine.php; eigene Angaben (f.time, f.start) gehen vor

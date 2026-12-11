@@ -79,7 +79,11 @@ for fmt, extra in CASES:
         live = call('live/' + g['code'])
         c = live.get('cup')
         check(c and len(c['teams']) == n, fmt, extra, n, score, 'Live ohne Teamwertung', live.get('cup'))
-        if c:
+        if c and c['type'] == 'match':  # Lochspiel: Ryder Cup, Punkte aus den Partien (Sieg 1, geteilt ½); gemischte Paarungen zählen nicht
+            nm = len(live['board']['matches'])
+            check(all(t['value'] == sum(p['value'] or 0 for p in t['players']) for t in c['teams']), fmt, extra, n, 'Ryder Cup Punkte', c)
+            check(sum(t['count'] for t in c['teams']) == 2 * (nm - c.get('skipped', 0)), fmt, extra, n, 'Ryder Cup Partien', c)
+        elif c:
             e = expect(c, score)
             check(e is None, fmt, extra, n, score, 'Rechnung', e, c)
             check(sum(len(t['players']) for t in c['teams']) == 12 and any(t['value'] is not None for t in c['teams']), fmt, extra, 'Spielerzahl')

@@ -92,7 +92,7 @@ async function startList(pg, id) {
   if (pg !== page) return;
   const r = d.round, f = me.formats[r.format], many = d.days.length > 1, host = d.squad.find(p => p.host);
   const list = r.flights.map((x, i) => ({ ...x, nr: i + 1, ...d.status[i] })).sort((a, b) => (a.start.time || '99').localeCompare(b.start.time || '99') || a.start.tee - b.start.tee || a.nr - b.nr);
-  const timed = list.some(x => x.start.time), teams = f.team && r.teamSize !== 4, oneBall = f.kind === 'oneball', tee = p => teeLabel(r.course.tees.find(t => t.id === p.tee)?.name);
+  const timed = list.some(x => x.start.time), teams = f.team && !(r.teamSize >= 3), oneBall = f.kind === 'oneball', tee = p => teeLabel(r.course.tees.find(t => t.id === p.tee)?.name);
   // Vorgabe je Spieler, bei einem Ball im Team eine gemeinsame
   const ph = (x, p, j) => {
     if (f.gross) return '';
