@@ -103,4 +103,29 @@ g = call('GET', 'rounds/' + d1, token=A)[1]
 ok(g['round']['flights'][0].get('give') == [[1, 5]], 'gespeichert', g['round']['flights'][0].get('give'))
 tot = call('GET', 'total/' + code)[1]
 ok(tot['days'][0]['format'] == 'Matchplay mit Vorgabe' and not tot['days'][0]['counts'], 'zählt nicht zur Gesamtwertung', tot['days'][0])
+# Vorgabe schon in der Flight-Einteilung (vor dem Start)
+rid = setup('matchplay_hcp', 0)
+g = call('GET', 'rounds/' + rid, token=A)[1]
+ids = [p['id'] for p in g['squad'] if not p['host']][:4]
+fl = lambda order, give=None: {'flights': [dict({'players': [{'id': x} for x in order]}, **({'give': give} if give is not None else {}))]}
+for bad in ([[2, 3]], [[0, 99]], [[0, 1], [0, 1], [0, 1]], 'x', [[0]]):
+    ok(call('POST', f'rounds/{rid}/flights', fl(ids, bad), A)[0] == 422, 'ungültige Vorgabe in Flights', bad)
+s, x = call('POST', f'rounds/{rid}/flights', fl(ids, [[1, 4], [0, 2]]), A); ok(s == 200, 'Vorgabe mit Flights', x)
+f0 = call('GET', 'rounds/' + rid, token=A)[1]['round']['flights'][0]
+ok(f0.get('give') == [[1, 4], [0, 2]], 'gespeichert', f0.get('give'))
+call('POST', f'rounds/{rid}/flights', {'flights': [{'id': f0['id'], 'players': [{'id': x} for x in ids]}]}, A)
+ok(call('GET', 'rounds/' + rid, token=A)[1]['round']['flights'][0].get('give') == [[1, 4], [0, 2]], 'bleibt ohne give bei gleicher Paarung')
+call('POST', f'rounds/{rid}/flights', {'flights': [{'id': f0['id'], 'players': [{'id': x} for x in [ids[1], ids[0], ids[2], ids[3]]]}]}, A)
+ok('give' not in call('GET', 'rounds/' + rid, token=A)[1]['round']['flights'][0], 'neue Paarung ohne Vorgabe')
+call('POST', f'rounds/{rid}/flights', fl(ids, [[1, 4], [0, 2]]), A)
+s, x = call('POST', f'rounds/{rid}/start', {}, A); ok(s == 200, 'Start', x)
+g = call('GET', 'rounds/' + rid, token=A)[1]
+lv = call('GET', 'live/' + g['round']['flights'][0]['code'], token=A)[1]
+ok([(x['to'], x['n']) for x in lv['give']] == [(1, 4), (0, 2)] and lv['units'][1]['ph'] == '4' and lv['units'][2]['ph'] == '2', 'Live zeigt die Vorgabe aus den Flights', lv['give'])
+ok(sum(lv['units'][1]['shots']) == 4 and sum(lv['units'][0]['shots']) == 0, 'Schläge verteilt')
+s = call('POST', 'rounds', dict(day('matchplay'), name='ohne', teamCup=0), A)[1]['id']
+for i in range(2): call('POST', f'rounds/{s}/squad', dict(first=f'N{i}', last='X', hi=10, gender='M'), A)
+p2 = [p['id'] for p in call('GET', 'rounds/' + s, token=A)[1]['squad'] if not p['host']]
+call('POST', f'rounds/{s}/flights', fl(p2, [[1, 4]]), A)
+ok('give' not in call('GET', 'rounds/' + s, token=A)[1]['round']['flights'][0], 'Matchplay ohne Vorgabe speichert keine')
 print('Alle Tests bestanden' if not fails else f'{len(fails)} Fehler')

@@ -560,7 +560,7 @@ function save_flights(string $id, array $d): never
             if (!isset(FORMATS[$rd['format']]['pairs'])) usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
             $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players,
                 'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
-                + (isset($known['give']) && array_column($known['players'], 'id') === array_column($players, 'id') ? ['give' => $known['give']] : []); // vereinbarte Vorgabe bleibt bei gleicher Paarung
+                + (isset(FORMATS[$rd['format']]['agreed']) ? give_of($f, $known, $players, count(played_holes($rd))) : []);
         }
         save_round($id, ['flights' => $flights] + $rd);
     });
@@ -1119,6 +1119,16 @@ function load_scores(string $id): array
 }
 
 /* do: save, confirm, override (Organisator bestätigt), reopen */
+/* Vereinbarte Vorgabe beim Speichern der Flights: mitgeschickt (give je Partie [Seite 0|1, Schläge]) oder bei gleicher Paarung die bisherige */
+function give_of(array $f, ?array $known, array $players, int $holes): array
+{
+    if (array_key_exists('give', $f) && $f['give'] !== null) {
+        $list = is_array($f['give']) && array_is_list($f['give']) && count($f['give']) <= intdiv(count($players), 2) ? $f['give'] : fail(422, FIELD . 'Vereinbarte Vorgabe');
+        return ['give' => array_map(fn($g) => is_array($g) && array_is_list($g) && count($g) === 2 ? [choice($g[0], [0, 1], 'Spieler'), number($g[1], 0, $holes * 2, 'Vorgabe')] : fail(422, FIELD . 'Vereinbarte Vorgabe'), $list)];
+    }
+    return isset($known['give']) && array_column($known['players'], 'id') === array_column($players, 'id') ? ['give' => $known['give']] : [];
+}
+
 /* Matchplay mit Vorgabe: Spieler des Flights oder Organisator tragen die vereinbarte Vorgabe einer Partie ein (k = Partie im Flight, to = 0 erster, 1 zweiter Spieler) */
 function set_give(string $code, array $d): array
 {

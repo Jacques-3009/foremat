@@ -205,7 +205,7 @@ async function roundView(pg, id) {
   const person = pid => d.squad.find(p => p.id === pid);
   const pTags = p => [classTag(d.round.netClasses && d.groups?.map[p.id]), cupTag(d.cup?.map[p.id], d.cup?.names)].filter(Boolean).join(' ');
   const teeFor = p => { const ts = d.round.course.tees; return (ts.find(t => t.gender === p.gender && t.name.toLowerCase() === (p.gender === 'W' ? 'rot' : 'gelb')) || ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0]).id; };
-  const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, time: f.time, start: f.start, players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team })) })); dirty = false; };
+  const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, time: f.time, start: f.start, ...(f.give ? { give: f.give.map(g => [...g]) } : {}), players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team })) })); dirty = false; };
   const free = () => d.squad.filter(p => !(p.host && d.hostOut) && !flights.some(f => f.players.some(x => x.id === p.id)));
   // Verteilt die Spieler auf die freien Plätze (slots: freie Plätze je Flight) so, dass sich möglichst wenige schon an anderen Tagen im selben Flight trafen.
   // Ohne andere Tage bleibt die bisherige Reihenfolge. Ergebnis: neue Spieler je Flight und die Zahl der Paarungen, die sich wiederholen.
@@ -285,13 +285,21 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
   const hostPush = () => me.role === 'org' && d.squad[0]?.host && !d.hostOut && d.all !== 'done' ? `<p style="margin:12px 0"><a class="btn sec" href="#/einladung/${esc(d.invite)}/push">Meine Benachrichtigungen</a></p>` : '';
   const squad = () => `<div class="row between"><h2>Kader (${d.squad.length})</h2>${d.squad.length ? '<button class="sec" data-act="squadList">Kaderliste drucken</button>' : ''}</div>${needHost()}${hostCheck()}${hostPush()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong> ${pTags(p)}${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}</td><td class="n">${out(p) ? '–' : p.pending ? '<span class="mute">fehlt</span>' : hcp(p.hi)}</td><td>${out(p) ? '' : p.pending ? '<small class="mute">meldet sich per Link an</small>' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${classTag(d.groups?.map[p.id]) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n">${out(p) ? '' : `<button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
     <details id="person"${edit ? ' open' : ''}><summary>${edit ? `${esc(edit.name)} ändern` : 'Spieler selbst eintragen'}</summary><form data-submit="person" class="card"><div class="grid small"><label>Nachname<input name="last" maxlength="40" autocomplete="off" value="${esc(edit?.last)}" required></label><label>Vorname<input name="first" maxlength="40" autocomplete="off" value="${esc(edit?.first)}" required></label><label>HCPI${edit?.host ? '' : ' (freiwillig)'}<input name="hi" placeholder="18,4" value="${edit?.pending ? '' : hcp(edit?.hi)}"${edit?.host ? ' required' : ''}></label><label>Wertung<select name="gender">${opt('M', 'Herren', edit?.pending ? '' : edit?.gender)}${opt('W', 'Damen', edit?.gender)}</select></label><label>E-Mail${edit?.host ? '' : ' (freiwillig)'}<input name="email" type="email" value="${esc(edit?.email)}"${edit?.host ? ' readonly' : ''}></label></div>${edit?.host ? '' : '<p class="mute" style="margin-top:8px">Nur Vor- und Nachname reichen. Meldet sich der Spieler später über den Einladungslink mit genau diesem Namen an, ergänzt er HCPI, Wertung und E-Mail in seinem Eintrag. Flight und Abschlag bleiben erhalten.</p>'}<div class="row" style="margin-top:12px"><button>${edit ? 'Speichern' : 'In den Kader'}</button>${edit ? '<button type="button" class="sec" data-act="cancel">Abbrechen</button>' : ''}</div></form></details>`;
+  // Matchplay mit Vorgabe: vereinbarte Schläge je Partie (1. gegen 2., 3. gegen 4. Spieler), auch später in der Live-Eingabe änderbar
+  const holesPlayed = () => d.round.holes === 'all' ? d.round.course.holes.length : 9;
+  const giveFields = (f, i) => !fmt().agreed || f.players.length < 2 ? '' : `<div class="give-plan"><p style="margin:12px 0 4px"><strong>Vereinbarte Vorgabe</strong> <span class="mute">(Schläge auf den schwersten Löchern)</span></p>${Array.from({ length: Math.floor(f.players.length / 2) }, (_, k) => {
+    const a = person(f.players[2 * k].id), b = person(f.players[2 * k + 1].id), [to, n] = f.give?.[k] || [0, 0];
+    return `<div class="give row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0"><span>${esc(byLast(a))} gegen ${esc(byLast(b))}:</span>
+      <select name="to" aria-label="Wer bekommt Schläge" data-change="flightGive" data-i="${i}" data-k="${k}">${opt(0, `${byLast(a)} bekommt`, to)}${opt(1, `${byLast(b)} bekommt`, to)}</select>
+      <select name="n" aria-label="Anzahl Schläge" data-change="flightGive" data-i="${i}" data-k="${k}">${Array.from({ length: holesPlayed() + 1 }, (_, x) => opt(x, x === 0 ? 'keine Schläge' : x === 1 ? '1 Schlag' : `${x} Schläge`, n)).join('')}</select></div>`;
+  }).join('')}${f.players.length % 2 ? '<p class="mute">Matchplay braucht 2 oder 4 Spieler im Flight.</p>' : ''}</div>`;
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
     return `<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
     ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
     ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
       <select aria-label="Abschlag für ${esc(p.name)}" data-change="tee" data-i="${i}" data-j="${j}">${tees.map(t => opt(t.id, teeEmoji(t.name) + teeTitle(t), x.tee)).join('')}</select>
-      ${teams() ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}</div>`).join('')}
+      ${teams() ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}${giveFields(f, i)}</div>`).join('')}
     <div class="savebar"${dirty ? '' : ' hidden'}><span>Einteilung noch nicht gespeichert</span><button data-act="saveFlights" data-wait>Speichern</button><button class="sec" data-act="undo">Verwerfen</button></div>`;
   };
   const phones = () => `<h2>Live-Scoring</h2><p>In jedem Flight trägt mindestens ein Handy die Scores ein. Angemeldete Spieler finden die Eingabe über ihren Einladungslink, alle anderen scannen den QR-Code.</p>
@@ -353,6 +361,8 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
       const pid = el.dataset.p, v = el.value;
       const target = v === 'neu' ? null : v === '' ? undefined : flights[+v];
       if (target?.players.some(x => x.id === pid)) return;
+      flights.forEach(f => { if (f.players.some(x => x.id === pid)) delete f.give; }); // neue Paarung: Vorgabe neu vereinbaren
+      if (target) delete target.give;
       flights.forEach(f => { f.players = f.players.filter(x => x.id !== pid); });
       if (target) place(pid, target);
       else if (target === null) { flights.push({ players: [] }); place(pid, flights.at(-1)); }
@@ -376,6 +386,12 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
     time: el => { const i = +el.dataset.i; flights[i].time = el.value && el.value !== plan(i).time ? el.value : null; dirty = true; draw.last = null; app.querySelector('.savebar').hidden = false; const b = app.querySelector('[data-act=start]'); if (b) b.disabled = true; },
     from: el => { const i = +el.dataset.i; flights[i].start = +el.value === plan(i).tee ? null : +el.value; dirty = true; show(); },
     tee: el => { flights[el.dataset.i].players[el.dataset.j].tee = el.value; dirty = true; show(); },
+    flightGive: el => {
+      const f = flights[+el.dataset.i], k = +el.dataset.k, box = el.closest('.give');
+      f.give = Array.from({ length: Math.floor(f.players.length / 2) }, (_, x) => f.give?.[x] || [0, 0]);
+      f.give[k] = [+box.querySelector('[name=to]').value, +box.querySelector('[name=n]').value];
+      dirty = true; show();
+    },
     team: el => { flights[el.dataset.i].players[el.dataset.j].team = +el.value; dirty = true; show(); },
     squadList: () => { location.hash = '#/kaderliste/' + id; },
     startList: () => { if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.'); location.hash = '#/startliste/' + id; },
