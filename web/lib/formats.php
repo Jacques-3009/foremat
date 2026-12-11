@@ -22,7 +22,7 @@ function builtin_formats(): array
 
 function default_cat(array $f): string
 {
-    return $f['kind'] === 'single' ? 'single' : ($f['kind'] === 'skins' ? 'fun' : 'team');
+    return $f['kind'] === 'single' ? 'single' : (in_array($f['kind'], ['skins', 'fun'], true) ? 'fun' : 'team');
 }
 
 /* Alle wählbaren Spielformen in der Reihenfolge des Formulars */

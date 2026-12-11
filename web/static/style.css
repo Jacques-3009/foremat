@@ -253,3 +253,14 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
   .rank th{border-bottom-width:3px}
   .winners,.sheethead,.rank,.starts{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Eclectic-Karte */
+.ecltab td,.ecltab th{padding:4px 3px}
+.ecltab .sc{min-width:26px;height:26px;padding:0 3px}
+.ecltab .sum,.ecl .sum{font-weight:700;background:rgba(0,55,93,.06)}
+.ecltab .parrow td{color:var(--navy);font-weight:600}
+.ecltab .allrow td{font-style:italic}
+.eclgold{background:#f6e7b8}
+details.ecl{margin:6px 0}
+details.ecl summary{cursor:pointer;padding:6px 0}
+@media print{.ecltab{font-size:9pt}.ecltab .sc{min-width:18px;height:18px}.eclgold{-webkit-print-color-adjust:exact;print-color-adjust:exact}}

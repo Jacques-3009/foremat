@@ -21,7 +21,7 @@ def ok(c, *m):
 A = call('POST', 'login', {'pin': PIN})[1]['token']
 adm = lambda m, p, b=None: call(m, p, b, A)
 s, st = adm('GET', 'formats')
-ok(s == 200 and len([e for e in st['list'] if not e['custom']]) == 9, 'neun feste Spielformen', s)
+ok(s == 200 and len([e for e in st['list'] if not e['custom']]) == 14, 'vierzehn feste Spielformen', s)
 cats = {e['key']: e['cat'] for e in st['list']}
 ok(cats['both'] == 'single' and cats['stableford'] == 'single' and cats['scramble'] == 'team' and cats['fourball'] == 'team', 'Kategorien vorbelegt', cats)
 mail = f'otto{random.randint(1000, 9999)}@example.org'
@@ -45,14 +45,13 @@ ok(adm('POST', 'formats', cfg(base + [custom(name='A'), custom(name='a')]))[0] =
 ok(adm('POST', 'formats', cfg([dict(e, off=True) for e in base]))[0] == 422, 'nicht alle aus')
 
 # eigene Spielform je fester Regel, dazu Kategorie ändern
-mine = [custom(name=f'Eigene {e["key"]}', base=e['key'], cat='fun', info=f'Info {e["key"]}', allowance=77) for e in base]
-mine[base.index([e for e in base if e['key'] == 'scramble'][0])].update(teamSize=4)
-mine[base.index([e for e in base if e['key'] == 'fourball'][0])].update(scoring=['stableford'])
+SC = {'both': 'mixed', 'brutto': 'stroke', 'stableford': 'stableford', 'aggregate': None, 'bestball': 'stableford', 'fourball': 'stableford', 'greensome': 'stableford', 'foursomes': 'stroke', 'scramble': 'stableford'}
+mine = [custom(name=f'Eigene {k}', base=k, cat='fun', info=f'Info {k}', allowance=77, **({'teamSize': 4} if k == 'scramble' else {'scoring': ['stableford']} if k == 'fourball' else {})) for k in SC]
 s, st = adm('POST', 'formats', cfg([dict(e, cat='fun') if e['key'] == 'greensome' else e for e in base] + mine))
 ok(s == 200 and len([e for e in st['list'] if e['custom']]) == 9, 'eigene gespeichert', s, st if s != 200 else '')
 ok([e for e in st['list'] if e['key'] == 'greensome'][0]['cat'] == 'fun', 'Kategorie geändert')
 me = call('GET', 'me', token=O)[1]
-ok(len(me['formatList']) == 18 and me['formatCats']['fun'].startswith('Sonder'), 'Organisator bekommt die Liste')
+ok(len(me['formatList']) == 23 and me['formatCats']['fun'].startswith('Sonder'), 'Organisator bekommt die Liste')
 custom_of = {e['base']: e for e in st['list'] if e['custom']}
 ids = [e['key'] for e in st['list'] if e['custom']]
 ok(all(k.startswith('v') for k in ids) and len(set(ids)) == 9, 'Ids')

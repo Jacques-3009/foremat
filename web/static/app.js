@@ -91,6 +91,31 @@ const winners = (b, groups, final, value, noDouble) => {
 const classTag = k => k && /[ABC]$/.test(k) ? `<span class="nc nc-${k.slice(-1)}" role="img" title="Netto ${k.slice(-1)}" aria-label="Netto ${k.slice(-1)}">${k.slice(-1)}</span>` : '';
 const cupTag = (t, teams) => { const x = t == null ? null : teams?.[t]; return x ? `<span class="cupt cc-${esc(x.color)}" title="${esc(x.name)}">⚑ ${esc(x.name)}</span>` : ''; }; // teams: [{name, color}]
 const tags = (r, names) => [classTag(r.nc), ...(r.cup || []).map(t => cupTag(t, names))].filter(Boolean).join(' ');
+// Weitere Ranglisten derselben Runde (Nassau: Front Nine, Back Nine), n = Löcher je Teil
+const partTables = (parts, stroke, cupNames, n) => (parts || []).map(p => `<h2>${esc(p.title)}</h2><table class="rank"><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : 'Punkte'}</th></tr>
+  ${p.rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${tags(r, cupNames)}<br><small class="mute">Flight ${r.flight}, Vorgabe ${esc(r.ph)}</small></td><td class="n">${r.thru === n ? 'fertig' : r.thru || '–'}</td>${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : parMark(r.toPar)}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('');
+
+// Eclectic wie im Winter König (eclectic() in lib/engine.php): Karte je Spieler, Bestwerte aller, Runden mit gold markierten Zählergebnissen
+const eclMark = (v, par) => !v ? '' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
+function eclecticTable(e, print = false) {
+  if (!e) return '';
+  const n = e.par.length, nine = e.nine, idx = [...Array(n).keys()];
+  const cells = (card, used, plain) => {
+    const c = i => `<td class="n${used?.[i] ? ' eclgold' : ''}">${plain ? card[i] : card[i] ? `<span class="sc ${eclMark(card[i], e.par[i])}">${card[i]}</span>` : '–'}</td>`;
+    const sum = (a, b) => { const v = idx.slice(a, b).reduce((t, i) => t + (card[i] || 0), 0); return `<td class="n sum">${v || '–'}</td>`; };
+    return nine ? idx.slice(0, 9).map(c).join('') + sum(0, 9) + idx.slice(9).map(c).join('') + sum(9, 18) + sum(0, 18) : idx.map(c).join('') + sum(0, n);
+  };
+  const head = `<tr><th>Pl.</th><th>Name</th>${nine ? idx.slice(0, 9).map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">Out</th>' + idx.slice(9).map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">In</th><th class="n">Ges.</th>' : idx.map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">Ges.</th>'}<th class="n">Pkt</th><th class="n">Rd.</th></tr>`;
+  const parRow = `<tr class="parrow"><td></td><td>Par</td>${cells(e.par, null, true)}<td></td><td></td></tr>`;
+  const allRow = `<tr class="allrow"><td></td><td>Alle Spieler (Bestwerte)</td>${cells(e.all.card)}<td class="n">${e.all.pts}</td><td></td></tr>`;
+  const rows = e.rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong></td>${cells(r.card)}<td class="n big">${r.pts}</td><td class="n">${r.rounds}</td></tr>`).join('');
+  const detail = print ? '' : `<h3>Runden je Spieler</h3>${e.rows.map(r => `<details class="ecl"><summary><strong>${esc(r.name)}</strong> · ${r.pts} Punkte aus ${r.rounds} ${r.rounds === 1 ? 'Runde' : 'Runden'}</summary><div class="scroll"><table class="scard"><tr><th>Tag</th>${nine ? idx.slice(0, 9).map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">Out</th>' + idx.slice(9).map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">In</th><th class="n">Ges.</th>' : idx.map(i => `<th class="n">${i + 1}</th>`).join('') + '<th class="n">Ges.</th>'}<th class="n">Pkt</th></tr>
+    ${r.days.map(d => `<tr><td>Tag ${d.nr}<br><small class="mute">${fdate(d.date)}</small></td>${cells(d.card, d.used)}<td class="n">${d.pts}</td></tr>`).join('')}</table></div></details>`).join('')}<p class="mute">Gold hinterlegt: Ergebnis, das in die Eclectic-Karte zählt.</p>`;
+  return `<h2>${esc(e.title)}</h2><p class="mute">${esc(e.sub)}</p><div class="scroll"><table class="rank ecltab">${head}${parRow}${allRow}${rows}</table></div>
+  ${e.ties.length ? `<div class="note"><strong>Stechen bei Punktgleichheit (Countback)</strong>${e.ties.map(t => `<br>${esc(t)}`).join('')}</div>` : ''}
+  <p class="mute">${esc(e.rule)}${e.none.length ? ` Noch ohne Runde: ${e.none.map(esc).join(', ')}.` : ''}</p>${detail}`;
+}
+
 // Teamwertung (alle Teilnehmer in 2 oder 3 Teams), wie cup_board() in lib/rounds.php
 const CUPSCORE = { avg: 'Durchschnitt je Spieler', sum: 'Summe aller Ergebnisse', drop: 'Summe, das schlechteste Ergebnis je Team ist gestrichen' };
 const cupBoard = (c, final, title = 'Teamwertung') => {

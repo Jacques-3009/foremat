@@ -28,6 +28,17 @@ const FORMATS = [
         'info' => 'Klassischer Vierer: Zwei Spieler schlagen abwechselnd, auch beim Abschlag. Ein Ball, zwei Spieler, viel Vertrauen.'],
     'scramble' => ['name' => 'Scramble', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 100, 4 => 100],
         'info' => 'Texas Scramble im 2er- oder 4er-Team: Alle schlagen ab, der beste Ball wird ausgewählt. Von dort spielen alle weiter, bis der Ball im Loch ist.'],
+    // Sonder- und Spaßformate (kind fun): eigene Wertung in fun_board(), zählen nur für die Tageswertung
+    'flag' => ['name' => 'Flaggenwettspiel', 'kind' => 'fun', 'allowance' => 100, 'scoring' => 'stroke',
+        'info' => 'Jeder hat so viele Schläge wie das Par der gespielten Löcher plus seine Vorgabe. Wo der letzte Schlag liegt, steckt er sein Fähnchen. Wer am weitesten kommt, gewinnt. Sind nach dem letzten Loch noch Schläge übrig, zählen sie als Vorsprung.'],
+    'eclectic' => ['name' => 'Eclectic (Ringer Score)', 'kind' => 'fun', 'allowance' => 0, 'scoring' => 'stableford', 'gross' => true,
+        'info' => 'Über mehrere Tage auf demselben Platz zählt je Loch dein bestes Brutto-Ergebnis. Daraus entsteht deine Eclectic-Karte, gewertet nach Brutto-Stableford-Punkten. Bei Gleichstand entscheidet der Countback (letzte 9, 6, 3 Löcher, letztes Loch).'],
+    'bbb' => ['name' => 'Bingo Bango Bongo', 'kind' => 'fun', 'allowance' => 0, 'scoring' => 'stableford', 'gross' => true, 'points' => 3,
+        'info' => 'Je Loch drei Punkte im Flight: Bingo für den ersten Ball auf dem Grün, Bango für den Ball am nächsten zur Fahne, sobald alle auf dem Grün sind, Bongo für den ersten, der einlocht. Eingetragen werden die Punkte je Spieler (0 bis 3).'],
+    'string' => ['name' => 'Bindfadenwettspiel', 'kind' => 'fun', 'allowance' => 100, 'scoring' => ['stroke', 'stableford'], 'string' => true,
+        'info' => 'Statt Vorgabeschlägen bekommt jeder ein Stück Schnur: ein Meter je Vorgabeschlag. Damit darf er den Ball näher ans Loch oder aus einem Hindernis ziehen, die Schnur wird um das gezogene Stück gekürzt. Gewertet wird brutto.'],
+    'nassau' => ['name' => 'Nassau', 'kind' => 'fun', 'allowance' => 95, 'scoring' => ['stableford', 'stroke'], 'full' => true,
+        'info' => 'Eine 18-Loch-Runde mit drei getrennten Netto-Wertungen: Front Nine (Loch 1 bis 9), Back Nine (Loch 10 bis 18) und alle 18 Löcher.'],
     // zurzeit nicht im Menü
     'stroke' => ['name' => 'Zählspiel', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stroke', 'off' => true, 'info' => ''],
     'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100, 'off' => true, 'info' => ''],
@@ -401,9 +412,173 @@ function skins(array $rd, array $units, array $scores, bool $net): array
     return ['rows' => rank_rows($rows, true), 'log' => $log, 'pot' => $pot];
 }
 
+/* Name, Flight und Kennzeichen (Nettoklasse, Team) wie in ranking() */
+function fun_row(array $rd, array $u, array $r, bool $ids): array
+{
+    return $r + ['name' => $u['name'], 'flight' => $u['flight'] + 1, 'ph' => fmt_hcp($u['ph']), 'nr' => false, 'total' => 0, 'toPar' => 0, 'points' => $r['sort']]
+        + (isset($rd['groups']) ? ['nc' => $rd['groups'][$u['ids'][0]] ?? null] : [])
+        + (isset($rd['cup']) ? ['cup' => array_values(array_filter([$rd['cup'][(string)$u['ids'][0]] ?? null], fn($t) => $t !== null))] : [])
+        + ($ids ? ['ids' => $u['ids']] : []);
+}
+
+/* Löcher in gespielter Reihenfolge des Flights (Start an Tee 10: zuerst 10 bis 18) */
+function play_order(array $rd, int $fi): array
+{
+    $played = played_holes($rd);
+    $k = max(0, (int)array_search(start_of($rd, $fi)['tee'] - 1, $played, true));
+    return [...array_slice($played, $k), ...array_slice($played, 0, $k)];
+}
+
+/* Flaggenwettspiel: Budget = Par der gespielten Löcher + Spielvorgabe. sort: 2 je fertig gespieltem Loch, +1 wenn die Fahne auf dem nächsten Loch steht;
+   alle Löcher geschafft: 2n + übrige Schläge. Gestrichenes Loch: Fahne steht auf diesem Loch. */
+function flag_rows(array $rd, array $units, array $scores, bool $ids = false): array
+{
+    $n = count(played_holes($rd));
+    $rows = [];
+    foreach ($units as $u) {
+        $budget = $u['ph'] + array_sum(array_map(fn($h) => $rd['course']['holes'][$h]['par'], played_holes($rd)));
+        $used = $done = $thru = 0;
+        $flag = $holed = null;
+        foreach (play_order($rd, $u['flight']) as $h) {
+            $s = $scores[$u['id']][$h] ?? null;
+            if ($s === null) break;
+            $thru++;
+            if ($s === 0 || $used + $s > $budget) {
+                $flag = $h;
+                break;
+            }
+            $used += $s;
+            $done++;
+            if ($used === $budget && $done < $n) {
+                $holed = $h;
+                break;
+            }
+        }
+        $left = $budget - $used;
+        if ($flag !== null) [$sort, $show, $thru] = [2 * $done + 1, 'Loch ' . ($flag + 1), $n];
+        elseif ($holed !== null) [$sort, $show, $thru] = [2 * $done, 'im Loch ' . ($holed + 1), $n];
+        elseif ($done === $n) [$sort, $show] = [2 * $n + $left, $left ? "alle + $left" : 'im letzten Loch'];
+        else [$sort, $show] = [2 * $done, $thru ? "noch $left Schläge" : '–'];
+        $rows[] = fun_row($rd, $u, ['sort' => $sort, 'show' => $show, 'thru' => $thru, 'total' => $used, 'budget' => $budget], $ids);
+    }
+    return rank_rows($rows, true);
+}
+
+/* Bingo Bango Bongo: eingetragen werden die Punkte je Loch (0 bis 3) */
+function bbb_rows(array $rd, array $units, array $scores, bool $ids = false): array
+{
+    $rows = [];
+    foreach ($units as $u) {
+        $got = array_filter(array_map(fn($h) => $scores[$u['id']][$h] ?? null, played_holes($rd)), fn($v) => $v !== null);
+        $rows[] = fun_row($rd, $u, ['sort' => array_sum($got), 'show' => (string)array_sum($got), 'thru' => count($got)], $ids);
+    }
+    return rank_rows($rows, true);
+}
+
+/* Nassau: Front Nine und Back Nine als eigene Ranglisten (Schläge je Loch aus der 18-Loch-Vorgabe) */
+function nassau_parts(array $rd, array $units, array $scores): array
+{
+    $out = [];
+    foreach (['front' => ['Front Nine', 'Loch 1 bis 9', 0], 'back' => ['Back Nine', 'Loch 10 bis 18', 9]] as $k => [$title, $sub, $from]) {
+        $us = array_map(fn($u) => ['shots' => array_slice($u['shots'], $from, 9)] + $u, $units);
+        $out[] = ['title' => "$title ($sub)", 'rows' => ranking(['holes' => $k] + $rd, $us, $scores, true)];
+    }
+    return $out;
+}
+
+/* Eclectic nach der Systematik des Winter Königs: je Loch zählt das beste Brutto-Ergebnis (wenigste Schläge) aus allen begonnenen
+   Eclectic-Tagen auf demselben Platz; gestrichene Löcher zählen nicht. Gewertet werden die Brutto-Stableford-Punkte der Eclectic-Karte
+   (Albatros und besser 5, Eagle 4, Birdie 3, Par 2, Bogey 1). Gleichstand: Countback über die letzten 9, 6, 3 Löcher und das letzte Loch. */
+function ecl_pts(?int $s, int $par): int
+{
+    return $s ? min(5, max(0, 2 + $par - $s)) : 0;
+}
+
+function eclectic(array $days, callable $scoresOf): ?array
+{
+    $list = array_values(array_filter($days, fn($d) => $d['rd']['format'] === 'eclectic' && $d['rd']['started']));
+    if (!$list) return null;
+    $cid = $list[0]['rd']['course']['id'];
+    $list = array_values(array_filter($list, fn($d) => $d['rd']['course']['id'] === $cid));
+    $holes = $list[0]['rd']['course']['holes'];
+    $n = count($holes);
+    $par = array_column($holes, 'par');
+    $nr = array_flip(array_column($days, 'id')); // Tag-Nummer im Turnier
+    $people = $cards = [];
+    foreach ($list as $d) {
+        $scores = $scoresOf($d['id']);
+        foreach ($d['rd']['flights'] as $f) foreach ($f['players'] as $p) {
+            $id = (string)$p['id'];
+            $people[$id] ??= $p;
+            $card = array_fill(0, $n, null);
+            foreach (played_holes($d['rd']) as $h) if (($v = $scores[$p['id']][$h] ?? null) > 0) $card[$h] = $v;
+            if (array_filter($card)) $cards[$id][] = ['nr' => $nr[$d['id']] + 1, 'date' => $d['rd']['date'], 'card' => $card];
+        }
+    }
+    $stats = function (array $a) use ($par, $n) {
+        $o = ['out' => 0, 'in' => 0, 'pts' => 0, 'toPar' => 0, 'n' => 0];
+        foreach ($a as $i => $s) if ($s) {
+            $o[$n === 18 && $i >= 9 ? 'in' : 'out'] += $s;
+            $o['pts'] += ecl_pts($s, $par[$i]);
+            $o['toPar'] += $s - $par[$i];
+            $o['n']++;
+        }
+        return $o + ['tot' => $o['out'] + $o['in']];
+    };
+    $back = array_values(array_filter([[9, 'letzte neun'], [6, 'letzte sechs'], [3, 'letzte drei'], [1, 'letztes Loch']], fn($c) => $c[0] < $n));
+    $cb = fn(array $a, int $k) => array_sum(array_map(fn($i) => ecl_pts($a[$i], $par[$i]), range($n - $k, $n - 1)));
+    $rows = $none = [];
+    $all = array_fill(0, $n, null);
+    foreach ($people as $id => $p) {
+        if (!isset($cards[$id])) {
+            $none[] = display_name($p);
+            continue;
+        }
+        $best = array_fill(0, $n, null);
+        foreach ($cards[$id] as $c) foreach ($c['card'] as $i => $s) if ($s && (!$best[$i] || $s < $best[$i])) $best[$i] = $s;
+        foreach ($best as $i => $s) if ($s && (!$all[$i] || $s < $all[$i])) $all[$i] = $s;
+        $used = array_fill(0, $n, false); // je Loch das erste Ergebnis, das in die Karte zählt (gold)
+        $rounds = array_map(function ($c) use ($best, &$used, $stats) {
+            $mark = [];
+            foreach ($c['card'] as $i => $s) $mark[$i] = $s && $s === $best[$i] && !$used[$i] && ($used[$i] = true);
+            return $c + ['used' => $mark, 'pts' => $stats($c['card'])['pts']];
+        }, $cards[$id]);
+        $rows[] = ['name' => display_name($p), 'key' => name_key($p), 'card' => $best, 'rounds' => count($rounds), 'days' => $rounds] + $stats($best)
+            + ['cb' => array_map(fn($c) => $cb($best, $c[0]), $back)];
+    }
+    usort($rows, fn($a, $b) => $b['pts'] <=> $a['pts'] ?: array_map(fn($x) => -$x, $a['cb']) <=> array_map(fn($x) => -$x, $b['cb']) ?: $a['key'] <=> $b['key']);
+    $ties = [];
+    foreach ($rows as $k => &$r) {
+        $p = $k ? $rows[$k - 1] : null;
+        $r['pos'] = $p && $p['pts'] === $r['pts'] && $p['cb'] === $r['cb'] ? $p['pos'] : $k + 1;
+        if ($p && $p['pts'] === $r['pts']) {
+            $at = array_key_first(array_filter(array_keys($back), fn($i) => $p['cb'][$i] !== $r['cb'][$i]));
+            $ties[] = $at === null ? "{$p['name']} und {$r['name']} (je {$r['pts']} Punkte): auch nach Countback gleichauf, geteilter Platz {$r['pos']}"
+                : "{$p['name']} vor {$r['name']} (je {$r['pts']} Punkte): {$back[$at][1]} {$p['cb'][$at]} gegen {$r['cb'][$at]} Punkte";
+        }
+    }
+    unset($r);
+    foreach ($rows as &$r) unset($r['cb'], $r['key']);
+    return ['title' => 'Eclectic Brutto', 'sub' => 'Je Loch zählt das beste Brutto-Ergebnis aus ' . count($list) . ' von ' . count(array_filter($days, fn($d) => $d['rd']['format'] === 'eclectic')) . ' Eclectic-Tagen.',
+        'par' => $par, 'nine' => $n === 18, 'all' => ['card' => $all] + $stats($all), 'rows' => $rows, 'ties' => $ties, 'none' => $none,
+        'rule' => 'Rangfolge nach Brutto-Stableford-Punkten der Eclectic-Karte (Albatros 5, Eagle 4, Birdie 3, Par 2, Bogey 1). Bei Gleichstand entscheiden die Punkte der ' . implode(', ', array_column($back, 1)) . '.'];
+}
+
+function fun_board(array $rd, array $units, array $scores): array
+{
+    return match ($rd['format']) {
+        'flag' => ['type' => 'flag', 'label' => 'Fahne', 'netto' => flag_rows($rd, $units, $scores), 'note' => 'Stehen Fahnen am selben Loch, entscheidet auf dem Platz, wer weiter gekommen ist.'],
+        'bbb' => ['type' => 'bbb', 'label' => 'Punkte', 'brutto' => bbb_rows($rd, $units, $scores)],
+        'string' => ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false), 'note' => 'Schnur: ein Meter je Vorgabeschlag (Vorgabe steht unter dem Namen).'],
+        'nassau' => ['type' => scoring_of($rd), 'title' => 'Gesamt (alle 18 Löcher)', 'netto' => ranking($rd, $units, $scores, true), 'parts' => nassau_parts($rd, $units, $scores)],
+        default => ['type' => 'stableford', 'brutto' => ranking($rd, $units, $scores, false), 'note' => 'Tageswertung in Brutto-Stableford. Die Eclectic-Karte über alle Tage steht in der Gesamtwertung.'], // eclectic
+    };
+}
+
 function board(array $rd, array $units, array $scores): array
 {
     $kind = kind_of($rd);
+    if ($kind === 'fun') return fun_board($rd, $units, $scores);
     if ($kind === 'aggregate') return ['type' => 'match', 'matches' => aggregate($rd, $units, $scores)];
     if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];

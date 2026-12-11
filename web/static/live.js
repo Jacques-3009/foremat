@@ -63,7 +63,7 @@ function live(code, pg, mode) {
   }
 
   // übernimmt den Par-Vorschlag für alle, bei denen an diesem Loch noch nichts steht
-  const fill = h => { if (!locked()) st.units.filter(u => val(u, h) === null).forEach(u => set(u, h, st.course.holes[h].par, true)); };
+  const fill = h => { if (!locked()) st.units.filter(u => val(u, h) === null).forEach(u => set(u, h, st.points ? 0 : st.course.holes[h].par, true)); };
   const touched = h => st.units.some(u => val(u, h) !== null);
   const full = h => st.units.length && st.units.every(u => val(u, h) !== null);
   const thru = t => t === st.played.length ? 'fertig' : t || '–';
@@ -75,11 +75,11 @@ function live(code, pg, mode) {
       <small class="mute">Flight ${m.flight}, ${st.cards?.[m.flight - 1] === 'confirmed' ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
     const sk = b.type === 'skins', side = b[net] ? net : b.netto ? 'netto' : 'brutto', typeOf = s => (s === 'brutto' && b.grossType) || b.type, stroke = typeOf(side) === 'stroke', rows = sk ? b[side].rows : b[side];
     const classes = byClass(rows, side === 'netto' && st.groups);
-    return `${sk ? '' : st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : ''}${!b.netto || !b.brutto ? '' : `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
-    ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2 class="cls">${title}</h2>` : ''}<table class="rank"><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte'}</th></tr>
+    return `${b.title ? `<h2>${esc(b.title)}</h2>` : ''}${sk ? '' : st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : ''}${!b.netto || !b.brutto ? '' : `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
+    ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2 class="cls">${title}</h2>` : ''}<table class="rank"><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${b.label || (stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte')}</th></tr>
     ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medalIcon(won.get(r))}${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
-      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : parMark(r.toPar)}</td>` : ''}<td class="n big">${r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
-    ${sk ? skinLog(b[side]) : ''}${cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung')}`;
+      ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : parMark(r.toPar)}</td>` : ''}<td class="n big">${r.show !== undefined ? esc(r.show) : r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
+    ${b.note ? `<p class="mute">${esc(b.note)}</p>` : ''}${partTables(b.parts, stroke, st.cupNames, st.played.length / 2)}${sk ? skinLog(b[side]) : ''}${cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung')}`;
   }
   const skinLog = s => `<h2>Skins je Loch</h2>${s.pot ? `<p>Im Topf: <strong>${s.pot}</strong></p>` : ''}
     <table>${s.log.map(l => `<tr><td>Loch ${l.hole}</td><td>${l.name ? esc(l.name) : '<span class="mute">geteilt, wandert weiter</span>'}</td><td class="n">${l.name ? l.skins : ''}</td></tr>`).join('')
@@ -99,20 +99,22 @@ function live(code, pg, mode) {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
-      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? teeLabel(u.tee) : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
+      if (st.points) return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${teeLabel(u.tee)}</span></div><div class="step">
+        ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'keine Punkte eintragen' : v + ' Punkte', v === null ? locked() ? '–' : '0<small>Punkte</small>' : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${v === null || closed() ? '' : btn('x', 'Eingabe löschen', '⌫', 'x')}</div></div>`;
+      return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${st.gross ? teeLabel(u.tee) : st.string ? `Schnur ${esc(u.ph)} m` : `Vorgabe ${esc(u.ph)}${shots}`}</span></div><div class="step">
         ${btn('dec', 'weniger', '−')}${btn('par', v === null ? 'Par eintragen' : v === 0 ? 'gestrichen' : v + ' Schläge', v === null ? locked() ? '–' : `${h.par}<small>Par</small>` : v === 0 ? `${MAX_SCORE}×` : v, v !== null ? 'val set' : locked() ? 'val' : 'val hint')}${btn('inc', 'mehr', '+')}${btn('x', v === null || closed() ? 'Loch streichen' : 'Eingabe löschen', v === null || closed() ? 'Str.' : '⌫', 'x')}</div></div>`;
     }).join('')}
-    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">Par gespielt? Tippe auf die Zahl in der Mitte. Sonst passe die Schläge mit + und − an. Wer noch offen ist, bekommt beim Eintragen des Lochs Par. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.</p>`}`;
+    ${locked() || fixing() || st.played.every(full) ? '' : `<button class="next" data-act="next" data-key="go">${full(hole) ? 'Weiter' : `Loch ${hole + 1} eintragen`}</button><p class="mute" style="margin-top:12px">${st.points ? `Bingo (erster auf dem Grün), Bango (am nächsten zur Fahne), Bongo (zuerst im Loch): je Loch ${st.points} Punkte im Flight. Passe die Punkte mit + und − an. Wer offen ist, bekommt beim Eintragen 0 Punkte.` : `Par gespielt? Tippe auf die Zahl in der Mitte. Sonst passe die Schläge mit + und − an. Wer noch offen ist, bekommt beim Eintragen des Lochs Par. „Str.“ streicht das Loch: Es zählt ${MAX_SCORE} Schläge, bei Stableford 0 Punkte.`}</p>`}`;
   }
 
   // im Zählspiel zählt kein Loch mehr als MAX_SCORE, ein gestrichenes genau so viel
-  const counted = v => v === null ? 0 : v === 0 ? MAX_SCORE : st.board?.type === 'stroke' || st.board?.grossType === 'stroke' ? Math.min(v, MAX_SCORE) : v;
+  const counted = v => v === null ? 0 : st.points ? v : v === 0 ? MAX_SCORE : st.board?.type === 'stroke' || st.board?.grossType === 'stroke' ? Math.min(v, MAX_SCORE) : v;
   // Farbe und Form je Ergebnis: Kreise unter Par, Ecken über Par
-  const mark = (v, par) => v === 0 ? 'str' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
+  const mark = (v, par) => st.points ? '' : v === 0 ? 'str' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
   const legend = `<p class="legend">${[['eagle', 'Eagle'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey und mehr'], ['str', 'gestrichen']].map(([k, t]) => `<span><i class="sc ${k}"></i>${t}</span>`).join('')}</p>`;
   const card = () => sheet(), sheet = () => `<div class="scroll"><table class="scard"><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
-    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : `<span class="sc ${mark(v, st.course.holes[h].par)}">${v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`}</td>`; }).join('')}</tr>`).join('')}
-    <tr class="sum"><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>${legend}`;
+    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : `<span class="sc ${mark(v, st.course.holes[h].par)}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`}</td>`; }).join('')}</tr>`).join('')}
+    <tr class="sum"><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>${st.points ? '' : legend}`;
 
   // Speichern und Bestätigen des Flight-Ergebnisses
   function result() {
@@ -157,9 +159,9 @@ function live(code, pg, mode) {
       show();
       scrollTo(0, 0);
     },
-    inc: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.min(20, v + 1) : v === 0 ? MAX_SCORE : par() + 1); },
-    dec: b => { const u = unit(b), v = val(u, hole); set(u, hole, v ? Math.max(1, v - 1) : v === 0 ? MAX_SCORE - 1 : par() - 1); },
-    par: b => { const u = unit(b); if (!val(u, hole)) set(u, hole, par()); },
+    inc: b => { const u = unit(b), v = val(u, hole); if (st.points) return set(u, hole, Math.min(st.points, (v ?? 0) + 1)); set(u, hole, v ? Math.min(20, v + 1) : v === 0 ? MAX_SCORE : par() + 1); },
+    dec: b => { const u = unit(b), v = val(u, hole); if (st.points) return set(u, hole, Math.max(0, (v ?? 0) - 1)); set(u, hole, v ? Math.max(1, v - 1) : v === 0 ? MAX_SCORE - 1 : par() - 1); },
+    par: b => { const u = unit(b); if (st.points ? val(u, hole) === null : !val(u, hole)) set(u, hole, st.points ? 0 : par()); },
     fix: () => { fix = true; changed = done = false; tab = 'entry'; show(); scrollTo(0, 0); },
     fixed: () => { fix = false; done = changed; show(); scrollTo(0, 0); },
     card: async b => {
@@ -171,7 +173,7 @@ function live(code, pg, mode) {
       show();
       scrollTo(0, 0);
     },
-    x: b => { const u = unit(b); set(u, hole, val(u, hole) === null || closed() ? 0 : null); }, // ein gespeichertes Ergebnis behält keine Lücken
+    x: b => { const u = unit(b); set(u, hole, st.points ? closed() ? 0 : null : val(u, hole) === null || closed() ? 0 : null); }, // ein gespeichertes Ergebnis behält keine Lücken
   });
   if (st) st.version = 0; // beim Öffnen immer frisch laden: auf diesem Handy kann sich ein anderer Spieler angemeldet haben
   show();

@@ -67,3 +67,4 @@ Teamwertung (2 oder 3 Teams nach HCPI): `python tests/teamcup_test.py` gegen ein
 Ergebnisse zurücksetzen: `python tests/reset_test.py` gegen einen frischen Testserver
 Vorschau der Rollen für den Admin: `python tests/view_test.py` gegen einen frischen Testserver
 Spielformen mit Kategorien und eigenen Formen: `python tests/formats_test.py` gegen einen frischen Testserver
+Sonder- und Spaßformate (Flagge, Eclectic nach Winter-König-Systematik, Bingo Bango Bongo, Bindfaden, Nassau): `python tests/fun_test.py` gegen einen frischen Testserver

@@ -158,6 +158,7 @@ function settings(array $d, ?array $old = null): array
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
     $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
+    if (isset($fmt['full']) && (count($course['holes']) !== 18 || $rd['holes'] !== 'all')) fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
     $rd['time'] = clock($d['time'] ?? $old['time'] ?? '') ?? ''; // Tee Time des ersten Flights
     $rd['gap'] = choice($d['gap'] ?? $old['gap'] ?? 10, [0, 6, 7, 8, 9, 10, 11, 12, 15, 20], 'Abstand der Flights');
@@ -699,7 +700,12 @@ function cup_names(array $rd): array
 /* Ergebnis jedes Spielers an einem Tag: Netto, bei reinen Bruttoformen Brutto. Im Zählspiel zu Par, sonst Stableford-Punkte. In Teamformen zählt das Teamergebnis für jeden Spieler */
 function cup_values(array $rd, array $units, array $scores): array
 {
-    $net = !isset(FORMATS[$rd['format']]['gross']);
+    if ($rd['format'] === 'bbb') { // Punkte statt Schläge
+        $vals = [];
+        foreach (bbb_rows($rd, $units, $scores, true) as $r) if ($r['thru']) foreach ($r['ids'] as $id) $vals[(string)$id] = $r['sort'];
+        return [$vals, 'stableford'];
+    }
+    $net = !isset(FORMATS[$rd['format']]['gross']) && !isset(FORMATS[$rd['format']]['string']);
     if (!isset(FORMATS[$rd['format']]['scoring'])) $rd = ['format' => 'stableford'] + $rd; // Best Ball Aggregate: jeder Spieler mit seinen Stableford-Punkten
     $type = scoring_of($rd, $net) === 'stroke' ? 'stroke' : 'stableford';
     $vals = [];
@@ -882,7 +888,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $c = $rd['course'];
     $days = days(root_id($r));
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
-        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'single' => isset(FORMATS[$rd['format']]['classes']),
+        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if ($m = manage_of($r)) $out['manage'] = $m;
@@ -1014,6 +1020,7 @@ function totals(array $days): array
         $out['cup'] = cup_board($days, $vals, $side['type']);
         $out['cupNames'] = cup_names($days[0]['rd']);
     }
+    if ($e = eclectic($days, load_scores(...))) $out['eclectic'] = $e;
     if ($out['netto']) $out['netto']['rows'] = skip_gross_winners($out['netto']['rows'], $out['noDouble'] && $out['brutto'] ? $out['brutto']['rows'] : []);
     if ($out['brutto']) $out['brutto']['rows'] = skip_gross_winners($out['brutto']['rows'], []);
     return $out;
@@ -1164,7 +1171,7 @@ function save_scores(string $c, array $list, bool $correct = false): array
         $allowed = array_column(array_filter($units, fn($u) => $u['flight'] === $fi), 'id');
         $played = played_holes($rd);
         foreach ($list as $s) {
-            $strokes = isset($s['strokes']) ? number($s['strokes'], 0, 20, 'Schläge') : null;
+            $strokes = isset($s['strokes']) ? number($s['strokes'], 0, FORMATS[$rd['format']]['points'] ?? 20, isset(FORMATS[$rd['format']]['points']) ? 'Punkte' : 'Schläge') : null;
             if ($card && $strokes === null) fail(422, 'Ein gespeichertes Ergebnis darf keine Lücken haben. Bitte einen Wert eintragen oder das Loch streichen.');
             // age: Sekunden seit der Eingabe, damit Nachträge aus dem Funkloch nichts Neueres überschreiben
             $ts = microtime(true) - number($s['age'] ?? 0, 0, 1e9, 'Zeit', false);
