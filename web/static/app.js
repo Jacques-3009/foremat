@@ -137,6 +137,20 @@ const fdate = d => esc((d || '').split('-').reverse().join('.'));
 const ISO = 'AD AE AG AL AM AR AT AU AW AZ BA BB BD BE BG BH BM BN BO BR BS BW BY BZ CA CH CI CL CM CN CO CR CU CV CY CZ DE DK DM DO DZ EC EE EG ES ET FI FJ FO FR GA GB GD GE GF GH GI GL GM GP GR GT GU GY HK HN HR HU ID IE IL IN IQ IR IS IT JM JO JP KE KH KN KR KW KY KZ LA LB LC LI LK LS LT LU LV LY MA MC MD ME MG MK MM MN MO MQ MT MU MV MW MX MY MZ NA NC NG NI NL NO NP NZ OM PA PE PF PG PH PK PL PR PT PY QA RE RO RS RU RW SA SC SE SG SI SK SN SV SZ TH TN TR TT TW TZ UA UG US UY UZ VC VE VG VI VN VU ZA ZM ZW'.split(' ');
 const regions = new Intl.DisplayNames(['de'], { type: 'region' }), country = c => regions.of(c);
 const COUNTRIES = [...ISO].sort((a, b) => country(a).localeCompare(country(b), 'de'));
+// Vorschläge für Regionen; eigene Regionen kann jeder eintragen, sie erscheinen dann ebenfalls als Vorschlag
+const REGIONS = {
+  DE: 'Baden-Württemberg, Bayern, Berlin, Brandenburg, Bremen, Hamburg, Hessen, Mecklenburg-Vorpommern, Niedersachsen, Nordrhein-Westfalen, Rheinland-Pfalz, Saarland, Sachsen, Sachsen-Anhalt, Schleswig-Holstein, Thüringen',
+  AT: 'Burgenland, Kärnten, Niederösterreich, Oberösterreich, Salzburg, Steiermark, Tirol, Vorarlberg, Wien',
+  CH: 'Aargau, Appenzell, Basel, Bern, Freiburg, Genf, Glarus, Graubünden, Jura, Luzern, Neuenburg, Nidwalden, Obwalden, Schaffhausen, Schwyz, Solothurn, St. Gallen, Tessin, Thurgau, Uri, Waadt, Wallis, Zug, Zürich',
+  ES: 'Andalusien, Aragonien, Asturien, Balearen, Baskenland, Extremadura, Galicien, Kanarische Inseln, Kantabrien, Kastilien-La Mancha, Kastilien und León, Katalonien, La Rioja, Madrid, Murcia, Navarra, Valencia',
+  PT: 'Alentejo, Algarve, Azoren, Centro, Lissabon, Madeira, Norden',
+  IT: 'Apulien, Emilia-Romagna, Friaul-Julisch Venetien, Kampanien, Latium, Ligurien, Lombardei, Piemont, Sardinien, Sizilien, Südtirol, Toskana, Umbrien, Venetien',
+  FR: 'Auvergne-Rhône-Alpes, Bretagne, Burgund, Elsass, Île-de-France, Korsika, Normandie, Nouvelle-Aquitaine, Okzitanien, Provence-Alpes-Côte d’Azur',
+};
+const regionsOf = (k, list = []) => [...new Set([...(REGIONS[k]?.split(', ') || []), ...list.filter(c => c.country === k && c.region).map(c => c.region)])].sort((a, b) => a.localeCompare(b, 'de'));
+const regionList = (k, list) => `<datalist id="regions">${regionsOf(k, list).map(r => `<option value="${esc(r)}">`).join('')}</datalist>`;
+// Plätze eines Landes nach Region: [[Region oder '', [Plätze]], …], ohne Region zuletzt
+const byRegion = cs => { const m = new Map(); [...cs].sort((a, b) => (a.region || '\uffff').localeCompare(b.region || '\uffff', 'de') || a.name.localeCompare(b.name, 'de')).forEach(c => { const k = c.region || ''; m.has(k) || m.set(k, []); m.get(k).push(c); }); return [...m]; };
 
 // Felder mit data-b="a.0.b" schreiben direkt in S
 app.addEventListener('input', e => {
@@ -213,11 +227,55 @@ async function route() {
 }
 
 // ---------- Golfplätze ----------
+// Ergebnis der Platzprüfung (lib/courses.php course_check): Fehler zuerst, dann Hinweise zum Prüfen, dann Infos
+const CHECK = { error: ['Fehler', '✗'], warn: ['Bitte prüfen', '!'], info: ['Info', 'i'] };
+const checkList = (list, prefix = '') => list.slice().sort((a, b) => Object.keys(CHECK).indexOf(a.level) - Object.keys(CHECK).indexOf(b.level))
+  .map(x => `<li class="ck ${x.level}"><b aria-hidden="true">${CHECK[x.level][1]}</b><span><span class="sr">${CHECK[x.level][0]}: </span>${prefix ? `<strong>${esc(prefix)}:</strong> ` : ''}${esc(x.text)}</span></li>`).join('');
+const checkBadge = list => {
+  const n = l => list.filter(x => x.level === l).length;
+  return n('error') ? `<span class="badge error">✗ ${n('error')} ${n('error') === 1 ? 'Fehler' : 'Fehler'}</span>` : n('warn') ? `<span class="badge warn">! ${n('warn')} zu prüfen</span>` : `<span class="badge ok">✓ geprüft${n('info') ? `, ${n('info')} Info` : ''}</span>`;
+};
+// Übersicht: Land → Region → Platz, zugeklappt, mit Suche. Runden einer 3 × 9-Loch-Anlage stehen zusammen in einer Karte.
+let courseOpen = null, courseChecks = null; // aufgeklappte Länder und Regionen bleiben beim Zurückkehren offen
 async function courses(pg) {
   const list = await api('courses');
   if (pg !== page) return;
-  draw(`<h1>Golfplätze</h1><p class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/anlage/neu">3 × 9-Loch-Anlage anlegen</a></p>` + (COUNTRIES.filter(k => list.some(c => c.country === k)).map(k => `<h2>${esc(country(k))}</h2>` +
-    list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><div class="row">${c.group ? `<a class="btn sec" href="#/anlage/${encodeURIComponent(c.group)}">Anlage bearbeiten</a>` : ''}<a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
+  const have = COUNTRIES.filter(k => list.some(c => c.country === k));
+  courseOpen ||= new Set(have.length === 1 ? have : []);
+  const info = c => `${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}`;
+  const result = cs => { // Prüfergebnis einer Karte; bei Anlagen alle Runden zusammen
+    if (!courseChecks) return '';
+    const list = cs.flatMap(c => (courseChecks[c.id] || []).map(x => ({ ...x, round: c.group ? 'Platz ' + (c.combo.length === 2 ? c.combo[0] + '+' + c.combo[1] : c.combo) : '' })));
+    return list.length ? `<details class="check"><summary>${checkBadge(list)}</summary><ul class="cklist">${list.map(x => checkList([x], x.round)).join('')}</ul></details>` : `<p>${checkBadge([])}</p>`;
+  };
+  const card = cs => {
+    const c = cs[0];
+    if (c.group) return `<div class="card"><div class="row between"><h3>${esc(c.group)}</h3><a class="btn sec" href="#/anlage/${encodeURIComponent(c.group)}">Anlage bearbeiten</a></div>
+      <ul class="rounds">${cs.sort((a, b) => a.combo.length - b.combo.length || a.combo.localeCompare(b.combo)).map(r => `<li><a href="#/platz/${esc(r.id)}">Platz ${esc(r.combo.length === 2 ? r.combo[0] + '+' + r.combo[1] : r.combo)}</a> <span class="mute">${info(r)}</span></li>`).join('')}</ul>
+      <span class="mute">${c.tees.map(t => teeLabel(teeTitle(t))).join(', ')}</span>${result(cs)}</div>`;
+    return `<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><span class="mute">${info(c)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>${result(cs)}</div>`;
+  };
+  const cards = cs => { const g = new Map(); cs.forEach(c => { const k = c.group ? 'g:' + c.group : c.id; g.has(k) || g.set(k, []); g.get(k).push(c); }); return [...g.values()].map(card).join(''); };
+  const count = cs => { const n = new Set(cs.map(c => c.group ? 'g:' + c.group : c.id)).size; return `${n} ${n === 1 ? 'Platz' : 'Plätze'}`; };
+  const body = q => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = c => words.every(w => [c.name, c.group, c.region, country(c.country)].some(x => x?.toLowerCase().includes(w)));
+    const shown = list.filter(hit);
+    if (!shown.length) return `<p>${list.length ? 'Kein Platz passt zur Suche.' : 'Noch keine Plätze.'}</p>`;
+    return have.filter(k => shown.some(c => c.country === k)).map(k => {
+      const cs = shown.filter(c => c.country === k), regs = byRegion(cs), flat = regs.length === 1 && !regs[0][0];
+      const sum = cs => courseChecks ? ' ' + checkBadge(cs.flatMap(c => courseChecks[c.id] || [])) : '';
+      return `<details class="land" data-key="${k}"${words.length || courseOpen.has(k) ? ' open' : ''}><summary><strong>${esc(country(k))}</strong> <span class="mute">${count(cs)}</span>${sum(cs)}</summary>
+      ${flat ? cards(cs) : regs.map(([r, rc]) => `<details class="region" data-key="${k}/${esc(r)}"${words.length || courseOpen.has(k + '/' + r) ? ' open' : ''}><summary>${r ? esc(r) : 'Ohne Region'} <span class="mute">${count(rc)}</span>${sum(rc)}</summary>${cards(rc)}</details>`).join('')}</details>`;
+    }).join('');
+  };
+  draw(`<h1>Golfplätze</h1><p class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/anlage/neu">3 × 9-Loch-Anlage anlegen</a>${list.length ? '<button class="sec" data-act="checkAll" data-wait>Alle Plätze prüfen</button>' : ''}</p>
+  ${courseChecks ? `<p class="mute">Prüfung: ${checkBadge(Object.values(courseChecks).flat())} Geprüft werden Par und Stroke Index, Course Rating und Slope, die Vorgabentabelle (Lücken, Überschneidungen, Abgleich mit der WHS-Formel), Längen und bei 3 × 9-Loch-Anlagen die Runden untereinander.</p>` : ''}
+  ${list.length > 3 ? `<label>Suchen<input type="search" id="courseFind" placeholder="Name, Region oder Land" autocomplete="off"></label>` : ''}<div id="courseList">${body('')}</div>`);
+  const box = document.getElementById('courseList');
+  acts.checkAll = async () => { courseChecks = await api('courses/alle/check'); courses(pg); };
+  document.getElementById('courseFind')?.addEventListener('input', e => { box.innerHTML = body(e.target.value); });
+  box.addEventListener('toggle', e => { const k = e.target.dataset?.key; if (k && !document.getElementById('courseFind')?.value) e.target.open ? courseOpen.add(k) : courseOpen.delete(k); }, true);
 }
 const isDemo = c => c.id === 'demo' && c.name.startsWith('Beispielplatz'); // wie is_demo() in lib/courses.php
 const newTee = (n, o = {}) => ({ id: uid(), name: '', gender: '', cr: '', slope: '', par: '', lengths: Array(n).fill(''), table: [], ...o });
@@ -235,9 +293,11 @@ const teeEmoji = name => { const c = teeColor(name); return c ? c[2] + ' ' : '';
 
 async function courseForm(pg, id) {
   const isNew = id === 'neu';
+  let all = [];
+  if (isNew) { all = await api('courses'); if (pg !== page) return; }
   if (isNew) S = { name: '', country: 'DE', unit: 'm', holes: Array.from({ length: 18 }, () => ({ par: '', si: '' })), tees: [newTee(18, { name: 'Gelb', gender: 'M' }), newTee(18, { name: 'Rot', gender: 'W' })] };
   else {
-    const c = (await api('courses')).find(c => c.id === id);
+    const c = (all = await api('courses')).find(c => c.id === id);
     if (pg !== page) return;
     if (!c) throw new Error('Platz nicht gefunden.');
     S = { ...c, tees: c.tees.map(t => teeState(t, c.holes.length)) };
@@ -267,13 +327,15 @@ async function courseForm(pg, id) {
   <p class="mute">${me.claude ? 'Scans, Fotos und schwer lesbare PDFs werden zum Auslesen an Claude (Anthropic) übertragen.' : 'Nach dem Auswählen liest Foremat die Datei sofort und füllt die Felder unten aus. Das klappt mit PDFs, in denen sich der Text markieren lässt. Für Scans und Fotos braucht Foremat einen Claude-Zugang (siehe LIESMICH).'}</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${S.notes.lines?.length ? `<details><summary>Erkannter Text aus der Datei</summary><pre>${esc(S.notes.lines.join('\n'))}</pre></details>` : ''}</div>` : ''}
   <h2>Platz</h2><div class="grid"><label>Name<input data-b="name" value="${esc(S.name)}"></label>
-  <label>Land<select data-b="country">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
+  <label>Land<select data-b="country" data-change="regionList">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
+  <label>Region<input data-b="region" list="regions" value="${esc(S.region || '')}" placeholder="z. B. Hessen, Andalusien" autocomplete="off"></label>${regionList(S.country, all)}
   <label>Löcher<select data-change="count">${opt(18, '18', n())}${opt(9, '9', n())}</select></label>
   <label>Längen in<select data-b="unit">${opt('m', 'Meter', S.unit)}${opt('yd', 'Yards', S.unit)}</select></label></div>
   <h2>Abschläge und Spielvorgaben</h2>${S.tees.map(teeCard).join('')}<button class="sec" data-act="addTee">Abschlag hinzufügen</button>
   <h2>Löcher</h2><div class="scroll"><table class="edit"><tr><th>Loch</th><th>Par</th><th>Stroke Index</th>${S.tees.map((t, i) => `<th data-th="${i}">${esc(teeTitle(t))}</th>`).join('')}</tr>
   ${S.holes.map((h, i) => `<tr><td>${i + 1}</td><td><input aria-label="Par Loch ${i + 1}" inputmode="numeric" data-b="holes.${i}.par" value="${esc(h.par)}"></td><td><input aria-label="Stroke Index Loch ${i + 1}" inputmode="numeric" data-b="holes.${i}.si" value="${esc(h.si)}"></td>${S.tees.map((t, k) => `<td><input aria-label="Länge Loch ${i + 1}, ${esc(teeTitle(t))}" inputmode="numeric" data-b="tees.${k}.lengths.${i}" value="${esc(t.lengths[i])}"></td>`).join('')}</tr>`).join('')}</table></div><p class="mute">Längen sind freiwillig.</p>
-  <div class="row"><button data-act="save" data-wait>Golfplatz speichern</button><a class="btn sec" href="#/plaetze">Abbrechen</a>${isNew ? '' : '<button class="del" data-act="remove">Golfplatz löschen</button>'}</div>`);
+  ${S.check ? `<div class="note" id="check" role="status"><strong>Platzprüfung: ${S.check.length ? checkBadge(S.check) : '✓ keine Auffälligkeiten'}</strong>${S.check.length ? `<ul class="cklist">${checkList(S.check)}</ul>` : ''}<p class="mute">Geprüft ist der Stand im Formular, auch wenn er noch nicht gespeichert ist.</p></div>` : ''}
+  <div class="row"><button data-act="save" data-wait>Golfplatz speichern</button><button class="sec" data-act="check" data-wait>Platz prüfen</button><a class="btn sec" href="#/plaetze">Abbrechen</a>${isNew ? '' : '<button class="del" data-act="remove">Golfplatz löschen</button>'}</div>`);
   // merkt sich vor dem Neuzeichnen, welche Tabellen aufgeklappt sind
   const keep = () => app.querySelectorAll('details[data-i]').forEach(d => { if (S.tees[d.dataset.i]) S.tees[d.dataset.i].open = d.open; });
   const edit = fn => b => { keep(); fn(b); show(); };
@@ -301,7 +363,15 @@ async function courseForm(pg, id) {
     $('#notes').scrollIntoView({ block: 'center' });
   }
 
+  // Daten des Formulars für Speichern und Prüfen
+  const bodyOf = () => {
+    const row = r => { const a = num(r.from), b = num(r.to), ok = a !== null && b !== null; return { from: ok ? Math.min(a, b) : a, to: ok ? Math.max(a, b) : b, ch: num(r.ch) }; };
+    return { name: S.name.trim(), country: S.country, region: (S.region || '').trim(), unit: S.unit, ...(S.group ? { group: S.group, combo: S.combo } : {}), holes: S.holes.map(h => ({ par: num(h.par), si: num(h.si) })),
+        tees: S.tees.map(t => ({ id: t.id, name: t.name.trim(), gender: t.gender || null, cr: num(t.cr), slope: num(t.slope), par: num(t.par) ?? parSum(),
+          lengths: t.lengths.some(x => x !== '') ? t.lengths.map(num) : [], table: t.table.filter(r => r.from + r.to + r.ch !== '').map(row) })) };
+  };
   Object.assign(acts, {
+    regionList: el => { document.getElementById('regions').outerHTML = regionList(el.value, all); },
     title: () => app.querySelectorAll('[data-th]').forEach(h => h.textContent = teeTitle(S.tees[h.dataset.th])),
     count: edit(el => { const k = +el.value, fit = (a, v) => Array.from({ length: k }, (_, i) => a[i] ?? v()); S.holes = fit(S.holes, () => ({ par: '', si: '' })); S.tees.forEach(t => t.lengths = fit(t.lengths, () => '')); }),
     addTee: edit(() => S.tees.push(newTee(n()))),
@@ -354,12 +424,14 @@ async function courseForm(pg, id) {
       });
       S.notes = { title: `Spielvorgaben für ${d.tables.length} ${d.tables.length === 1 ? 'Abschlag' : 'Abschläge'} eingelesen. Bitte prüfe die Werte, bevor du speicherst.`, list };
     }),
+    check: async () => {
+      keep();
+      S.check = await api(`courses/${isNew ? 'neu' : id}/check`, { method: 'POST', body: bodyOf() });
+      show();
+      document.getElementById('check')?.scrollIntoView({ block: 'center' });
+    },
     save: async () => {
-      const row = r => { const a = num(r.from), b = num(r.to), ok = a !== null && b !== null; return { from: ok ? Math.min(a, b) : a, to: ok ? Math.max(a, b) : b, ch: num(r.ch) }; };
-      const body = { name: S.name.trim(), country: S.country, unit: S.unit, holes: S.holes.map(h => ({ par: num(h.par), si: num(h.si) })),
-        tees: S.tees.map(t => ({ id: t.id, name: t.name.trim(), gender: t.gender || null, cr: num(t.cr), slope: num(t.slope), par: num(t.par) ?? parSum(),
-          lengths: t.lengths.some(x => x !== '') ? t.lengths.map(num) : [], table: t.table.filter(r => r.from + r.to + r.ch !== '').map(row) })) };
-      await api(isNew ? 'courses' : 'courses/' + id, { method: isNew ? 'POST' : 'PUT', body });
+      await api(isNew ? 'courses' : 'courses/' + id, { method: isNew ? 'POST' : 'PUT', body: bodyOf() });
       location.hash = '#/plaetze';
     },
     remove: async () => { if (confirm(`„${S.name}“ löschen? Bereits angelegte Turniere bleiben erhalten.`)) { await api('courses/' + id, { method: 'DELETE' }); location.hash = '#/plaetze'; } },

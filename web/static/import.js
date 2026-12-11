@@ -266,7 +266,7 @@ const Importer = (() => {
   }
   const formula = (hi, t, n) => { // wie course_handicap() in lib/engine.php
     const cr = n === 9 && t.cr > 50 ? t.cr / 2 : t.cr;
-    return Math.floor((n === 9 ? Math.floor(hi * 5 + .5) / 10 : hi) * t.slope / 113 + cr - t.par + .5 + 1e-7);
+    return Math.floor((n === 9 ? hi / 2 : hi) * t.slope / 113 + cr - t.par + .5 + 1e-7);
   };
   // prüft die Tabellen und ordnet sie den Abschlägen des Platzes zu
   function checkHandicap(d, tees, n) {

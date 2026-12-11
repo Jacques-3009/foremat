@@ -83,7 +83,7 @@ function course_handicap(float $hi, array $tee, int $nCourse, int $nPlayed): arr
         if ($nCourse === 9) {
             // 9-Loch-Plätze: Werte über 50 sind 18-Loch-Werte (zwei Runden)
             $cr = $cr > 50 ? $cr / 2 : $cr;
-            $hi = floor($hi * 5 + 0.5) / 10; // halber Index, auf 0,1 gerundet
+            $hi = $hi / 2; // halber Index, ungerundet wie in den offiziellen 9-Loch-Tabellen (DGV/EGA)
         }
         $ch = $hi * $tee['slope'] / 113 + $cr - $tee['par'];
     }

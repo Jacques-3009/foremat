@@ -267,3 +267,18 @@ details.ecl summary{cursor:pointer;padding:6px 0}
 
 /* Matchplay mit Vorgabe */
 .give select{width:auto;min-width:0;flex:0 1 auto}
+details.land{border-top:1px solid var(--line);padding:2px 0}
+details.land>summary{font-size:19px;padding:12px 0}
+details.region{margin:0 0 6px 14px}
+details.region>summary{font-weight:600;padding:8px 0}
+ul.rounds{list-style:none;padding:0;margin:6px 0;display:flex;flex-wrap:wrap;gap:4px 18px}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;margin-left:6px;border:1px solid}
+.badge.ok{color:#176b3a;border-color:#1d8a4a}
+.badge.warn{color:#7a5200;border-color:#b97a00;background:#fff8e4}
+.badge.error{color:var(--red);border-color:var(--red)}
+details.check{margin-top:8px}details.check>summary{padding:4px 0}
+.cklist{list-style:none;padding:0;margin:6px 0 0}
+.ck{display:flex;gap:8px;align-items:flex-start;margin:0 0 6px;font-size:15px}
+.ck b{flex:none;width:20px;height:20px;border-radius:50%;color:#fff;text-align:center;line-height:20px;font-size:12px}
+.ck.error b{background:var(--red)}.ck.warn b{background:#b97a00}.ck.info b{background:#6b7a86}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

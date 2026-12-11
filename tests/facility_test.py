@@ -70,5 +70,14 @@ if s == 200:
     h = [call('GET', 'rounds/' + d['id'], token=A)[1]['holes'] for d in g['days']]
     ok(h == [18, 9], 'mehrtägig: 18 und 9 Löcher', h)
 
+# Region: gespeichert, leer weggelassen, zu lang abgelehnt, beim Bearbeiten übernommen
+s, r = call('POST', 'courses', dict(demo, name='Mit Region', region=' Hessen '), A); ok(s == 200, 'Region', r)
+rc = [x for x in call('GET', 'courses', token=A)[1] if x['id'] == r['id']][0]; ok(rc.get('region') == 'Hessen', 'Region gespeichert', rc.get('region'))
+s, r2 = call('PUT', 'courses/' + r['id'], dict(demo, name='Mit Region', region=''), A)
+rc = [x for x in call('GET', 'courses', token=A)[1] if x['id'] == r['id']][0]; ok('region' not in rc, 'Region entfernt', rc.get('region'))
+s, r = call('POST', 'courses', dict(demo, name='Zu lang', region='x' * 241), A); ok(s == 422, 'Region zu lang abgelehnt', s)
+s, r = call('PUT', 'courses/' + ids['A'], course('A', region='Andalusien'), A)
+ra = [x for x in call('GET', 'courses', token=A)[1] if x['id'] == ids['A']][0]; ok(ra.get('region') == 'Andalusien' and ra['combo'] == 'A', 'Anlage mit Region', ra)
+
 print('OK' if not fails else f'{len(fails)} Fehler')
 sys.exit(1 if fails else 0)

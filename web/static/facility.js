@@ -13,7 +13,7 @@ async function facilityForm(pg, group) {
   if (!isNew && !mine.length) throw new Error('Anlage nicht gefunden.');
   const nine = () => Array(9).fill('');
   const rating = () => ({ cr: '', slope: '', par: '', table: [] });
-  S = { name, country: mine[0]?.country || 'DE', unit: mine[0]?.unit || 'm', par: { A: nine(), B: nine(), C: nine() }, si: { AB: {}, AC: {}, BC: {} },
+  S = { name, country: mine[0]?.country || 'DE', region: mine[0]?.region || '', unit: mine[0]?.unit || 'm', par: { A: nine(), B: nine(), C: nine() }, si: { AB: {}, AC: {}, BC: {} },
     tees: [], lenRows: [], files: {}, pending: {}, ids: {}, notes: null };
   // bestehende Runden zurück in die Anlage übersetzen
   for (const c of mine) {
@@ -76,7 +76,8 @@ async function facilityForm(pg, group) {
   <p class="mute">Gelesen werden PDFs, in denen sich der Text markieren lässt. Scans trägst du unten von Hand ein.</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   <h2>Anlage</h2><div class="grid"><label>Name der Anlage<input data-b="name" value="${esc(S.name)}" placeholder="z. B. Golfpark Biblis-Wattenheim"></label>
-  <label>Land<select data-b="country">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
+  <label>Land<select data-b="country" data-change="fRegions">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
+  <label>Region<input data-b="region" list="regions" value="${esc(S.region)}" placeholder="z. B. Hessen, Andalusien" autocomplete="off"></label>${regionList(S.country, all)}
   <label>Längen in<select data-b="unit">${opt('m', 'Meter', S.unit)}${opt('yd', 'Yards', S.unit)}</select></label></div>
   <h2>Par je Schleife</h2><div class="scroll"><table class="edit"><tr><th>Schleife</th>${Array.from({ length: 9 }, (_, h) => `<th class="n">${h + 1}</th>`).join('')}<th class="n">Par</th></tr>
   ${'ABC'.split('').map(L => `<tr><td><strong>${L}</strong></td>${S.par[L].map((p, h) => `<td><input aria-label="Par Schleife ${L} Loch ${h + 1}" inputmode="numeric" data-b="par.${L}.${h}" value="${esc(p)}"></td>`).join('')}<td class="n">${parSum(L) || ''}</td></tr>`).join('')}</table></div>
@@ -100,6 +101,7 @@ async function facilityForm(pg, group) {
   const describe = d => d.tables.map(t => `${teeTitle(t)} (${t.rows.length ? t.rows.length + ' Zeilen' : 'nur CR und Slope'})`).join(', ');
 
   Object.assign(acts, {
+    fRegions: el => { document.getElementById('regions').outerHTML = regionList(el.value, all); },
     fScore: async el => {
       const file = el.files[0];
       if (!file) return;
@@ -161,7 +163,7 @@ async function facilityForm(pg, group) {
           return { id: old?.tees.find(o => o.name === t.name.trim() && (o.gender || '') === t.gender)?.id, name: t.name.trim(), gender: t.gender || null, cr: num(r.cr), slope: num(r.slope), par: num(r.par) ?? par,
             lengths: len.every(x => x?.length === 9 && x.every(v => num(v))) ? len.flat().map(num) : [], table: r.table.map(x => ({ from: num(x.from), to: num(x.to), ch: num(x.ch) })) };
         });
-        const body = { name: `${base}, Platz ${comboLabel(k)}`, country: S.country, unit: S.unit, holes, tees, group: base, combo: k };
+        const body = { name: `${base}, Platz ${comboLabel(k)}`, country: S.country, region: S.region.trim(), unit: S.unit, holes, tees, group: base, combo: k };
         try { await api(S.ids[k] ? 'courses/' + S.ids[k] : 'courses', { method: S.ids[k] ? 'PUT' : 'POST', body }).then(c => { S.ids[k] = c.id; }); }
         catch (e) { throw new Error(`Runde ${comboLabel(k)}: ${e.message}`); }
       }

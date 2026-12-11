@@ -105,6 +105,13 @@ function handle(string $method, string $a, string $b, string $c): never
             out(save_course(body(), code(8)));
         case 'PUT courses/*':
             out(save_course(body(), get_course($b) ? $b : fail(404, 'Platz nicht gefunden.')));
+        case 'GET courses/*/check': // ein Platz oder alle ("alle"): Liste der Hinweise je Platz
+            $all = array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses'));
+            if ($b === 'alle') out(array_combine(array_column($all, 'id'), array_map(fn($x) => course_check($x, $all), $all)));
+            out(course_check(get_course($b) ?? fail(404, 'Platz nicht gefunden.'), $all));
+        case 'POST courses/*/check': // ungespeicherter Stand aus dem Formular
+            $all = array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses'));
+            out(course_check(course_data(body(), $b), $all));
         case 'DELETE courses/*':
             run('DELETE FROM foremat_courses WHERE id=?', [$b]);
             out(['ok' => true]);
