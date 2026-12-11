@@ -157,7 +157,9 @@ function handle(string $method, string $a, string $b, string $c): never
             send_logo($b);
         case 'GET join/*':
             $r = invited($b);
-            out(invite_state($r, invited_player($r)));
+            $p = invited_player($r);
+            mark_opened($r, $p);
+            out(invite_state($r, $p));
         case 'POST join/*':
             join_round($b, body());
         case 'POST join/*/me':

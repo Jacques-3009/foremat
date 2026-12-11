@@ -475,7 +475,7 @@ function squad(string $id): array
     $list = array_map(function ($p) use ($host) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
         return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host] + $p;
-    }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created FROM foremat_squad WHERE round_id=?', [$id]));
+    }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created,opened FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
 }
@@ -988,6 +988,13 @@ function invited_player(array $r): ?array
     if ($u && $u['role'] === 'org' && (($u['id'] === $r['owner'] && empty($r['rd']['hostOut'])) || is_co_host($r, $u))) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $u['email']]);
     if ($p && (string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
     return $p ? ['name' => display_name($p)] + $p : null;
+}
+
+/* Merkt sich den ersten Aufruf der Einladung mit dem persönlichen Zugang des Spielers. Vorschau des Admins zählt nicht. */
+function mark_opened(array $r, ?array $p): void
+{
+    if (!$p || viewing() !== '' || !empty($p['opened'])) return;
+    run('UPDATE foremat_squad SET opened=? WHERE id=? AND opened IS NULL', [time(), $p['id']]);
 }
 
 function invite_state(array $root, ?array $p): array
