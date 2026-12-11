@@ -26,6 +26,12 @@ function default_cat(array $f): string
     return $f['kind'] === 'single' ? 'single' : (in_array($f['kind'], ['skins', 'fun'], true) ? 'fun' : 'team');
 }
 
+/* Rechenregeln für eigene Spielformen: die wählbaren, dazu ausgeblendete, auf denen schon eine eigene Form aufbaut */
+function format_bases(): array
+{
+    return builtin_formats() + array_intersect_key(FORMATS, array_flip(array_column(format_cfg()['custom'], 'base')));
+}
+
 /* Alle wählbaren Spielformen in der Reihenfolge des Formulars */
 function format_list(): array
 {
@@ -60,7 +66,7 @@ function format_info(array $rd): string
 /* Admin speichert Kategorien, an/aus und die eigenen Spielformen */
 function save_formats(array $d): array
 {
-    $base = builtin_formats();
+    $base = format_bases();
     $builtin = [];
     foreach ($base as $k => $f) {
         $b = $d['builtin'][$k] ?? [];
@@ -97,5 +103,5 @@ function save_formats(array $d): array
 
 function formats_state(): array
 {
-    return ['cats' => FORMAT_CATS, 'list' => format_list(), 'base' => builtin_formats()];
+    return ['cats' => FORMAT_CATS, 'list' => format_list(), 'base' => format_bases()];
 }

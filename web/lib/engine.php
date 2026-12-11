@@ -18,7 +18,8 @@ const FORMATS = [
         'info' => 'Einzelwertung ohne Vorgabe.'],
     'stableford' => ['name' => 'Nur Netto (Stableford)', 'netOnly' => true, 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
         'info' => 'Stableford-Punkte mit Vorgabe.'],
-    'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
+    'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'off' => true, // aus dem Menü genommen (Verwechslung mit Best Ball + Aggregate), alte Turniere rechnen weiter
+         'allowance' => 90, 'team' => [2, 2],
         'info' => 'Zwei gegen zwei im Flight als Lochspiel. Je Loch zählen zwei Vergleiche: der bessere Ball und die niedrigere Summe beider Bälle. Angezeigt wird, wie viel ein Team vorn liegt (1UP, 2UP) oder AS bei Gleichstand.'],
     'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 85, 3 => 80, 4 => 75],
         'info' => 'Jeder spielt seinen Ball, pro Loch zählt der beste im Team: im 2er-Team, im 3er-Team oder im ganzen 4er-Flight. Alle Teams stehen in einer Rangliste.'],

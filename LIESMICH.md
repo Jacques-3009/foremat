@@ -78,3 +78,4 @@ Lochpunkte (Zählweise „holes“ bei Best Ball, Fourball, Aggregate, Best Ball
 Lochpunkte ab 3er-Teams: Flight gegen Flight (jeder gegen jeden), Test in `tests/holes_test.py`.
 Lochspiel-Anzeige (1UP, AS, 3&1), vorzeitiges Ende, Rangliste nach Matchpunkten; gilt für Matchplay, Lochspiel, Zählweise „holes“ und Best Ball Aggregate.
 Lochspiel: Seiten bzw. Flights in eigenen Farben (Ryder Cup: Teamfarben), Klassen sd-* in style.css.
+„Best Ball Aggregate“ ist aus der Auswahl genommen (off in engine.php); alte Turniere rechnen weiter.
