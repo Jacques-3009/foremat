@@ -32,6 +32,12 @@ function save_course(array $d, string $id): array
     }
     if (!preg_match('/^[A-Z]{2}$/D', is_string($d['country'] ?? null) ? $d['country'] : '')) fail(422, FIELD . 'Land');
     $c = ['id' => $id, 'name' => text($d['name'] ?? null, 100, 'Name des Platzes'), 'country' => $d['country'], 'unit' => choice($d['unit'] ?? null, ['m', 'yd'], 'Einheit'), 'holes' => $holes, 'tees' => $tees];
+    // Runde einer 27-Loch-Anlage (3 × 9): Name der Anlage und Kombination, damit der Assistent alle Runden gemeinsam bearbeiten kann
+    if (($d['group'] ?? null) !== null) {
+        $c['group'] = text($d['group'], 100, 'Name der Anlage');
+        $c['combo'] = choice($d['combo'] ?? null, ['AB', 'AC', 'BC', 'A', 'B', 'C'], 'Runde der Anlage');
+        if ($n !== (strlen($c['combo']) === 2 ? 18 : 9)) fail(422, "Runde {$c['combo']}: falsche Zahl an Löchern.");
+    }
     put('foremat_courses', ['id' => $id], ['json' => json_encode($c, JSON_THROW_ON_ERROR)]);
     return $c;
 }

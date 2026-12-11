@@ -219,7 +219,9 @@ const Importer = (() => {
       const many = columns(cur) > 1, taken = new Set();
       hits.forEach((h, i) => {
         // Endet eine Spalte früher, rutschen die übrigen nach links: deshalb zählt der Anschluss an die letzte Zeile
-        const next = many ? cur.cols.findIndex((c, k) => !taken.has(k) && follows(c.at(-1), h)) : -1, k = next < 0 ? i : next;
+        const strict = many ? cur.cols.findIndex((c, k) => !taken.has(k) && follows(c.at(-1), h)) : -1;
+        // Tippfehler in der PDF (z. B. "51,2 - 54,0" statt "51,2 - 51,9"): dann zählt, dass der Course Handicap um 1 steigt
+        const next = strict >= 0 || !many ? strict : cur.cols.findIndex((c, k) => !taken.has(k) && c.at(-1) && h.ch === c.at(-1).ch + 1 && h.hi_from > c.at(-1).hi_from), k = next < 0 ? i : next;
         taken.add(k);
         (cur.cols[k] ||= []).push(h);
       });
@@ -240,7 +242,15 @@ const Importer = (() => {
       else cols.forEach((c, i) => tables.push(entry(i, byIndex(c)))); // je Spalte ein Abschlag
     }
     if (!tables.length) throw new Error('In dieser PDF wurde keine Vorgabentabelle erkannt. Bitte trage CR und Slope von Hand ein.');
-    return { name: clubName(lines), tables };
+    // überlappende oder zu große Bereiche (Tippfehler in der PDF) an die nächste Zeile anpassen und melden
+    const fixed = [], show = v => (v < 0 ? '+' + -v : String(v)).replace('.', ',');
+    tables.forEach(t => t.rows.forEach((r, i) => {
+      const nx = t.rows[i + 1], was = `${show(r.hi_from)} – ${show(r.hi_to)}`;
+      if (nx && r.hi_to >= nx.hi_from && nx.hi_from > r.hi_from) r.hi_to = Math.round((nx.hi_from - .1) * 10) / 10;
+      else if (r.hi_to > 54) r.hi_to = 54;
+      if (was !== `${show(r.hi_from)} – ${show(r.hi_to)}`) fixed.push(`${t.name}${t.gender === 'W' ? ' Damen' : t.gender === 'M' ? ' Herren' : ''}: Zeile ${was} (Course Handicap ${t.rows[i].ch}) passt nicht zur nächsten Zeile und wurde auf ${show(r.hi_from)} – ${show(r.hi_to)} korrigiert. Bitte mit dem Aushang im Club vergleichen.`);
+    }));
+    return { name: clubName(lines), tables, fixed };
   }
 
   // ---------- Prüfung ----------
@@ -306,5 +316,45 @@ const Importer = (() => {
     if (!ask) throw Object.assign(why, { lines });
     return check(kind, withGender(await ask(file), gender), tees, n);
   }
-  return { run };
+  // ---------- 27-Loch-Anlagen (3 × 9: A, B, C) ----------
+  // Welche Runde beschreibt eine Spielvorgaben-PDF? "Platz A+B", "Platz: A", sonst der Dateiname (…-AB.pdf)
+  function combo(lines, file = '') {
+    const text = lines.join(' ');
+    const two = text.match(/(?:platz|course|parcours|kombination|combinaci[oó]n|loop)\s*:?\s*([ABC])\s*(?:\+|\/|&|und|and|y)\s*([ABC])(?![\p{L}])/iu);
+    if (two && two[1].toUpperCase() !== two[2].toUpperCase()) return [two[1], two[2]].map(x => x.toUpperCase()).sort().join('');
+    const one = text.match(/(?:platz|course|parcours|loop)\s*:?\s*([ABC])(?![\p{L}+\/&])/iu);
+    if (one) return one[1].toUpperCase();
+    const f = file.match(/[-_ .]([ABC])\+?([ABC])?\.pdf$/i);
+    return f ? [f[1], f[2]].filter(Boolean).map(x => x.toUpperCase()).sort().join('') : null;
+  }
+  // Scorekarte mit drei Schleifen nebeneinander: Par, Stroke Index je Kombination und Längen je Abschlag
+  function loops(lines) {
+    const nums = ln => (ln.match(/\d+/g) || []).map(Number);
+    const split = v => { // 3 × (9 Löcher + Summe) oder 3 × 9
+      if (v.length >= 30 && [0, 1, 2].every(k => v.slice(k * 10, k * 10 + 9).reduce((a, b) => a + b, 0) === v[k * 10 + 9])) return [0, 1, 2].map(k => v.slice(k * 10, k * 10 + 9));
+      if (v.length === 27) return [0, 1, 2].map(k => v.slice(k * 9, k * 9 + 9));
+      return null;
+    };
+    const out = { par: null, si: {}, lengths: [] };
+    for (const ln of lines) {
+      const label = (ln.match(/^[^\d–-]*/) || [''])[0].trim();
+      if (/^par\b/i.test(label) && !out.par) { const p = split(nums(ln.slice(label.length))); if (p && p.flat().every(x => x >= 3 && x <= 6)) out.par = { A: p[0], B: p[1], C: p[2] }; continue; }
+      const marks = [...ln.matchAll(/(?:hcp|hdcp|handicap|si|stroke\s*index|vorgabe|index)[^\d+]*?([ABC])\s*\+\s*([ABC])/giu)];
+      if (marks.length) {
+        marks.forEach((m, k) => {
+          const seg = ln.slice(m.index + m[0].length, marks[k + 1]?.index ?? ln.length), v = nums(seg).filter(x => x >= 1 && x <= 18);
+          const key = [m[1], m[2]].map(x => x.toUpperCase()).sort().join(''), loop = 'ABC'[k];
+          if (v.length === 9 && key.includes(loop)) (out.si[key] ||= {})[loop] = v;
+        });
+        continue;
+      }
+      if (!label || /^(loch|hole|hoyo|trou|buca)\b/i.test(label)) continue;
+      const v = split(nums(ln.slice(label.length)));
+      if (v && v.flat().every(x => x >= 40 && x <= 700)) out.lengths.push({ name: label.replace(/\s+/g, ' '), A: v[0], B: v[1], C: v[2] });
+    }
+    if (!out.par) throw new Error('Auf dieser Scorekarte wurden keine drei Schleifen mit je 9 Löchern erkannt. Bitte trage Par und Stroke Index von Hand ein.');
+    return out;
+  }
+
+  return { run, lines: pdfLines, handicap, combo, loops };
 })();

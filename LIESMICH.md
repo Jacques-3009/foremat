@@ -69,3 +69,4 @@ Vorschau der Rollen für den Admin: `python tests/view_test.py` gegen einen fris
 Spielformen mit Kategorien und eigenen Formen: `python tests/formats_test.py` gegen einen frischen Testserver
 Sonder- und Spaßformate (Flagge, Eclectic nach Winter-König-Systematik, Bingo Bango Bongo, Bindfaden, Nassau): `python tests/fun_test.py` gegen einen frischen Testserver
 Matchplay und Matchplay mit Vorgabe: `python tests/matchplay_test.py` gegen einen frischen Testserver
+3 × 9-Loch-Anlagen (Runden A+B, A+C, B+C, A, B, C als eigene Golfplätze mit `group`/`combo`): `python tests/facility_test.py` gegen einen frischen Testserver. PDF-Leser im Browser: Scorekarte und Spielvorgaben unter Golfplätze → „3 × 9-Loch-Anlage anlegen“, Muster in `Scorekarten/` (Biblis).

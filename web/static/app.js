@@ -182,7 +182,7 @@ function nav() {
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
 const USER = { turniere: rounds, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), konto: account, startliste: startList, kaderliste: squadList, druck: printView };
-const ADMIN = { plaetze: courses, platz: courseForm, spielformen: formatsPage };
+const ADMIN = { plaetze: courses, platz: courseForm, spielformen: formatsPage, anlage: facilityForm };
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';
@@ -216,8 +216,8 @@ async function route() {
 async function courses(pg) {
   const list = await api('courses');
   if (pg !== page) return;
-  draw(`<h1>Golfplätze</h1><p><a class="btn" href="#/platz/neu">Golfplatz anlegen</a></p>` + (COUNTRIES.filter(k => list.some(c => c.country === k)).map(k => `<h2>${esc(country(k))}</h2>` +
-    list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
+  draw(`<h1>Golfplätze</h1><p class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/anlage/neu">3 × 9-Loch-Anlage anlegen</a></p>` + (COUNTRIES.filter(k => list.some(c => c.country === k)).map(k => `<h2>${esc(country(k))}</h2>` +
+    list.filter(c => c.country === k).map(c => `<div class="card row between"><div><h3>${esc(c.name)}</h3><span class="mute">${c.holes.length} Löcher, Par ${c.holes.reduce((s, h) => s + h.par, 0)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><div class="row">${c.group ? `<a class="btn sec" href="#/anlage/${encodeURIComponent(c.group)}">Anlage bearbeiten</a>` : ''}<a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div></div>`).join('')).join('') || '<p>Noch keine Plätze.</p>'));
 }
 const isDemo = c => c.id === 'demo' && c.name.startsWith('Beispielplatz'); // wie is_demo() in lib/courses.php
 const newTee = (n, o = {}) => ({ id: uid(), name: '', gender: '', cr: '', slope: '', par: '', lengths: Array(n).fill(''), table: [], ...o });
@@ -333,7 +333,7 @@ async function courseForm(pg, id) {
       S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte und das Land, bevor du speicherst.', list: notes };
     }),
     handicap: el => upload(el, 'handicap', d => {
-      const list = [...d.notes], claimed = new Set();
+      const list = [...(d.fixed || []), ...d.notes], claimed = new Set();
       const [club, ...sub] = S.name.split(', ');
       if (d.name && (!S.name || (d.name !== club && d.name.includes(club)))) S.name = [d.name, ...sub].join(', ');
       if (d.other) list.push('Die Datei enthält auch oder nur Vorgaben für das andere Geschlecht. Es gelten die Angaben aus der Datei.');
