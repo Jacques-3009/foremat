@@ -736,27 +736,29 @@ function cup_rows(array $rd, array $units, array $scores): array
 /* Lochpunkte über alle Tage: jeder Spieler bekommt die Punkte seines Teams, auch wenn die Teams jeden Tag neu gemischt werden. */
 function hole_total(array $days, array $list, array $cups): array
 {
-    $rows = $seen = [];
+    $rows = [];
     foreach ($list as $k => $d) {
         $people = array_column(array_merge(...array_column($d['rd']['flights'], 'players')), null, 'id');
         foreach (aggregate($d['rd'], build_units($d['rd']), load_scores($d['id'])) as $m) {
             foreach ([0, 1] as $s) {
+                [$mp, $up, $res] = side_result($m, $s);
                 foreach ($m['ids'][$s] as $id) {
                     $p = $people[$id];
-                    $rows[$id] ??= ['ids' => [$id], 'name' => display_name($p), 'key' => name_key($p), 'cup' => isset($cups[(string)$id]) ? [$cups[(string)$id]] : [], 'days' => [], 'sort' => 0.0, 'thru' => 0];
-                    if (!$m['thru']) continue;
-                    $rows[$id]['days'][$k + 1] = ($rows[$id]['days'][$k + 1] ?? 0) + $m['points'][$s];
-                    $rows[$id]['sort'] += $m['points'][$s];
-                    if (!isset($seen[$id][$k])) $rows[$id]['thru']++;
-                    $seen[$id][$k] = true;
+                    $rows[$id] ??= ['ids' => [$id], 'name' => display_name($p), 'key' => name_key($p), 'cup' => isset($cups[(string)$id]) ? [$cups[(string)$id]] : [], 'days' => [], 'sort' => 0.0, 'up' => 0, 'thru' => 0];
+                    if ($mp === null) continue;
+                    $rows[$id]['days'][$k + 1][] = $res;
+                    $rows[$id]['sort'] += $mp;
+                    $rows[$id]['up'] += $up;
+                    $rows[$id]['thru'] = count($rows[$id]['days']);
                 }
             }
         }
     }
     $rows = array_values($rows);
-    usort($rows, fn($a, $b) => $b['sort'] <=> $a['sort'] ?: $a['key'] <=> $b['key']);
+    usort($rows, fn($a, $b) => [!$a['thru'], -$a['sort'], -$a['up'], $a['key']] <=> [!$b['thru'], -$b['sort'], -$b['up'], $b['key']]);
     foreach ($rows as $i => &$r) {
-        $r['pos'] = !$r['thru'] ? null : ($i && $rows[$i - 1]['sort'] === $r['sort'] && $rows[$i - 1]['pos'] ? $rows[$i - 1]['pos'] : $i + 1);
+        $same = $i && [$rows[$i - 1]['sort'], $rows[$i - 1]['up']] === [$r['sort'], $r['up']] && $rows[$i - 1]['pos'];
+        $r['pos'] = !$r['thru'] ? null : ($same ? $rows[$i - 1]['pos'] : $i + 1);
         $r['days'] = (object)$r['days'];
         unset($r['key']);
     }
@@ -1295,6 +1297,10 @@ function card_complete(array $rd, array $units, array $scores, int $fi): bool
     if (kind_of($rd) === 'match') {
         $mine = array_filter(matches($rd, $units, $scores), fn($m) => $m['flight'] === $fi + 1);
         return $mine && !array_filter($mine, fn($m) => !$m['done']);
+    }
+    if (in_array(kind_of($rd), ['aggregate', 'duel'], true)) { // entschiedene Partien brauchen keine weiteren Löcher
+        $mine = array_filter(aggregate($rd, $units, $scores), fn($m) => $m['flight'] === $fi + 1 || ($m['flight2'] ?? 0) === $fi + 1);
+        if ($mine && !array_filter($mine, fn($m) => !$m['done'])) return true;
     }
     foreach ($units as $u) {
         if ($u['flight'] !== $fi) continue;

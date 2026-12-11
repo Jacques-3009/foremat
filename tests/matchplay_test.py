@@ -87,8 +87,8 @@ for cup in (0, 2):
     ok(call('POST', f'live/{fc}/give', {'match': 0, 'to': 0, 'n': 1})[0] == 401, 'ohne Login nicht')
     enter(fc, lambda k, h: PAR[h] + (1 if k == 1 else 0) + (1 if k == 2 and h in hard[:3] else 0))
     m = call('GET', 'live/' + code)[1]['board']['matches']
-    ok(m[0]['status'] == 'geteilt' and m[0]['done'], 'Vorgabe gleicht aus', m[0])
-    ok(m[1]['status'] == 'geteilt', 'Partie 2 mit 3 Schlägen geteilt', m[1])
+    ok(m[0]['status'] == 'AS' and m[0]['done'], 'Vorgabe gleicht aus', m[0])
+    ok(m[1]['status'] == 'AS', 'Partie 2 mit 3 Schlägen geteilt', m[1])
     s, x = call('POST', f'live/{fc}/card', {'do': 'save'}, A); ok(s == 200, 'speichern', x)
     ok(call('POST', f'live/{fc}/give', {'match': 0, 'to': 1, 'n': 2}, A)[0] == 409, 'nach dem Speichern gesperrt')
     print('ok' if not fails else '..', 'Teamwertung' if cup else 'ohne Teams')

@@ -19,7 +19,7 @@ const FORMATS = [
     'stableford' => ['name' => 'Nur Netto (Stableford)', 'netOnly' => true, 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stableford', 'classes' => true,
         'info' => 'Stableford-Punkte mit Vorgabe.'],
     'aggregate' => ['name' => 'Best Ball Aggregate', 'kind' => 'aggregate', 'allowance' => 90, 'team' => [2, 2],
-        'info' => 'Zwei gegen zwei im Flight. Je Loch gibt es zwei Punkte: einen für den besten Ball, einen für die niedrigere Summe beider Bälle. Bei Gleichstand bekommt jedes Team ½ Punkt. Alle Teams aller Flights stehen in einer Rangliste nach Punkten.'],
+        'info' => 'Zwei gegen zwei im Flight als Lochspiel. Je Loch zählen zwei Vergleiche: der bessere Ball und die niedrigere Summe beider Bälle. Angezeigt wird, wie viel ein Team vorn liegt (1UP, 2UP) oder AS bei Gleichstand.'],
     'bestball' => ['name' => 'Best Ball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 85, 3 => 80, 4 => 75],
         'info' => 'Jeder spielt seinen Ball, pro Loch zählt der beste im Team: im 2er-Team, im 3er-Team oder im ganzen 4er-Flight. Alle Teams stehen in einer Rangliste.'],
     'bb2of3' => ['name' => '2 Best Balls of 3', 'kind' => 'pair', 'allowance' => 90, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [3, 3], 'sizes' => [3 => 90], 'balls' => 2,
@@ -385,14 +385,14 @@ function matches(array $rd, array $units, array $scores): array
             $diff += $best[1] <=> $best[0];
             $left = $n - $thru;
             if (abs($diff) > $left) {
-                $final = abs($diff) . ($left ? "&$left" : ' auf');
+                $final = abs($diff) . ($left ? "&$left" : 'UP');
                 break;
             }
         }
-        if ($final === null && $thru === $n) $final = 'geteilt';
+        if ($final === null && $thru === $n) $final = 'AS';
         $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru,
             'flight' => $a[0]['flight'] + 1, 'leader' => $diff <=> 0,
-            'status' => $final ?? (!$thru ? '–' : (!$diff ? 'gleich' : abs($diff) . ' auf')), 'done' => $final !== null];
+            'status' => $final ?? match_standing($diff, $thru), 'done' => $final !== null];
     }
     return $out;
 }
@@ -413,9 +413,11 @@ function aggregate(array $rd, array $units, array $scores): array
         foreach ($flights as $i => $x) foreach (array_slice($flights, $i + 1) as $y) $groups[] = [$x, $y];
     } else $groups = match_groups($rd, $units);
     $out = [];
+    $per = $both ? 2 : 1; // Vergleiche je Loch
     foreach ($groups as $sides) {
         $pts = [0.0, 0.0];
         $thru = 0;
+        $decided = false;
         $first = array_search(start_of($rd, $sides[0][0]['flight'])['tee'] - 1, $played, true);
         foreach (array_slice($played, $first ?: 0, null, true) + $played as $i => $h) {
             $vals = [];
@@ -441,37 +443,58 @@ function aggregate(array $rd, array $units, array $scores): array
                     $pts[1] += .5;
                 } else $pts[$x < $y ? 0 : 1]++;
             }
+            if (abs($pts[0] - $pts[1]) > $per * (count($played) - $thru)) { // der Rückstand ist nicht mehr aufzuholen
+                $decided = true;
+                break;
+            }
         }
         [$a, $b] = $sides;
+        $diff = (int)round($pts[0] - $pts[1]);
+        $left = count($played) - $thru;
+        $done = $decided || !$left;
         $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru, 'flight' => $a[0]['flight'] + 1,
             'ids' => [array_merge(...array_column($a, 'ids')), array_merge(...array_column($b, 'ids'))], 'points' => $pts,
-            'leader' => $pts[0] <=> $pts[1], 'status' => half($pts[0]) . ' : ' . half($pts[1]), 'done' => $thru === count($played)]
+            'leader' => $diff <=> 0, 'diff' => $diff, 'status' => $done && $left && $diff ? abs($diff) . "&$left" : match_standing($diff, $thru), 'done' => $done]
             + ($duel ? ['flight2' => $b[0]['flight'] + 1] : []);
     }
     return $out;
 }
 
-function half(float $v): string
+/* Stand eines Lochspiels aus Sicht der führenden Seite: 1UP, 2UP … oder AS (all square) */
+function match_standing(int $diff, int $thru): string
 {
-    return fmod($v, 1.0) ? (floor($v) ? (string)floor($v) : '') . '½' : (string)(int)$v;
+    return !$thru ? '–' : ($diff ? abs($diff) . 'UP' : 'AS');
 }
 
-/* Rangliste aller Teams über alle Flights nach Lochpunkten */
+/* Ergebnis einer Partie für Seite 0 oder 1: [Matchpunkt (Sieg 1, geteilt ½, sonst 0; null vor dem ersten Loch), Löcher vorn, Anzeige] */
+function side_result(array $m, int $s): array
+{
+    $lead = $s ? -$m['leader'] : $m['leader'];
+    return [$m['thru'] ? ($lead > 0 ? 1.0 : ($lead ? 0.0 : 0.5)) : null, $s ? -$m['diff'] : $m['diff'], ['status' => $m['status'], 'lead' => $lead, 'done' => $m['done']]];
+}
+
+/* Rangliste aller Teams über alle Flights: zuerst die Matchpunkte, dann die Löcher vorn */
 function hole_table(array $matches): array
 {
     $rows = [];
     foreach ($matches as $m) {
         foreach ([0, 1] as $s) {
-            $k = implode(',', $m['ids'][$s]); // Flight gegen Flight: ein Flight hat mehrere Gegner, die Punkte werden addiert
-            $rows[$k] ??= ['name' => $s ? $m['b'] : $m['a'], 'ids' => $m['ids'][$s], 'flight' => $s ? $m['flight2'] ?? $m['flight'] : $m['flight'], 'thru' => 0, 'points' => 0.0,
+            $k = implode(',', $m['ids'][$s]); // Flight gegen Flight: ein Flight hat mehrere Gegner
+            $rows[$k] ??= ['name' => $s ? $m['b'] : $m['a'], 'ids' => $m['ids'][$s], 'flight' => $s ? $m['flight2'] ?? $m['flight'] : $m['flight'], 'thru' => 0, 'points' => 0.0, 'up' => 0, 'matches' => [],
                 'against' => isset($m['flight2']) ? null : ($s ? $m['a'] : $m['b'])];
+            [$mp, $up, $res] = side_result($m, $s);
             $rows[$k]['thru'] = max($rows[$k]['thru'], $m['thru']);
-            $rows[$k]['points'] += $m['points'][$s];
+            $rows[$k]['points'] += $mp ?? 0;
+            $rows[$k]['up'] += $up;
+            $rows[$k]['matches'][] = $res + ['flight' => $s ? $m['flight'] : $m['flight2'] ?? $m['flight']];
         }
     }
     $rows = array_values($rows);
-    usort($rows, fn($x, $y) => $y['points'] <=> $x['points'] ?: $x['flight'] <=> $y['flight']);
-    foreach ($rows as $k => &$r) $r['pos'] = !$r['thru'] ? null : ($k && $rows[$k - 1]['points'] === $r['points'] && $rows[$k - 1]['pos'] ? $rows[$k - 1]['pos'] : $k + 1);
+    usort($rows, fn($x, $y) => [!$x['thru'], -$x['points'], -$x['up'], $x['flight']] <=> [!$y['thru'], -$y['points'], -$y['up'], $y['flight']]);
+    foreach ($rows as $k => &$r) {
+        $same = $k && [$rows[$k - 1]['points'], $rows[$k - 1]['up']] === [$r['points'], $r['up']] && $rows[$k - 1]['pos'];
+        $r['pos'] = !$r['thru'] ? null : ($same ? $rows[$k - 1]['pos'] : $k + 1);
+    }
     unset($r);
     return $rows;
 }
