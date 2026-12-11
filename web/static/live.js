@@ -71,7 +71,7 @@ function live(code, pg, mode) {
   function board() {
     const b = st.board;
     if (b.type === 'match') return cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung') + holeTable(b, st.cupNames) + (b.holes ? '<h2>Flights</h2>' : '') + b.matches.map(m => `<div class="card vs">
-      <div class="${m.leader > 0 ? 'win' : ''}">${esc(m.a)}</div><div class="big">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</div><div class="b ${m.leader < 0 ? 'win' : ''}">${esc(m.b)}</div>
+      <div class="side sd-${esc(sideColors(m)[0])}${m.leader > 0 ? ' lead' : ''}">${esc(m.a)}</div>${matchBadge(m)}<div class="side b sd-${esc(sideColors(m)[1])}${m.leader < 0 ? ' lead' : ''}">${esc(m.b)}</div>
       <small class="mute">Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}, ${st.cards?.[m.flight - 1] === 'confirmed' && (!m.flight2 || st.cards[m.flight2 - 1] === 'confirmed') ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
     const sk = b.type === 'skins', side = b[net] ? net : b.netto ? 'netto' : 'brutto', typeOf = s => (s === 'brutto' && b.grossType) || b.type, stroke = typeOf(side) === 'stroke', rows = sk ? b[side].rows : b[side];
     const classes = byClass(rows, side === 'netto' && st.groups);

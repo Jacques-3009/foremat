@@ -77,3 +77,4 @@ Best-Ball-Varianten (balls: 2 aus 3/4, 1-2-3, alle, Best Ball + Aggregate; 3er-T
 Lochpunkte (Zählweise „holes“ bei Best Ball, Fourball, Aggregate, Best Ball + Aggregate; Best Ball Aggregate immer): 1 je Loch, ½ bei Gleichstand, Rangliste über alle Flights und Tage: `python tests/holes_test.py` gegen einen frischen Testserver.
 Lochpunkte ab 3er-Teams: Flight gegen Flight (jeder gegen jeden), Test in `tests/holes_test.py`.
 Lochspiel-Anzeige (1UP, AS, 3&1), vorzeitiges Ende, Rangliste nach Matchpunkten; gilt für Matchplay, Lochspiel, Zählweise „holes“ und Best Ball Aggregate.
+Lochspiel: Seiten bzw. Flights in eigenen Farben (Ryder Cup: Teamfarben), Klassen sd-* in style.css.

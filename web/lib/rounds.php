@@ -789,7 +789,7 @@ function cup_match_points(array $days, array $rd, array $units, array $scores): 
             if (!$m['thru']) $pts = null;
             if ($m['done']) $out[$team][0] += $pts;
             if ($pts !== null) $out[$team][1] += $pts;
-            $out[$team][2][] = ['name' => ($s ? $m['b'] : $m['a']) . ' gegen ' . ($s ? $m['a'] : $m['b']) . " ({$m['status']})", 'value' => $m['done'] ? $pts : null, 'dropped' => false];
+            $out[$team][2][] = ['name' => ($s ? $m['b'] : $m['a']) . ' gegen ' . ($s ? $m['a'] : $m['b']) . ' (' . ($m['leader'] === ($s ? 1 : -1) ? ($m['done'] ? 'verloren' : 'zurück') : $m['status']) . ')', 'value' => $m['done'] ? $pts : null, 'dropped' => false];
         }
     }
     return [$out, $skip];
@@ -1092,6 +1092,17 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if ($fi !== null) $out += ['invite' => array_column($days, 'invite', 'id')[root_id($r)], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
     if ($cm = cup_map($days)) $rd['cup'] = $cm;
     $board = board($rd, $units, $scores);
+    if (!empty($days[0]['rd']['teamCup']) && in_array(kind_of($rd), ['match', 'aggregate'], true)) { // Ryder Cup: Partien in den Teamfarben
+        $map = cup_map($days) ?? [];
+        $names = cup_names($days[0]['rd']);
+        foreach (match_groups($rd, $units) as $k => $sides) {
+            $t = array_map(function ($side) use ($map) {
+                $x = array_unique(array_map(fn($id) => $map[(string)$id] ?? null, array_merge(...array_column($side, 'ids'))));
+                return count($x) === 1 ? reset($x) : null;
+            }, $sides);
+            if ($t[0] !== null && $t[1] !== null && $t[0] !== $t[1]) $board['matches'][$k]['colors'] = [$names[$t[0]]['color'], $names[$t[1]]['color']];
+        }
+    }
     if (!empty($days[0]['rd']['teamCup'])) $out += ['cup' => in_array(kind_of($rd), ['match', 'aggregate'], true) ? cup_match_board($days[0]['rd'], ...cup_match_points($days, $rd, $units, $scores)) : cup_board($days, ...cup_values($rd, $units, $scores)), 'cupNames' => cup_names($days[0]['rd'])];
     if (flight_cup_day($rd)) $out['flightCup'] = flight_board($days, ...cup_rows($rd, $units, $scores));
     if (isset(FORMATS[$rd['format']]['netOnly'])) unset($board['brutto']);
