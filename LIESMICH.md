@@ -75,3 +75,4 @@ Platzprüfung (Knopf „Alle Plätze prüfen“ und „Platz prüfen“, `course
 Flight gegen Flight (jeder Flight ein Team, `flightCup`, flight_board() in lib/rounds.php): `python tests/flightcup_test.py` gegen einen frischen Testserver.
 Best-Ball-Varianten (balls: 2 aus 3/4, 1-2-3, alle, Best Ball + Aggregate; 3er-Teams) und Ryder Cup (Teamwertung bei Lochspiel = Matchpunkte): `python tests/bestball_test.py` gegen einen frischen Testserver.
 Lochpunkte (Zählweise „holes“ bei Best Ball, Fourball, Aggregate, Best Ball + Aggregate; Best Ball Aggregate immer): 1 je Loch, ½ bei Gleichstand, Rangliste über alle Flights und Tage: `python tests/holes_test.py` gegen einen frischen Testserver.
+Lochpunkte ab 3er-Teams: Flight gegen Flight (jeder gegen jeden), Test in `tests/holes_test.py`.

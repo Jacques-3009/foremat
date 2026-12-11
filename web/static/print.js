@@ -23,7 +23,7 @@ async function printView(pg, id) {
 
   function dayBody(st) {
     const b = st.board;
-    if (b.type === 'match') return cupBoard(st.cup, st.finished) + holeTable(b, st.cupNames) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
+    if (b.type === 'match') return cupBoard(st.cup, st.finished) + holeTable(b, st.cupNames) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => [m.flight2 ? `${m.flight} : ${m.flight2}` : m.flight, m.leader > 0 ? `<strong>${esc(m.a)}</strong>` : esc(m.a), `<strong>${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, m.leader < 0 ? `<strong>${esc(m.b)}</strong>` : esc(m.b), m.thru]));
     const side = (key, title) => {
       if (!b[key]) return '';
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';

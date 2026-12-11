@@ -114,8 +114,6 @@ ok(m['thru'] == 1 and m['points'] == [0, 1], 'Start Tee 10: nach dem ersten Loch
 lv = call('GET', 'live/' + codes[0], token=A)[1]
 call('POST', f'live/{codes[0]}/scores', {'items': [dict(unit=lv['units'][0]['id'], hole=10, strokes=3)]}, A)
 ok(board(code)['matches'][0]['thru'] == 1, 'unvollständiges Loch zählt nicht')
-# nur 2er-Teams
-s, r = call('POST', 'rounds', dict(name='x', **day('bestball', scoring='holes', teamSize=4)), A); ok(s == 422, 'Lochpunkte im 4er-Team abgelehnt', s, r)
 # Mehrtägig mit neu gemischten Teams: Tag 1 wie oben (A 10, B 8), Tag 2 alles Par (je 18 : 18 im Aggregate)
 rid = tournament([day('bestball', scoring='holes', teamSize=2), day('aggregate', date='2027-08-02')], 4)
 d1, d2 = [x['id'] for x in call('GET', 'rounds/' + rid, token=A)[1]['days']]
@@ -130,6 +128,46 @@ codes, code = start(rid, [[0, 3, 1, 2]])
 play(codes, lambda j, h: PAR[h] - (1 if j == 0 and h < 3 else 0))
 c = call('GET', 'live/' + code)[1]['cup']
 ok({t['name']: t['value'] for t in c['teams']} == {'Team Blau': 1, 'Team Rot': 0}, 'Ryder Cup', c)
+
+# Flight gegen Flight mit 3er-Flights: Flight 1 gewinnt Loch 1-3 (Best Ball), Rest geteilt
+def duel(fmt, size, groups, strokes, **k):
+    rid = tournament([day(fmt, scoring='holes', teamSize=size, **k)], sum(len(g) for g in groups))
+    codes, code = start(rid, groups)
+    play(codes, strokes)
+    return codes, code, board(code)
+
+
+win = lambda j, h: PAR[h] - (1 if j == 0 and h < 3 else 0)
+for fmt, want in (('bestball', [10.5, 7.5]), ('bbplus', [10.5, 7.5]), ('bbsum', [10.5, 7.5])):
+    codes, code, b = duel(fmt, 3, [[0, 1, 2], [3, 4, 5]], win)
+    m = b['matches']
+    ok(b['holes'] == 'duel' and len(m) == 1 and m[0]['points'] == want and m[0]['flight'] == 1 and m[0]['flight2'] == 2, fmt, 'Duell', m)
+    ok([r['points'] for r in b['teams']] == want and [r['flight'] for r in b['teams']] == [1, 2] and b['teams'][0]['against'] is None, fmt, 'Rangliste', b['teams'])
+    ok([r['sort'] for r in call('GET', 'total/' + code)[1]['holes']['rows']] == [10.5] * 3 + [7.5] * 3, fmt, 'Gesamt je Spieler')
+    print('ok' if not fails else '..', 'duel', fmt)
+# drei Flights: jeder gegen jeden. Flight 1 vorn auf Loch 1-3, Flight 2 und 3 gleich
+codes, code, b = duel('bestball', 3, [[0, 1, 2], [3, 4, 5], [6, 7, 8]], win)
+ok(len(b['matches']) == 3 and [r['points'] for r in b['teams']] == [21, 16.5, 16.5] and [r['pos'] for r in b['teams']] == [1, 2, 2], '3 Flights', b['teams'])
+tot = call('GET', 'total/' + code)[1]['holes']['rows']
+ok(tot[0]['sort'] == 21 and tot[0]['days'] == {'1': 21} and tot[0]['thru'] == 1, 'Gesamt 3 Flights', tot[0])
+# Stand nach jedem Loch: Flight 2 hat erst 1 Loch, nur das zählt
+rid = tournament([day('bestball', scoring='holes', teamSize=3)], 6)
+codes, code = start(rid, [[0, 1, 2], [3, 4, 5]])
+lv = [call('GET', 'live/' + c, token=A)[1]['units'] for c in codes]
+call('POST', f'live/{codes[0]}/scores', {'items': [dict(unit=u['id'], hole=h, strokes=PAR[h] - 1) for u in lv[0] for h in range(5)]}, A)
+ok(board(code)['matches'][0]['thru'] == 0, 'ohne Gegner noch keine Punkte')
+call('POST', f'live/{codes[1]}/scores', {'items': [dict(unit=u['id'], hole=2, strokes=PAR[2]) for u in lv[1]]}, A)
+m = board(code)['matches'][0]
+ok(m['thru'] == 1 and m['points'] == [1, 0], 'ein gemeinsames Loch', m)
+# ein einzelner Flight reicht nicht; bei Aggregate müssen die Flights gleich groß sein
+rid = tournament([day('bestball', scoring='holes', teamSize=3)], 3)
+flights(rid, [[0, 1, 2]]); ok(call('POST', f'rounds/{rid}/start', {}, A)[0] == 422, 'nur ein Flight')
+rid = tournament([day('bbsum', scoring='holes', teamSize=4)], 7)
+flights(rid, [[0, 1, 2, 3], [4, 5, 6]]); ok(call('POST', f'rounds/{rid}/start', {}, A)[0] == 422, 'ungleiche Flights bei Aggregate')
+for fmt, size in (('bb2of3', 3), ('bb2of4', 4), ('bb123', 3), ('bestball', 4)):
+    n = size
+    codes, code, b = duel(fmt, size, [list(range(n)), list(range(n, 2 * n))], lambda j, h: PAR[h])
+    ok(b['matches'][0]['points'] == [9, 9], fmt, size, 'alles gleich', b['matches'])
 
 print('Alle Tests bestanden' if not fails else f'{len(fails)} Fehler')
 sys.exit(1 if fails else 0)

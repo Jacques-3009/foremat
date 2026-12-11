@@ -132,7 +132,6 @@ function settings(array $d, ?array $old = null): array
         'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null, 'icon' => $old['icon'] ?? null, 'theme' => $old['theme'] ?? null,
         'hostOut' => $old['hostOut'] ?? false, // Organisator steht im Kader, spielt aber nicht mit
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
-    if ($rd['scoring'] === 'holes' && $rd['teamSize'] !== null && $rd['teamSize'] !== 2) fail(422, 'Lochpunkte gibt es nur für 2er-Teams: zwei Teams spielen im Flight gegeneinander.');
     if (!empty($e['custom'])) $rd += ['variant' => $e['key'], 'formatName' => $e['name'], 'formatInfo' => $e['info']];
     elseif ($old && $key === $was && isset($old['variant'])) $rd += array_intersect_key($old, ['variant' => 1, 'formatName' => 1, 'formatInfo' => 1]); // gelöschte eigene Spielform bleibt im Turnier
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
@@ -339,6 +338,11 @@ function check_ready(array $rd): void
             if ($s && ($s < $lo || $s > $hi)) fail(422, "$nr: Jedes Team braucht " . ($lo === $hi ? $lo : "$lo bis $hi") . ' Spieler.');
         }
         if (in_array(kind_of($rd), ['match', 'aggregate'], true) && $sizes !== [2, 2]) fail(422, "$nr: Hier spielen zwei Teams mit je 2 Spielern.");
+    }
+    if (kind_of($rd) === 'duel') {
+        if (count($rd['flights']) < 2) fail(422, 'Bei Lochpunkten Flight gegen Flight braucht es mindestens 2 Flights.');
+        // wo alle Bälle addiert werden, wäre ein größerer Flight im Nachteil
+        if (in_array($fmt['balls'] ?? 1, ['all', 'plus'], true) && count(array_unique(array_map(fn($f) => count($f['players']), $rd['flights']))) > 1) fail(422, 'Hier werden alle Bälle addiert: Alle Flights brauchen gleich viele Spieler.');
     }
     build_units($rd); // meldet Spieler, deren Index nicht abgedeckt ist
 }
@@ -732,7 +736,7 @@ function cup_rows(array $rd, array $units, array $scores): array
 /* Lochpunkte über alle Tage: jeder Spieler bekommt die Punkte seines Teams, auch wenn die Teams jeden Tag neu gemischt werden. */
 function hole_total(array $days, array $list, array $cups): array
 {
-    $rows = [];
+    $rows = $seen = [];
     foreach ($list as $k => $d) {
         $people = array_column(array_merge(...array_column($d['rd']['flights'], 'players')), null, 'id');
         foreach (aggregate($d['rd'], build_units($d['rd']), load_scores($d['id'])) as $m) {
@@ -741,9 +745,10 @@ function hole_total(array $days, array $list, array $cups): array
                     $p = $people[$id];
                     $rows[$id] ??= ['ids' => [$id], 'name' => display_name($p), 'key' => name_key($p), 'cup' => isset($cups[(string)$id]) ? [$cups[(string)$id]] : [], 'days' => [], 'sort' => 0.0, 'thru' => 0];
                     if (!$m['thru']) continue;
-                    $rows[$id]['days'][$k + 1] = $m['points'][$s];
+                    $rows[$id]['days'][$k + 1] = ($rows[$id]['days'][$k + 1] ?? 0) + $m['points'][$s];
                     $rows[$id]['sort'] += $m['points'][$s];
-                    $rows[$id]['thru']++;
+                    if (!isset($seen[$id][$k])) $rows[$id]['thru']++;
+                    $seen[$id][$k] = true;
                 }
             }
         }
@@ -808,7 +813,7 @@ function cup_match_board(array $rd0, array $pts, int $skip, int $days = 0): arra
 /* Kann an diesem Tag Flight gegen Flight gespielt werden? Nicht im Lochspiel (dort spielen die Teams im Flight gegeneinander) und nicht bei Spaßwertungen */
 function flight_cup_day(array $rd): bool
 {
-    return !empty($rd['flightCup']) && !in_array(FORMATS[$rd['format']]['kind'], ['match', 'fun', 'skins'], true) && ($rd['scoring'] ?? null) !== 'match';
+    return !empty($rd['flightCup']) && !in_array(FORMATS[$rd['format']]['kind'], ['match', 'fun', 'skins'], true) && ($rd['scoring'] ?? null) !== 'match' && kind_of($rd) !== 'duel';
 }
 
 /* Die Teams: die Flights des ersten Tags. Spieler-ID => Team 0, 1, 2 … und die Namen (Flight 1 mit Tee Time) */
@@ -1194,7 +1199,7 @@ function totals(array $days): array
         $out[$side] = ['type' => $stroke ? 'stroke' : 'stableford', 'days' => array_map(fn($k) => $k + 1, array_keys($list)), 'rows' => rank_classes(array_values($rows), !$stroke)];
     }
     $started = array_filter($days, fn($d) => $d['rd']['started']);
-    if ($hd = array_filter($started, fn($d) => kind_of($d['rd']) === 'aggregate')) $out['holes'] = hole_total($days, $hd, $cups);
+    if ($hd = array_filter($started, fn($d) => in_array(kind_of($d['rd']), ['aggregate', 'duel'], true))) $out['holes'] = hole_total($days, $hd, $cups);
     if (!empty($days[0]['rd']['teamCup']) && $started && !array_filter($started, fn($d) => !in_array(kind_of($d['rd']), ['match', 'aggregate'], true))) { // Ryder Cup: Matchpunkte aller Tage
         $sum = [];
         $skip = 0;

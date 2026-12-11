@@ -108,13 +108,13 @@ async function roundForm(pg, id, add = false) {
     ${c?.holes.length === 18 ? `<label>Löcher<select data-change="holes" data-i="${i}">${opt('all', '1 bis 18', d.holes)}${opt('front', '1 bis 9', d.holes)}${opt('back', '10 bis 18', d.holes)}</select></label>` : ''}
     <label>Kategorie<select data-change="cat" data-i="${i}">${Object.entries(CATS).filter(([k]) => shown(d).some(x => x.cat === k)).map(([k, t]) => opt(k, t, e.cat)).join('')}</select></label>
     <label>Spielform<select data-change="format" data-i="${i}">${shown(d).filter(x => x.cat === e.cat).map(x => opt(x.key, x.name, d.choice)).join('')}</select></label>
-    ${f.sizes && !e.teamSize && d.scoring !== 'holes' && Object.keys(f.sizes).length > 1 ? `<label>Teamgröße<select data-change="size" data-i="${i}">${Object.keys(f.sizes).map(k => opt(k, `${k}er-Team${+k >= 3 ? ' (Flight)' : ''}`, d.teamSize)).join('')}</select></label>` : ''}
-    ${Array.isArray(sc) && sc.length > 1 ? `<label>Zählweise<select data-change="scoring" data-i="${i}">${sc.map(k => opt(k, { mixed: 'Brutto Schläge, Netto Stableford', stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel', holes: 'Lochpunkte: 2 gegen 2, 1 Punkt je Loch' }[k], d.scoring)).join('')}</select></label>` : ''}
+    ${f.sizes && !e.teamSize && Object.keys(f.sizes).length > 1 ? `<label>Teamgröße<select data-change="size" data-i="${i}">${Object.keys(f.sizes).map(k => opt(k, `${k}er-Team${+k >= 3 ? ' (Flight)' : ''}`, d.teamSize)).join('')}</select></label>` : ''}
+    ${Array.isArray(sc) && sc.length > 1 ? `<label>Zählweise<select data-change="scoring" data-i="${i}">${sc.map(k => opt(k, { mixed: 'Brutto Schläge, Netto Stableford', stableford: 'Stableford-Punkte', stroke: 'Zählspiel (Schläge)', match: 'Lochspiel', holes: d.teamSize >= 3 ? 'Lochpunkte: Flight gegen Flight, 1 Punkt je Loch' : 'Lochpunkte: 2 gegen 2, 1 Punkt je Loch' }[k], d.scoring)).join('')}</select></label>` : ''}
     ${f.gross ? '' : `<label>Vorgabenanteil in %<input type="number" min="0" max="100" data-b="days.${i}.allowance" value="${esc(d.allowance)}"></label>`}
     <label>Startzeit (erster Flight)<input type="time" data-b="days.${i}.time" value="${esc(d.time)}"></label>
     <label>Tee Times<select data-b="days.${i}.gap">${[6, 7, 8, 9, 10, 11, 12, 15, 20].map(n => opt(n, `alle ${n} Minuten ein Flight`, d.gap)).join('')}${opt(0, 'alle Flights gleichzeitig', d.gap)}</select></label>
     ${c?.holes.length === 18 && d.holes === 'all' ? `<label>Start ab<select data-b="days.${i}.startTee">${opt(1, 'Tee 1', d.startTee)}${opt(10, 'Tee 10', d.startTee)}</select></label>` : ''}</div>
-    <p class="mute" style="margin-top:12px">${esc(e.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}${+d.teamSize === 4 ? ' Fehlt jemand, geht es auch zu dritt.' : ''}${d.scoring === 'holes' ? ' Lochpunkte: Im Flight spielen zwei 2er-Teams gegeneinander. Je Loch bekommt das bessere Team 1 Punkt, bei Gleichstand jedes ½. Alle Teams aller Flights stehen in einer Rangliste.' : ''}</p>
+    <p class="mute" style="margin-top:12px">${esc(e.info)}${f.kind === 'oneball' ? ' Die Teamvorgabe entsteht automatisch aus den Einzelvorgaben. 100 % ist der empfohlene WHS-Wert.' : ''}${+d.teamSize === 4 ? ' Fehlt jemand, geht es auch zu dritt.' : ''}${d.scoring === 'holes' ? (d.teamSize >= 3 ? ' Lochpunkte: Jeder Flight ist ein Team und spielt gegen die anderen Flights. Je Loch bekommt der bessere Flight 1 Punkt, bei Gleichstand jeder ½. Bei mehr als zwei Flights spielt jeder gegen jeden.' : ' Lochpunkte: Im Flight spielen zwei 2er-Teams gegeneinander. Je Loch bekommt das bessere Team 1 Punkt, bei Gleichstand jedes ½. Alle Teams aller Flights stehen in einer Rangliste.') : ''}</p>
     ${!multi() ? '' : canCount(d) ? `<label class="check"><input type="checkbox" data-change="counts" data-i="${i}"${d.counts ? ' checked' : ''}><span>Zählt zur Gesamtwertung${kind(d) === 'single' ? '' : ' (jeder Spieler bekommt das Ergebnis seines Teams)'}</span></label>` : '<p class="mute">Diese Spielform zählt nur für die Tageswertung.</p>'}</div>`;
   }
   function show() {
@@ -143,7 +143,7 @@ async function roundForm(pg, id, add = false) {
   // Teamwertung: alle Teilnehmer in 2 oder 3 Teams, benannt nach ihrer Farbe
   const TEAMCOL = [['blau', 'Blau'], ['rot', 'Rot'], ['gruen', 'Grün'], ['gelb', 'Gelb'], ['orange', 'Orange'], ['lila', 'Lila'], ['schwarz', 'Schwarz'], ['weiss', 'Weiß'], ['tuerkis', 'Türkis'], ['pink', 'Pink']];
   // Flight gegen Flight: nur sinnvoll, wenn mindestens ein Tag eine Team- oder Zweierform ohne Lochspiel hat
-  const flightOk = () => S.days.some(d => entryOf(d).cat === 'team' && !['match', 'fun', 'skins'].includes(F[d.format].kind) && d.scoring !== 'match');
+  const flightOk = () => S.days.some(d => entryOf(d).cat === 'team' && !['match', 'fun', 'skins'].includes(F[d.format].kind) && d.scoring !== 'match' && !(d.scoring === 'holes' && d.teamSize >= 3));
   const cupBox = () => `<h3 style="margin-top:20px">Teamwertung</h3><div class="grid small"><label>Teams<select data-change="teamCup">${opt(0, 'keine Teamwertung', S.flightCup ? 'f' : S.teamCup)}${opt(2, '2 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${opt(3, '3 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${flightOk() || S.flightCup ? opt('f', 'Flight gegen Flight: jeder Flight ist ein Team', S.flightCup ? 'f' : S.teamCup) : ''}</select></label>
     ${S.flightCup ? `<label>Ergebnis eines Flights<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>` : ''}
     ${S.teamCup ? `<label>Ergebnis eines Teams<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>
@@ -184,7 +184,7 @@ async function roundForm(pg, id, add = false) {
     format: on((d, v) => { const e = L.find(x => x.key === v); if (e) apply(d, e); }),
     cat: on((d, v) => { const e = L.find(x => x.cat === v && !x.off); if (e) apply(d, e); }),
     size: on((d, v) => { d.teamSize = +v; d.allowance = F[d.format].sizes[v]; }),
-    scoring: on((d, v) => { const f = F[d.format]; d.scoring = v; if (f.matchAllowance) d.allowance = v === 'match' ? f.matchAllowance : f.allowance; if (v === 'holes' && f.sizes && d.teamSize !== 2) { d.teamSize = 2; d.allowance = f.sizes[2]; } }),
+    scoring: on((d, v) => { const f = F[d.format]; d.scoring = v; if (f.matchAllowance) d.allowance = v === 'match' ? f.matchAllowance : f.allowance; }),
     save: async () => {
       const name = S.name.trim() || courseOf(S.days[0])?.name || '';
       const days = S.days.map((d, i) => {
