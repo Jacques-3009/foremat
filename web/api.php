@@ -12,7 +12,7 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'p
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/card', 'POST live/*/give', 'GET logo/*', 'GET total/*',
     'POST join/*/push', 'POST report/*', 'GET tick', 'GET manifest/*'];
-const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host',
+const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host', 'POST rounds/*/cohost',
     'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
 
 function share_url(): string
@@ -129,7 +129,7 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'PUT rounds/*':
             edit_round($b, body());
         case 'DELETE rounds/*':
-            my_round($b);
+            if (is_co_host(my_round($b), who())) fail(403, 'Löschen kann ein Turnier nur der Organisator, der es angelegt hat, oder der Admin.');
             tx(fn() => delete_round($b));
             out(['ok' => true]);
         case 'POST rounds/*/day':
@@ -140,6 +140,8 @@ function handle(string $method, string $a, string $b, string $c): never
             save_player($b, body());
         case 'POST rounds/*/host':
             set_host($b, body());
+        case 'POST rounds/*/cohost':
+            set_co_host($b, body());
         case 'POST rounds/*/unsquad':
             remove_player($b, body());
         case 'POST rounds/*/flights':

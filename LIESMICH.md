@@ -79,3 +79,4 @@ Lochpunkte ab 3er-Teams: Flight gegen Flight (jeder gegen jeden), Test in `tests
 Lochspiel-Anzeige (1UP, AS, 3&1), vorzeitiges Ende, Rangliste nach Matchpunkten; gilt für Matchplay, Lochspiel, Zählweise „holes“ und Best Ball Aggregate.
 Lochspiel: Seiten bzw. Flights in eigenen Farben (Ryder Cup: Teamfarben), Klassen sd-* in style.css.
 „Best Ball Aggregate“ ist aus der Auswahl genommen (off in engine.php); alte Turniere rechnen weiter.
+2. Organisator: Der Admin benennt einen Spieler aus dem Kader (foremat_meta cohost:<Turnier>), Rechte über das eigene Konto mit derselben E-Mail: `python tests/cohost_test.py`.

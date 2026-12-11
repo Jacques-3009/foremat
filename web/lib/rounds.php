@@ -16,12 +16,49 @@ function get_round(string $id, bool $lock = false): array
     return ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r;
 }
 
-/* Organisatoren sehen nur ihre eigenen Turniere, der Admin alle. */
+/* Organisatoren sehen nur ihre eigenen Turniere und die, für die der Admin sie als 2. Organisator benannt hat; der Admin sieht alle. */
 function my_round(string $id, bool $lock = false): array
 {
     $me = need_user();
     $r = get_round($id, $lock);
-    return $me['role'] === 'admin' || $r['owner'] === $me['id'] ? $r : fail(404, 'Turnier nicht gefunden.');
+    return can_manage($r, $me) ? $r : fail(404, 'Turnier nicht gefunden.');
+}
+
+/* 2. Organisator: ein Spieler aus dem Kader, den der Admin benennt. Er verwaltet das Turnier mit seinem eigenen Foremat-Konto,
+   das auf dieselbe E-Mail-Adresse lautet wie sein Eintrag im Kader. Die Anmeldung als Spieler (E-Mail und HCPI) reicht dafür nicht.
+   Gespeichert in foremat_meta unter 'cohost:<Turnier>' = Id im Kader. */
+function co_host(string $root): ?array
+{
+    $pid = row('SELECT v FROM foremat_meta WHERE k=?', ["cohost:$root"])['v'] ?? null;
+    return $pid === null ? null : row('SELECT id,name,email FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]);
+}
+
+function is_co_host(array $r, ?array $u): bool
+{
+    if (!$u || $u['role'] !== 'org') return false;
+    $c = co_host($r['parent'] ?? $r['id']);
+    return $c !== null && $c['email'] !== null && $c['email'] === $u['email'];
+}
+
+function can_manage(array $r, ?array $u): bool
+{
+    return $u && ($u['role'] === 'admin' || $u['id'] === $r['owner'] || is_co_host($r, $u));
+}
+
+/* Nur der Admin benennt den 2. Organisator oder nimmt ihn zurück ({player: Id im Kader oder null}) */
+function set_co_host(string $id, array $d): never
+{
+    need_admin();
+    $root = root_id(get_round($id));
+    $pid = ($d['player'] ?? null) === null ? null : (ident($d['player']) ?? fail(404, 'Spieler nicht gefunden.'));
+    if ($pid !== null) {
+        $p = row('SELECT email FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Spieler nicht gefunden.');
+        if ($p['email'] === null) fail(422, 'Für den 2. Organisator braucht es eine E-Mail-Adresse im Kader. Trag sie zuerst unter „Ändern“ ein.');
+        if ($p['email'] === host_mail($root)) fail(409, 'Dieser Spieler ist schon der Organisator.');
+        put('foremat_meta', ['k' => "cohost:$root"], ['v' => $pid]);
+    } else run('DELETE FROM foremat_meta WHERE k=?', ["cohost:$root"]);
+    run('UPDATE foremat_rounds SET version=version+1 WHERE id=? OR parent=?', [$root, $root]);
+    out(['ok' => true]);
 }
 
 function state_of(array $rd): string
@@ -88,6 +125,7 @@ function delete_round(string $id): void
     foreach (['scores', 'flights', 'squad', 'cards', 'logos', 'push', 'reports'] as $t) run("DELETE FROM foremat_$t WHERE round_id=?", [$id]);
     run('DELETE FROM foremat_logos WHERE round_id=?', ["icon-$id"]);
     run('DELETE FROM foremat_rounds WHERE id=?', [$id]);
+    run('DELETE FROM foremat_meta WHERE k=?', ["cohost:$id"]);
 }
 
 // ---------- Einstellungen ----------
@@ -518,6 +556,7 @@ function save_player(string $id, array $d): never
             run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$p['hi'], $p['gender'], $mail]);
         }
         if ($mail && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $pid])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
+        if ($mail !== $old['email']) run('DELETE FROM foremat_meta WHERE k=? AND v=?', ["cohost:$id", $pid]); // andere E-Mail-Adresse: der Admin benennt den 2. Organisator neu
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, pending=? WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, $p['pending'], $pid]);
         sync_days($id, fn($rd) => sync_player($rd, $pid, $p));
     });
@@ -533,6 +572,7 @@ function remove_player(string $id, array $d): never
         $mail = row('SELECT email FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id])['email'] ?? null;
         if ($mail !== null && $mail === host_mail($id)) fail(409, 'Der Organisator gehört immer zum Kader. Spielt er nicht mit, entferne den Haken über dem Kader.');
         run('DELETE FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id]);
+        run('DELETE FROM foremat_meta WHERE k=? AND v=?', ["cohost:$id", $pid]); // der 2. Organisator verliert mit dem Kaderplatz auch seine Rechte
         run('DELETE FROM foremat_push WHERE player=? AND round_id=?', [$pid, $id]);
         foreach (days($id, true) as $x) run('DELETE FROM foremat_scores WHERE round_id=? AND unit=?', [$x['id'], $pid]);
         sync_days($id, fn($rd) => drop_player($rd, $pid), true);
@@ -604,13 +644,18 @@ function list_rounds(): array
 {
     $me = need_user();
     $sql = 'SELECT r.id,r.code,r.json,r.owner,u.name AS owner_name,(SELECT COUNT(*) FROM foremat_squad s WHERE s.round_id=r.id) AS n FROM foremat_rounds r LEFT JOIN foremat_users u ON u.id=r.owner WHERE r.parent IS NULL';
-    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND r.owner=? ORDER BY r.created DESC", [$me['id']]);
+    $co = []; // Turniere, für die der Angemeldete 2. Organisator ist
+    if ($me['role'] === 'org') foreach (rows('SELECT round_id,id FROM foremat_squad WHERE email=?', [$me['email']]) as $s) {
+        if ((row('SELECT v FROM foremat_meta WHERE k=?', ["cohost:{$s['round_id']}"])['v'] ?? null) === $s['id']) $co[] = $s['round_id'];
+    }
+    $in = $co ? ' OR r.id IN (' . implode(',', array_fill(0, count($co), '?')) . ')' : '';
+    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND (r.owner=?$in) ORDER BY r.created DESC", [$me['id'], ...$co]);
     return array_map(function ($r) use ($me) {
         $days = days($r['id']);
         $rd = $days[0]['rd'];
         $shown = pick_day($days, false);
         return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd),
-            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner']] : []);
+            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner'], 'coHost' => co_host($r['id'])['name'] ?? null] : ['mine' => $r['owner'] === $me['id']]);
     }, $list);
 }
 
@@ -650,6 +695,7 @@ function show_round(string $id): array
     foreach ($days as $x) if ($x['id'] !== $id) foreach ($x['rd']['flights'] as $f) $met[] = array_column($f['players'], 'id');
     return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'met' => $met, 'cup' => ($m = cup_map($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host']))) ? ['names' => cup_names($days[0]['rd']), 'map' => $m] : null, 'all' => state_all($days), 'groups' => net_groups($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host'])), 'hostOut' => !empty($rd['hostOut']),
         'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']),
+        'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'], 'coHost' => ($c = co_host($root)) ? ['id' => $c['id'], 'name' => $c['name'], 'account' => (bool)row('SELECT 1 AS x FROM foremat_users WHERE email=? AND verified=1 AND blocked=0', [$c['email']])] : null,
         'code' => $r['code'], 'invite' => array_column($days, 'invite', 'id')[$root], 'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
@@ -939,7 +985,7 @@ function invited_player(array $r): ?array
     if (str_starts_with($v, 'player:')) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND id=?', [root_id($r), substr($v, 7)]); // Vorschau des Admins
     else $p = $s === '' || $v !== '' ? null : row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND secret=?', [root_id($r), $s]);
     $u = $p ? null : who(); // der angemeldete Organisator braucht für sein eigenes Turnier keinen zweiten Login
-    if ($u && $u['role'] === 'org' && $u['id'] === $r['owner'] && empty($r['rd']['hostOut'])) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $u['email']]);
+    if ($u && $u['role'] === 'org' && (($u['id'] === $r['owner'] && empty($r['rd']['hostOut'])) || is_co_host($r, $u))) $p = row('SELECT *,first_name AS first,last_name AS last FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $u['email']]);
     if ($p && (string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
     return $p ? ['name' => display_name($p)] + $p : null;
 }
@@ -1240,7 +1286,7 @@ function totals(array $days): array
 function manage_of(array $r): ?string
 {
     $u = who();
-    return $u && ($u['role'] === 'admin' || $u['id'] === $r['owner']) ? $r['id'] : null;
+    return can_manage($r, $u) ? $r['id'] : null;
 }
 
 function total_state(string $id): array
@@ -1262,7 +1308,7 @@ function scorer(array $r, int $fi): array
     $p = invited_player($r);
     if ($p && !in_array($p['id'], array_column($r['rd']['flights'][$fi]['players'], 'id'), true)) $p = null;
     $u = who();
-    return ['player' => $p, 'org' => $u && ($u['role'] === 'admin' || $u['id'] === $r['owner']), 'email' => $p['email'] ?? $u['email'] ?? null];
+    return ['player' => $p, 'org' => can_manage($r, $u), 'email' => $p['email'] ?? $u['email'] ?? null];
 }
 
 /* Gespeicherte Ergebnisse je Flight (oder null). Ändern sich Aufstellung, Vorgaben oder Spielform, gilt ein Ergebnis nicht mehr. */
