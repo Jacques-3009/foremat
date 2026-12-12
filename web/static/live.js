@@ -125,6 +125,22 @@ function live(code, pg, mode) {
     st.units.forEach(u => st.played.forEach(h => { const v = val(u, h); if (v !== null) n[mark(v, st.course.holes[h].par)]++; }));
     return `<p class="legend">${[['eagle', 'Eagle'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey und mehr'], ['str', 'gestrichen']].map(([k, t]) => `<span><i class="sc ${k} lg"><b>${n[k]}</b></i>${t}</span>`).join('')}</p>`;
   };
+  // Rundenstatistik je Spieler: Ergebnisse, Putts, Bunker, Strafen und Anzahl der Ergebnisarten über die gespielten Löcher
+  const roundStats = () => {
+    const dash = v => v === null ? '–' : v;
+    const has = (u, k) => st.played.some(h => u.stats?.[h]?.[k] != null);
+    const rows = st.units.map(u => {
+      const n = { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, str: 0 };
+      st.played.forEach(h => { const v = val(u, h); if (v !== null) n[mark(v, st.course.holes[h].par)]++; });
+      const brutto = st.played.reduce((s, h) => s + (pts(u, h, false) ?? 0), 0), netto = st.played.reduce((s, h) => s + (pts(u, h, true) ?? 0), 0);
+      const sumStat = k => st.played.reduce((s, h) => s + (u.stats?.[h]?.[k] ?? 0), 0);
+      const puttHoles = st.played.filter(h => u.stats?.[h]?.putts != null).length;
+      const putts = has(u, 'putts') ? sumStat('putts') : null;
+      return `<tr><td>${esc(u.name)}</td><td class="n">${brutto}</td><td class="n">${netto}</td><td class="n">${dash(putts)}</td><td class="n">${puttHoles && putts !== null ? (putts / puttHoles).toFixed(1).replace('.', ',') : '–'}</td><td class="n">${has(u, 'bunker') ? sumStat('bunker') : '–'}</td><td class="n">${has(u, 'pen') ? sumStat('pen') : '–'}</td><td class="n">${n.eagle}</td><td class="n">${n.birdie}</td><td class="n">${n.par}</td><td class="n">${n.bogey}</td><td class="n">${n.double}</td><td class="n">${n.str}</td></tr>`;
+    }).join('');
+    return `<h2>Rundenstatistik</h2><div class="scroll"><table class="scard"><tr><th>Spieler</th><th class="n">Brutto</th><th class="n">Netto</th><th class="n">Putts</th><th class="n">Putts/Loch</th><th class="n">Bunker</th><th class="n">Straf</th><th class="n">Eagle</th><th class="n">Birdie</th><th class="n">Par</th><th class="n">Bogey</th><th class="n">Doppelbogey+</th><th class="n">gestr.</th></tr>${rows}</table></div>`;
+  };
+
   // Scorekarte quer: Löcher als Spalten, je Spieler eine Zeile. Spart Höhe auf dem Handy, Tabelle scrollt seitlich.
   // Stableford-Punkte eines Loches: brutto ohne Vorgabe, netto mit den Vorgabeschlägen dieses Loches. Gestrichen = 0.
   const pts = (u, h, net) => {
@@ -181,8 +197,8 @@ function live(code, pg, mode) {
     if (hole === null || !st.played.includes(hole)) hole = order().find(h => !full(h)) ?? order()[0];
     draw(`${title}${st.flight ? '' : hostLine(st.host)}
     ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
-    ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ['board', 'Rangliste'], ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
-    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry: () => (st.played.every(full) ? '' : card()) + entry(), board, card }[tab]()}${tab === 'board' && st.board.type !== 'match' ? tieNote(st.tiebreak) : ''}${tab === 'board' ? reportLink(st.code) : ''}`);
+    ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ...(st.einzel ? [] : [['board', 'Rangliste']]), ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
+    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry: () => (st.played.every(full) ? '' : card()) + entry(), board, card: () => card() + roundStats() }[tab]()}${tab === 'board' && st.board.type !== 'match' ? tieNote(st.tiebreak) : ''}${tab === 'board' ? reportLink(st.code) : ''}`);
   }
 
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
