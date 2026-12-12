@@ -8,10 +8,19 @@ const roundCard = r => `<div class="card row between"><div class="withlogo">${lo
 
 const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}${+c.ok_org & 2 ? ', vom Organisator korrigiert' : ''}</span>`;
 
+// Laufende und vorbereitete Turniere. Abgeschlossene (Status done) stehen im Archiv.
 async function rounds(pg) {
   const list = await api('rounds');
   if (pg !== page) return;
-  draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Neues Turnier anlegen</a></p>${list.map(roundCard).join('') || '<p>Noch keine Turniere.</p>'}`);
+  const open = list.filter(r => r.state !== 'done'), closed = list.length - open.length;
+  draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Neues Turnier anlegen</a> <a class="btn sec" href="#/archiv">${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'} (${closed})</a></p>${open.map(roundCard).join('') || '<p>Keine laufenden Turniere.</p>'}`);
+}
+
+// Archiv: Administrator sieht alle abgeschlossenen Turniere, Organisatoren nur ihre eigenen (inkl. 2. Organisator)
+async function archive(pg) {
+  const list = (await api('rounds')).filter(r => r.state === 'done');
+  if (pg !== page) return;
+  draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(roundCard).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
 }
 
 // Macht aus dem gewählten Bild ein kleines PNG und liest die Farben aus. Helle Logos mit durchsichtigem Grund bekommen einen dunklen Hintergrund.
