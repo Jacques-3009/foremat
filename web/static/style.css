@@ -305,5 +305,7 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 .scard .out{border-left:2px solid var(--accent);border-right:2px solid var(--accent)}
 .scard td.in{background:var(--sand);font-weight:700}
 .scard th.in{background:var(--accent)}
-.scard .ticks{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-bottom:2px}
-.scard .ticks i{display:block;width:14px;height:2px;background:var(--navy)}
+.scard .ticks{display:inline-flex;gap:2px;align-items:flex-end;vertical-align:super;margin-left:2px;font-size:0}
+.scard .ticks i{display:inline-block;width:2px;height:9px;background:var(--navy)}
+.scard .vg td{font-size:.9em}
+.scard .sirow td{font-size:.9em;opacity:.8}

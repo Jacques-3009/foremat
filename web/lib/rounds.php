@@ -1149,7 +1149,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         $rd['groups'] = $groups['map'];
         $out['groups'] = $groups['labels'];
     }
-    if ($who && $who['player']) $out['me'] = $who['player']['id']; // eigene Spieler-ID, für die Vorgabe-Striche in der Par-Zeile
+    if ($who && $who['player']) $out['me'] = $who['player']['id']; // eigene Spieler-ID, für die Vorgabe-Striche im Einzelmatch
     if ($fi !== null) $out += ['invite' => array_column($days, 'invite', 'id')[root_id($r)], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
     if ($cm = cup_map($days)) $rd['cup'] = $cm;
     $board = board($rd, $units, $scores, $stats);
