@@ -215,7 +215,7 @@ function nav() {
   $('.brand').title = cur ? 'Zur Turnierseite: ' + cur.name : '';
   const here = cur && ['turnier', 'bearbeiten', 'tag', 'kaderliste', 'startliste', 'druck'].some(x => h === `#/${x}/${cur.id}`);
   const home = cur ? `<a class="home${here ? ' on' : ''}" href="#/turnier/${esc(cur.id)}" title="Zur Turnierseite: ${esc(cur.name)}"${here ? ' aria-current="page"' : ''}><span aria-hidden="true">⌂</span> ${esc(short(cur.name))}</a>` : '';
-  $('#nav').innerHTML = home + (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', ...(cur ? [] : ['#/turnier', '#/bearbeiten', '#/tag'])) + link('#/neu', 'Neues Turnier') +
+  $('#nav').innerHTML = home + (me.role === 'admin' ? link('#/admin', 'Admin') : '') + link('#/turniere', 'Turniere', ...(cur ? [] : ['#/turnier', '#/bearbeiten', '#/tag'])) + link('#/neu', 'Turnier / Runde') +
     (me.role === 'admin' ? link('#/plaetze', 'Golfplätze', '#/platz') : link('#/konto', 'Konto')) + (view() ? '<button data-act="viewEnd">Vorschau beenden</button>' : '<button data-act="logout">Abmelden</button>');
   $('#nav').hidden = !me.role;
   // Hinweisband während der Vorschau

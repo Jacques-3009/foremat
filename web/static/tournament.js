@@ -13,7 +13,7 @@ async function rounds(pg) {
   const list = await api('rounds');
   if (pg !== page) return;
   const open = list.filter(r => r.state !== 'done'), closed = list.length - open.length;
-  draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Neues Turnier anlegen</a> <a class="btn sec" href="#/archiv">${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'} (${closed})</a></p>${open.map(roundCard).join('') || '<p>Keine laufenden Turniere.</p>'}`);
+  draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Turnier oder eigene Runde anlegen</a> <a class="btn sec" href="#/archiv">${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'} (${closed})</a></p>${open.map(roundCard).join('') || '<p>Keine laufenden Turniere.</p>'}`);
 }
 
 // Archiv: Administrator sieht alle abgeschlossenen Turniere, Organisatoren nur ihre eigenen (inkl. 2. Organisator)
@@ -129,7 +129,7 @@ async function roundForm(pg, id, add = false) {
   function show() {
     const has = (...k) => S.days.some(d => k.includes(d.format)) || old?.days.some(d => k.includes(d.formatBase)), net = has('both', 'stableford'), gross = has('both', 'brutto');
     const joint = (key, title) => `<label>${title}: Damen und Herren<select data-change="joint" data-k="${key}">${opt('', 'getrennt werten', S[key] ? '1' : '')}${opt('1', 'gemeinsam werten (Gesamt)', S[key] ? '1' : '')}</select></label>`;
-    draw(`<h1>${add ? 'Turniertag hinzufügen' : edit ? 'Turnier bearbeiten' : 'Neues Turnier'}</h1>
+    draw(`<h1>${add ? 'Turniertag hinzufügen' : edit ? 'Turnier bearbeiten' : 'Turnier oder eigene Runde anlegen'}</h1>
     ${edit && old.state !== 'draft' ? '<div class="note">Dieser Tag hat schon begonnen. Beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Foursome, Greensome) gehen eingetragene Scores nicht mit.</div>' : ''}
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
@@ -154,7 +154,7 @@ async function roundForm(pg, id, add = false) {
   // Flight gegen Flight: nur sinnvoll, wenn mindestens ein Tag eine Team- oder Zweierform ohne Lochspiel hat
   const flightOk = () => S.days.some(d => entryOf(d).cat === 'team' && !['match', 'fun', 'skins'].includes(F[d.format].kind) && d.scoring !== 'match' && !(d.scoring === 'holes' && d.teamSize >= 3));
   const cupBox = () => `<h3 style="margin-top:20px">Teamwertung</h3><div class="grid small"><label>Teams<select data-change="teamCup">${opt(0, 'keine Teamwertung', S.flightCup ? 'f' : S.teamCup)}${opt(2, '2 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${opt(3, '3 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${flightOk() || S.flightCup ? opt('f', 'Flight gegen Flight: jeder Flight ist ein Team', S.flightCup ? 'f' : S.teamCup) : ''}</select></label>
-    <label>Einzelmatch<select data-change="einzel">${opt(0, 'kein Einzelmatch', S.einzel ? 1 : 0)}${opt(1, 'Brutto + Netto mit Putts, Bunker und Strafen', S.einzel ? 1 : 0)}</select></label>
+    <label>Einzelmatch<select data-change="einzel">${opt(0, 'Nein', S.einzel ? 1 : 0)}${opt(1, 'Ja', S.einzel ? 1 : 0)}</select></label>
     ${S.flightCup ? `<label>Ergebnis eines Flights<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>` : ''}
     ${S.teamCup ? `<label>Ergebnis eines Teams<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>
     ${Array.from({ length: S.teamCup }, (_, i) => `<label>${i + 1}. Team<select data-change="teamColor" data-i="${i}">${TEAMCOL.map(([k, n]) => opt(k, 'Team ' + n, S.teamColors[i])).join('')}</select></label>`).join('')}` : ''}</div>
