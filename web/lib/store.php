@@ -65,6 +65,7 @@ function db(): PDO
     if ($schema < 10) upgrade_10($db);
     if ($schema < 11) upgrade_11($db);
     if ($schema < 12) upgrade_12($db);
+    if ($schema < 13) upgrade_13($db);
     return $db;
 }
 
@@ -217,6 +218,19 @@ function upgrade_10(PDO $db): void
 }
 
 /* Version 11: pending = 1, wenn der Organisator nur den Namen eingetragen hat; HCPI und Wertung ergänzt der Spieler bei seiner Anmeldung */
+/* Version 13: Einzelmatch-Statistik je Loch (Putts, Bunkerschläge, Strafschläge), freiwillig */
+function upgrade_13(PDO $db): void
+{
+    foreach (['putts', 'bunker', 'pen'] as $c) {
+        try {
+            $db->exec("ALTER TABLE foremat_scores ADD COLUMN $c SMALLINT");
+        } catch (PDOException $e) {
+            if (!preg_match('/duplicate column/i', $e->getMessage())) throw $e;
+        }
+    }
+    $db->exec("UPDATE foremat_meta SET v='13' WHERE k='schema'");
+}
+
 /* Version 12: Zeitpunkt, zu dem ein Spieler seine Einladung zum ersten Mal geöffnet hat */
 function upgrade_12(PDO $db): void
 {

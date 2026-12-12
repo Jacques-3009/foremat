@@ -79,8 +79,10 @@ function live(code, pg, mode) {
     ${classes.map(([title, rows, won = !st.single ? new Map() : side === 'netto' ? medals(rows) : gold(rows)]) => `${title ? `<h2 class="cls">${title}</h2>` : ''}<table class="rank"><tr><th>Pl.</th><th>Name</th><th class="n">Löcher</th>${stroke ? '<th class="n">zu Par</th>' : ''}<th class="n">${b.label || (stroke ? 'Schläge' : sk ? 'Skins' : 'Punkte')}</th></tr>
     ${rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medalIcon(won.get(r))}${st.cards?.[r.flight - 1] === 'confirmed' ? ' <span class="okmark" title="Ergebnis bestätigt" aria-label="Ergebnis bestätigt">✓</span>' : ''}<br><small class="mute">Flight ${r.flight}${st.gross ? '' : `, Vorgabe ${esc(r.ph)}`}</small></td><td class="n">${thru(r.thru)}</td>
       ${stroke ? `<td class="n">${r.nr || !r.thru ? '–' : parMark(r.toPar)}</td>` : ''}<td class="n big">${r.show !== undefined ? esc(r.show) : r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</td></tr>`).join('')}</table>`).join('')}
-    ${b.note ? `<p class="mute">${esc(b.note)}</p>` : ''}${partTables(b.parts, stroke, st.cupNames, st.played.length / 2)}${sk ? skinLog(b[side]) : ''}${cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung')}${cupBoard(st.flightCup, st.finished, st.days ? `Flight gegen Flight, Tag ${st.nr}` : 'Flight gegen Flight')}`;
+    ${b.note ? `<p class="mute">${esc(b.note)}</p>` : ''}${statTable(b.stats)}${partTables(b.parts, stroke, st.cupNames, st.played.length / 2)}${sk ? skinLog(b[side]) : ''}${cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung')}${cupBoard(st.flightCup, st.finished, st.days ? `Flight gegen Flight, Tag ${st.nr}` : 'Flight gegen Flight')}`;
   }
+  // Einzelmatch: Putts, Bunkerschläge, Strafschläge für dieses Loch. Freiwillig, nach Bestätigung nur der Organisator.
+  const statBox = () => !st.einzel ? '' : `<div class="card stats"><h3>Statistik Loch ${hole + 1} <small class="mute">freiwillig</small></h3>${st.units.map(u => { const s = u.stats?.[hole] || {}; return `<div class="statrow"><strong>${esc(u.name)}</strong>${[['putts', 'Putts'], ['bunker', 'Bunker'], ['pen', 'Straf']].map(([k, l]) => `<label>${l}<input type="number" min="0" max="20" inputmode="numeric" value="${s[k] ?? ''}" data-change="stat" data-u="${esc(u.id)}" data-k="${k}" ${closed() && !fixing() ? 'disabled' : ''}></label>`).join('')}</div>`; }).join('')}</div>`;
   const skinLog = s => `<h2>Skins je Loch</h2>${s.pot ? `<p>Im Topf: <strong>${s.pot}</strong></p>` : ''}
     <table>${s.log.map(l => `<tr><td>Loch ${l.hole}</td><td>${l.name ? esc(l.name) : '<span class="mute">geteilt, wandert weiter</span>'}</td><td class="n">${l.name ? l.skins : ''}</td></tr>`).join('')
       || '<tr><td>Ein Skin wird vergeben, sobald alle das Loch eingetragen haben.</td></tr>'}</table>`;
@@ -101,7 +103,7 @@ function live(code, pg, mode) {
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
       <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${teeLabel(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
-    ${giveBox()}${st.units.map(u => {
+    ${giveBox()}${statBox()}${st.units.map(u => {
       const v = val(u, hole), s = u.shots[i], name = esc(u.name);
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
@@ -183,6 +185,11 @@ function live(code, pg, mode) {
       const box = el.closest('.give');
       take(await api(`live/${code}/give`, { method: 'POST', body: { match: +el.dataset.k, to: +box.querySelector('[name=to]').value, n: +box.querySelector('[name=n]').value }, player: player() }));
       if (pg === page) show();
+    },
+    stat: el => { // Einzelmatch: alle drei Werte dieses Spielers für das aktuelle Loch mitschicken, sonst würden die anderen gelöscht
+      const item = { unit: el.dataset.u, hole };
+      el.closest('.statrow').querySelectorAll('input').forEach(i => { item[i.dataset.k] = i.value.trim() === '' ? null : +i.value; });
+      return api(`live/${code}/stats`, { method: 'POST', body: { items: [item] }, player: player() }).then(d => { take(d); if (pg === page) show(); }, e => { toast(e.message); if (pg === page) show(); });
     },
     x: b => { const u = unit(b); set(u, hole, st.points ? closed() ? 0 : null : val(u, hole) === null || closed() ? 0 : null); }, // ein gespeichertes Ergebnis behält keine Lücken
   });

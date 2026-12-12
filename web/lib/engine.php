@@ -279,7 +279,7 @@ function tie_values(string $mode, array $values, array $sis): array
 /* mixed: Brutto als Zählspiel (reine Schlagzahl), Netto nach Stableford-Punkten */
 function scoring_of(array $rd, bool $net = true): string
 {
-    if ($rd['scoring'] === 'mixed') return $net ? 'stableford' : 'stroke';
+    if ($rd['scoring'] === 'mixed') return $net || !empty($rd['einzel']) ? 'stableford' : 'stroke'; // Einzelmatch: Brutto zählt in Punkten
     $s = FORMATS[$rd['format']]['scoring'];
     return is_array($s) ? $rd['scoring'] : $s;
 }
@@ -693,7 +693,20 @@ function fun_board(array $rd, array $units, array $scores): array
     };
 }
 
-function board(array $rd, array $units, array $scores): array
+/* Einzelmatch: Putts, Bunkerschläge und Strafschläge je Spieler, nur eingetragene Werte */
+function stat_rows(array $units, array $stats): array
+{
+    return array_map(function ($u) use ($stats) {
+        $t = ['putts' => 0, 'bunker' => 0, 'pen' => 0, 'holes' => 0];
+        foreach ($stats[$u['id']] ?? [] as $s) {
+            $t['holes']++;
+            foreach (['putts', 'bunker', 'pen'] as $k) $t[$k] += $s[$k] ?? 0;
+        }
+        return ['name' => $u['name'], 'flight' => $u['flight'] + 1] + $t;
+    }, $units);
+}
+
+function board(array $rd, array $units, array $scores, array $stats = []): array
 {
     $kind = kind_of($rd);
     if ($kind === 'fun') return fun_board($rd, $units, $scores);
@@ -702,5 +715,6 @@ function board(array $rd, array $units, array $scores): array
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';
     return ['type' => $kind === 'skins' ? 'skins' : scoring_of($rd), 'netto' => $f($rd, $units, $scores, true), 'brutto' => $f($rd, $units, $scores, false)]
-        + ($rd['scoring'] === 'mixed' ? ['grossType' => 'stroke'] : []);
+        + ($rd['scoring'] === 'mixed' ? ['grossType' => scoring_of($rd, false)] : [])
+        + (!empty($rd['einzel']) ? ['stats' => stat_rows($units, $stats)] : []);
 }

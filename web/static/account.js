@@ -64,14 +64,34 @@ function newPassword(_, token) {
   draw(`<h1>Neues Passwort</h1><form data-submit="go" class="card narrow">${passField('Neues Passwort (mindestens 8 Zeichen)', 'password', true)}<button>Passwort speichern</button></form>`);
   acts.go = submit(async f => { await post('reset', { token, password: f.password.value }); toast('Passwort gespeichert. Bitte melde dich an.'); go('#/anmelden'); });
 }
+// Einzelmatch-Ergebnisse aus allen Turnieren, bei denen die E-Mail-Adresse im Kader steht
+const EICON = { platz: '📍', r18: '🏌️', r9: '🌗', brutto: '🎯', netto: '🏅', putts: '⛳', bunker: '🏖️', straf: '⚠️' };
+// Einzelmatch-Ergebnisse, gruppiert nach Golfplatz: Anzahl 18- und 9-Loch-Runden, je Runde Brutto, Netto, Putts, Bunker, Strafen
+const einzelAccount = rows => {
+  const courses = new Map();
+  rows.forEach(r => { const k = r.course.id; if (!courses.has(k)) courses.set(k, { ...r.course, rounds: [] }); courses.get(k).rounds.push(r); });
+  const sum = (list, k) => list.reduce((a, r) => a + (r[k] || 0), 0);
+  const block = c => {
+    const n9 = c.rounds.filter(r => r.nine).length, n18 = c.rounds.length - n9;
+    const stat = (r, k) => r.statHoles ? r[k] : '–';
+    return `<div class="card"><h3>${EICON.platz} ${esc(c.name)}${c.country ? ` <small class="mute">${esc(c.country)}</small>` : ''}</h3>
+      <p>${EICON.r18} ${n18} × 18 Loch &nbsp; ${EICON.r9} ${n9} × 9 Loch</p><div class="scroll"><table class="rank">
+      <tr><th>Datum</th><th>Turnier</th><th class="n">Loch</th><th class="n">${EICON.brutto} Brutto</th><th class="n">${EICON.netto} Netto</th><th class="n">${EICON.putts} Putts</th><th class="n">${EICON.bunker} Bunker</th><th class="n">${EICON.straf} Straf</th></tr>
+      ${c.rounds.map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.round)}</td><td class="n">${r.nine ? EICON.r9 + ' 9' : EICON.r18 + ' 18'}</td><td class="n">${r.brutto}</td><td class="n">${r.netto}</td><td class="n">${stat(r, 'putts')}</td><td class="n">${stat(r, 'bunker')}</td><td class="n">${stat(r, 'pen')}</td></tr>`).join('')}
+      <tr><th colspan="3">Summe</th><th class="n">${sum(c.rounds, 'brutto')}</th><th class="n">${sum(c.rounds, 'netto')}</th><th class="n">${sum(c.rounds, 'putts')}</th><th class="n">${sum(c.rounds, 'bunker')}</th><th class="n">${sum(c.rounds, 'pen')}</th></tr></table></div></div>`;
+  };
+  return `<h2>Meine Golfplätze</h2><p class="mute">Einzelmatch-Ergebnisse, bleiben gespeichert, solange das Turnier besteht. Brutto und Netto in Stableford-Punkten.</p>${[...courses.values()].map(block).join('')}`;
+};
 function account() {
   if (me.role !== 'org') return home();
   draw(`<h1>Mein Konto</h1><p>${esc(me.name)}, ${esc(me.email)}</p><div class="card sand"><h3>Profilbild</h3><div class="host">${me.photo ? photoImg(me.photo, 'large') : ''}<span>Dein Bild erscheint mit deinem Namen auf der Einladung und in der Rangliste aller deiner Turniere. Jeder mit dem Link kann es sehen. Nimm nur Bilder, die du verwenden darfst.</span></div>
   <div class="row" style="margin-top:12px"><label>${me.photo ? 'Anderes Bild wählen' : 'Bild wählen (freiwillig)'}<input type="file" accept="image/*" data-change="photo"></label>${me.photo ? '<button class="del" data-act="noPhoto">Bild entfernen</button>' : ''}</div></div>
+  <div id="einzel"></div>
   <form data-submit="profile" class="card"><h3>Meine Angaben</h3><div class="grid">${nameFields(me.profile)}<label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile.hi)}"></label><label>Wertung<select name="gender">${opt('', 'Bitte wählen', me.profile.gender || '')}${opt('M', 'Herren', me.profile.gender)}${opt('W', 'Damen', me.profile.gender)}</select></label><label>Golfclub oder Firma (freiwillig)<input name="club" autocomplete="organization" maxlength="80" value="${esc(me.profile.club)}"></label><label>Telefon (freiwillig)<input name="phone" type="tel" autocomplete="tel" maxlength="30" value="${esc(me.profile.phone)}"></label>
   <label>Ich organisiere als (freiwillig)<select name="kind">${Object.entries(KIND).map(([k, t]) => opt(k, t, me.profile.kind)).join('')}</select></label></div><p class="mute" style="margin-top:10px">Du stehst in deinen Turnieren automatisch an erster Stelle im Kader. Ein neuer HCPI gilt für alle Turniere, die noch nicht gestartet sind. Club, Telefon und Art sieht nur der Admin.${privacy()}</p>${adsField(me.profile.ads)}<button>Angaben speichern</button></form><div class="grid"><form data-submit="pw" class="card"><h3>Passwort ändern</h3>${passField('Bisheriges Passwort', 'password')}${passField('Neues Passwort', 'neu', true)}<button>Passwort ändern</button></form>
   <form data-submit="del" class="card"><h3>Konto löschen</h3><p>Löscht dein Konto und alle deine Turniere mit Kader und Scores endgültig.</p>${passField('Passwort', 'password')}<button class="del">Konto löschen</button></form></div>`);
   const photo = async png => { try { me.photo = (await post('photo', { png })).photo; account(); toast(png ? 'Profilbild gespeichert.' : 'Profilbild entfernt.'); } catch (e) { toast(e.message); } };
+  api('einzel').then(d => { const el = document.getElementById('einzel'); if (el && d.rounds.length) el.innerHTML = einzelAccount(d.rounds); }).catch(() => {}); // Einzelmatch-Statistik über alle Turniere, bei denen die E-Mail-Adresse im Kader steht
   acts.photo = async el => { try { if (el.files[0]) await photo(await readPhoto(el.files[0])); } catch (e) { toast(e.message); } };
   acts.noPhoto = () => photo(null);
   acts.profile = submit(async f => { const e = f.elements; me.profile = await post('profile', { last: e.last.value, first: e.first.value, ...(e.hi.value.trim() || e.gender.value ? { hi: num(e.hi.value) ?? '', gender: e.gender.value } : {}), club: e.club.value, phone: e.phone.value, kind: e.kind.value, ads: e.ads.checked }); me.name = me.profile.name; account(); toast('Angaben gespeichert.'); });

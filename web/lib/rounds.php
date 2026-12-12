@@ -164,12 +164,18 @@ function settings(array $d, ?array $old = null): array
     $course = get_course($cid) ?? ($old && $old['course']['id'] === $cid ? $old['course'] : fail(422, 'Bitte einen Golfplatz wählen.'));
     if (!preg_match('/^\d{4}-\d\d-\d\d$/D', is_string($d['date'] ?? null) ? $d['date'] : '')) fail(422, FIELD . 'Datum');
     $rd = ['name' => text($d['name'] ?? null, 100, 'Name des Turniers'), 'date' => $d['date'], 'format' => $format,
-        'scoring' => is_array($fmt['scoring'] ?? null) ? choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise') : 'stableford',
+        'scoring' => is_array($fmt['scoring'] ?? null) ? (!empty($d['einzel']) ? 'mixed' : choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise')) : 'stableford',
         'teamSize' => isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
         'course' => $course, 'flights' => $old['flights'] ?? [], 'started' => $old['started'] ?? false, 'finished' => $old['finished'] ?? false, 'logo' => $old['logo'] ?? null, 'icon' => $old['icon'] ?? null, 'theme' => $old['theme'] ?? null,
         'hostOut' => $old['hostOut'] ?? false, // Organisator steht im Kader, spielt aber nicht mit
         'netClasses' => (bool)($d['netClasses'] ?? $old['netClasses'] ?? false)];
+    // Einzelmatch: Brutto + Netto mit Brutto in Punkten, zusätzlich Putts, Bunker und Strafen je Loch
+    $rd['einzel'] = (bool)($d['einzel'] ?? $old['einzel'] ?? false);
+    if ($rd['einzel']) {
+        if ($format !== 'both') fail(422, 'Einzelmatch gibt es nur mit der Spielform Brutto + Netto.');
+        $rd['scoring'] = 'mixed';
+    }
     if (!empty($e['custom'])) $rd += ['variant' => $e['key'], 'formatName' => $e['name'], 'formatInfo' => $e['info']];
     elseif ($old && $key === $was && isset($old['variant'])) $rd += array_intersect_key($old, ['variant' => 1, 'formatName' => 1, 'formatInfo' => 1]); // gelöschte eigene Spielform bleibt im Turnier
     $rd['netJoint'] = (bool)($d['netJoint'] ?? $old['netJoint'] ?? $rd['netClasses']); // Damen und Herren gemeinsam in der Netto-Wertung
@@ -227,7 +233,7 @@ function clock(mixed $v): ?string
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $me = need_user();
     $old = null;
@@ -261,7 +267,7 @@ function add_day(string $id, array $d): never
         $root = my_round(root_id(my_round($id)), true);
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
-        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1]);
+        $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
         $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -276,7 +282,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -1130,6 +1136,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if (!$rd['started']) return $out + ['starts' => array_map(fn($i) => start_of($rd, $i), array_keys($rd['flights'])), 'lineup' => array_map(fn($f) => array_map(display_name(...), $f['players']), $rd['flights'])];
     $units = build_units($rd);
     $scores = load_scores($id);
+    $stats = !empty($rd['einzel']) ? load_stats($id) : [];
     foreach ($units as $u) {
         if ($u['flight'] === $fi) $out['units'][] = ['id' => $u['id'], 'name' => $u['name'], 'ph' => fmt_hcp($u['ph']), 'tee' => $u['teeName'], 'shots' => $u['shots'], 'lengths' => $u['lengths'], 'scores' => (object)($scores[$u['id']] ?? [])];
     }
@@ -1144,7 +1151,12 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     }
     if ($fi !== null) $out += ['invite' => array_column($days, 'invite', 'id')[root_id($r)], 'user' => $user, 'card' => card_view($cards[$fi], $who) + ['complete' => card_complete($rd, $units, $scores, $fi)]];
     if ($cm = cup_map($days)) $rd['cup'] = $cm;
-    $board = board($rd, $units, $scores);
+    $board = board($rd, $units, $scores, $stats);
+    if (!empty($rd['einzel'])) { // Einzelmatch: Statistik je Spieler auf der Scorekarte
+        $out['einzel'] = true;
+        foreach ($out['units'] as &$x) $x['stats'] = (object)($stats[$x['id']] ?? []);
+        unset($x);
+    }
     if (!empty($days[0]['rd']['teamCup']) && in_array(kind_of($rd), ['match', 'aggregate'], true)) { // Ryder Cup: Partien in den Teamfarben
         $map = cup_map($days) ?? [];
         $names = cup_names($days[0]['rd']);
@@ -1284,6 +1296,7 @@ function totals(array $days): array
     }
     if ($f = flight_total($days)) $out['flightCup'] = $f;
     if ($e = eclectic($days, load_scores(...))) $out['eclectic'] = $e;
+    if (!empty($days[0]['rd']['einzel'])) $out['einzel'] = total_einzel($days);
     if ($out['netto']) $out['netto']['rows'] = skip_gross_winners($out['netto']['rows'], $out['noDouble'] && $out['brutto'] ? $out['brutto']['rows'] : []);
     if ($out['brutto']) $out['brutto']['rows'] = skip_gross_winners($out['brutto']['rows'], []);
     return $out;
@@ -1378,6 +1391,105 @@ function load_scores(string $id): array
     $scores = [];
     foreach (rows('SELECT unit,hole,strokes FROM foremat_scores WHERE round_id=? AND strokes IS NOT NULL', [$id]) as $s) $scores[$s['unit']][(int)$s['hole']] = (int)$s['strokes'];
     return $scores;
+}
+
+/* Einzelmatch: Putts, Bunkerschläge, Strafschläge je Spieler und Loch (nur eingetragene Werte) */
+function load_stats(string $id): array
+{
+    $stats = [];
+    foreach (rows('SELECT unit,hole,putts,bunker,pen FROM foremat_scores WHERE round_id=? AND (putts IS NOT NULL OR bunker IS NOT NULL OR pen IS NOT NULL)', [$id]) as $s) {
+        $stats[$s['unit']][(int)$s['hole']] = array_map(fn($v) => (int)$v, array_filter(['putts' => $s['putts'], 'bunker' => $s['bunker'], 'pen' => $s['pen']], fn($v) => $v !== null));
+    }
+    return $stats;
+}
+
+/* Einzelmatch: Statistik eintragen. Freiwillig, je Loch gespielt; nach Bestätigung des Flights nur noch der Organisator */
+function set_stats(string $code, array $d): array
+{
+    [$id, $flight] = resolve($code);
+    if (!$flight) fail(403, 'Mit diesem Code kannst du nur zuschauen.');
+    tx(function () use ($id, $flight, $d) {
+        $r = get_round($id);
+        $rd = $r['rd'];
+        if (empty($rd['einzel'])) fail(409, 'Dieses Turnier ist kein Einzelmatch.');
+        if (!$rd['started']) fail(409, 'Das Turnier ist noch nicht gestartet.');
+        if ($rd['finished']) fail(409, 'Das Turnier ist beendet.');
+        $fi = flight_index($rd, $flight);
+        $units = build_units($rd);
+        $card = cards($r, $units)[$fi];
+        if ($card && !scorer($r, $fi)['org']) fail(409, 'Das Ergebnis ist schon bestätigt. Die Statistik kann nur der Organisator ändern.');
+        $allowed = array_column(array_filter($units, fn($u) => $u['flight'] === $fi), 'id');
+        $played = played_holes($rd);
+        $labels = ['putts' => 'Putts', 'bunker' => 'Bunkerschläge', 'pen' => 'Strafschläge'];
+        foreach (items($d['items'] ?? null, 1, 200, 'Statistik') as $s) {
+            if (!in_array($s['unit'] ?? null, $allowed, true) || !in_array($s['hole'] ?? null, $played, true)) continue;
+            $vals = [];
+            foreach ($labels as $k => $label) $vals[$k] = isset($s[$k]) ? (int)number($s[$k], 0, 20, $label) : null;
+            $key = ['round_id' => $id, 'unit' => $s['unit'], 'hole' => $s['hole']];
+            if (row('SELECT ts FROM foremat_scores WHERE round_id=? AND unit=? AND hole=?' . for_update(), array_values($key))) {
+                run('UPDATE foremat_scores SET putts=?, bunker=?, pen=? WHERE round_id=? AND unit=? AND hole=?', [...array_values($vals), ...array_values($key)]);
+            } else {
+                put('foremat_scores', $key, $vals + ['strokes' => null, 'ts' => 0.0]); // Statistik vor dem Schlagergebnis
+            }
+        }
+        run('UPDATE foremat_rounds SET version=version+1 WHERE id=?', [$id]);
+    });
+    return live_state($id, $flight);
+}
+
+/* Einzelmatch-Gesamtwertung über alle Tage: Brutto- und Netto-Punkte (Stableford) plus Statistik je Spieler */
+function total_einzel(array $days): array
+{
+    $t = [];
+    foreach ($days as $d) {
+        $rd = $d['rd'];
+        if (empty($rd['einzel'])) continue;
+        $units = build_units($rd);
+        $scores = load_scores($d['id']);
+        $stats = stat_rows($units, load_stats($d['id']));
+        foreach ($units as $i => $u) {
+            $g = ranking($rd, [$u], $scores, false, true)[0] ?? null;
+            $n = ranking($rd, [$u], $scores, true, true)[0] ?? null;
+            $row = &$t[$u['key']];
+            $row ??= ['name' => $u['name'], 'key' => $u['key'], 'days' => 0, 'brutto' => 0, 'netto' => 0, 'putts' => 0, 'bunker' => 0, 'pen' => 0, 'holes' => 0];
+            $row['days']++;
+            $row['brutto'] += $g['points'] ?? 0;
+            $row['netto'] += $n['points'] ?? 0;
+            foreach (['putts', 'bunker', 'pen', 'holes'] as $k) $row[$k] += $stats[$i][$k];
+            unset($row);
+        }
+    }
+    usort($t, fn($a, $b) => $b['netto'] <=> $a['netto'] ?: strcmp($a['name'], $b['name']));
+    return array_values($t);
+}
+
+/* Konto: alle Einzelmatch-Ergebnisse, bei denen die E-Mail-Adresse im Kader steht. Bleiben erhalten, solange das Turnier besteht. */
+function my_einzel(string $email): array
+{
+    $out = [];
+    foreach (rows('SELECT DISTINCT s.round_id, s.id FROM foremat_squad s WHERE LOWER(s.email)=?', [strtolower($email)]) as $s) {
+        $r = get_round($s['round_id']);
+        $rd = $r['rd'];
+        if (empty($rd['einzel']) || !$rd['started']) continue;
+        $units = build_units($rd);
+        $unit = current(array_filter($units, fn($u) => in_array($s['id'], $u['ids'], true)));
+        if (!$unit) continue;
+        $scores = load_scores($s['round_id']);
+        $st = stat_rows([$unit], load_stats($s['round_id']))[0];
+        $g = ranking($rd, [$unit], $scores, false, true)[0] ?? ['points' => 0, 'thru' => 0];
+        $n = ranking($rd, [$unit], $scores, true, true)[0] ?? ['points' => 0];
+        $out[] = ['round' => $rd['name'], 'date' => $rd['date'], 'course' => ['id' => $rd['course']['id'], 'name' => $rd['course']['name'], 'country' => $rd['course']['country'] ?? ''],
+            'nine' => count(played_holes($rd)) <= 9, 'holes' => $g['thru'], 'brutto' => $g['points'], 'netto' => $n['points'],
+            'putts' => $st['putts'], 'bunker' => $st['bunker'], 'pen' => $st['pen'], 'statHoles' => $st['holes']];
+    }
+    usort($out, fn($a, $b) => strcmp($a['date'], $b['date']));
+    return $out;
+}
+
+function einzel_me(): never
+{
+    $me = need_user();
+    out(['rounds' => my_einzel($me['email'])]);
 }
 
 /* do: save, confirm, override (Organisator bestätigt), reopen */

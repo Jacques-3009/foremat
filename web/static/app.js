@@ -475,3 +475,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.o
 addEventListener('hashchange', route);
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();
+
+// Einzelmatch: Tabellen für Statistik (Putts, Bunker, Strafen) und Gesamtwertung. Nur eingetragene Werte, sonst „–“.
+const statTable = rows => !rows?.length ? '' : `<h2>Statistik</h2><table class="rank"><tr><th>Name</th><th class="n">Löcher</th><th class="n">Putts</th><th class="n">Bunker</th><th class="n">Straf</th></tr>${rows.map(r => `<tr><td><strong>${esc(r.name)}</strong></td><td class="n">${r.holes}</td><td class="n">${r.holes ? r.putts : '–'}</td><td class="n">${r.holes ? r.bunker : '–'}</td><td class="n">${r.holes ? r.pen : '–'}</td></tr>`).join('')}</table>`;
+const einzelTable = rows => !rows?.length ? '' : `<h2>Einzelmatch</h2><p class="mute">Brutto in Stableford-Punkten (Par 2, Birdie 3, Bogey 1, schlechter 0), Netto nach Vorgabe.</p><table class="rank"><tr><th>Name</th><th class="n">Tage</th><th class="n">Brutto</th><th class="n">Netto</th><th class="n">Putts</th><th class="n">Bunker</th><th class="n">Straf</th></tr>${rows.map(r => `<tr><td><strong>${esc(r.name)}</strong></td><td class="n">${r.days}</td><td class="n big">${r.brutto}</td><td class="n big">${r.netto}</td><td class="n">${r.holes ? r.putts : '–'}</td><td class="n">${r.holes ? r.bunker : '–'}</td><td class="n">${r.holes ? r.pen : '–'}</td></tr>`).join('')}</table>`;

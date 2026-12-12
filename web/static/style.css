@@ -293,3 +293,9 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 .chip{display:inline-block;padding:0 .45em;border-radius:5px;background:var(--sd,var(--navy));color:var(--sdt,#fff);white-space:nowrap}.chip.as{background:var(--mute);color:#fff}
 .vs .side,.vs .big,.sdot,.chip,.rank td.sdcell{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rank td.big small{display:block;white-space:normal;font-size:13px;font-weight:400;line-height:1.3;max-width:9em;margin-left:auto}
+
+/* Einzelmatch: Statistik-Eingabe je Loch */
+.stats .statrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line, #ddd); }
+.stats .statrow strong { flex: 1 1 100%; }
+.stats .statrow label { display: flex; flex-direction: column; font-size: .85em; }
+.stats .statrow input { width: 4.5em; }
