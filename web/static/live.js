@@ -119,10 +119,37 @@ function live(code, pg, mode) {
   const counted = v => v === null ? 0 : st.points ? v : v === 0 ? MAX_SCORE : st.board?.type === 'stroke' || st.board?.grossType === 'stroke' ? Math.min(v, MAX_SCORE) : v;
   // Farbe und Form je Ergebnis: Kreise unter Par, Ecken über Par
   const mark = (v, par) => st.points ? '' : v === 0 ? 'str' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
-  const legend = `<p class="legend">${[['eagle', 'Eagle'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey und mehr'], ['str', 'gestrichen']].map(([k, t]) => `<span><i class="sc ${k}"></i>${t}</span>`).join('')}</p>`;
-  const card = () => sheet(), sheet = () => `<div class="scroll"><table class="scard"><tr><th>Loch</th><th class="n">Par</th>${st.units.map(u => `<th class="n">${esc(u.name)}</th>`).join('')}</tr>
-    ${st.played.map(h => `<tr><td>${h + 1}</td><td class="n">${st.course.holes[h].par}</td>${st.units.map(u => { const v = val(u, h); return `<td class="n">${v === null ? '' : `<span class="sc ${mark(v, st.course.holes[h].par)}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`}</td>`; }).join('')}</tr>`).join('')}
-    <tr class="sum"><td><strong>Summe</strong></td><td class="n">${st.played.reduce((s, h) => s + st.course.holes[h].par, 0)}</td>${st.units.map(u => `<td class="n"><strong>${st.played.reduce((s, h) => s + counted(val(u, h)), 0) || ''}</strong></td>`).join('')}</tr></table></div>${st.points ? '' : legend}`;
+  // Legende mit Anzahl je Ergebnisart, über alle Spieler des Flights
+  const legend = () => {
+    const n = { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, str: 0 };
+    st.units.forEach(u => st.played.forEach(h => { const v = val(u, h); if (v !== null) n[mark(v, st.course.holes[h].par)]++; }));
+    return `<p class="legend">${[['eagle', 'Eagle'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey und mehr'], ['str', 'gestrichen']].map(([k, t]) => `<span><i class="sc ${k} lg"><b>${n[k]}</b></i>${t}</span>`).join('')}</p>`;
+  };
+  // Scorekarte quer: Löcher als Spalten, je Spieler eine Zeile. Spart Höhe auf dem Handy, Tabelle scrollt seitlich.
+  // Stableford-Punkte eines Loches: brutto ohne Vorgabe, netto mit den Vorgabeschlägen dieses Loches. Gestrichen = 0.
+  const pts = (u, h, net) => {
+    const v = val(u, h);
+    if (v === null) return null;
+    if (v === 0) return 0;
+    const shots = net ? (u.shots[st.played.indexOf(h)] || 0) : 0;
+    return Math.max(0, st.course.holes[h].par + 2 - (v - shots));
+  };
+  const card = () => sheet(), sheet = () => {
+    const parOf = h => st.course.holes[h].par, n = st.played.length;
+    const split = n > 9 ? 9 : 0; // ab 10 Löchern: Out nach dem 9. Loch, am Ende In als Gesamtergebnis
+    // Vorgabe-Striche über dem Par: je Loch so viele, wie der eigene Spieler dort Schläge bekommt
+    const mine = st.units.find(u => u.id === st.me);
+    const ticks = h => { const k = mine ? mine.shots[st.played.indexOf(h)] : 0; return k > 0 ? `<span class="ticks">${'<i></i>'.repeat(k)}</span>` : ''; };
+    const cells = (cell, sumOf) => st.played.slice(0, split || n).map(h => `<td class="n">${cell(h)}</td>`).join('')
+      + (split ? `<td class="n out"><strong>${sumOf(st.played.slice(0, split)) || ''}</strong></td>` + st.played.slice(split).map(h => `<td class="n">${cell(h)}</td>`).join('') : '')
+      + `<td class="n${split ? ' in' : ''}"><strong>${sumOf(st.played) || ''}</strong></td>`;
+    const head = `<tr><th>Spieler</th>${st.played.slice(0, split || n).map(h => `<th class="n">${h + 1}</th>`).join('')}${split ? `<th class="n out">Out</th>${st.played.slice(split).map(h => `<th class="n">${h + 1}</th>`).join('')}` : ''}<th class="n${split ? ' in' : ''}">${split ? 'In' : 'Summe'}</th></tr>`;
+    const sum = (hs, f) => hs.reduce((s, h) => s + f(h), 0);
+    return `<div class="scroll"><table class="scard">${head}
+    <tr class="parrow"><td>Par</td>${cells(h => ticks(h) + parOf(h), hs => sum(hs, parOf))}</tr>
+    ${st.units.map(u => `<tr><td>${esc(u.name)}</td>${cells(h => { const v = val(u, h); return v === null ? '' : `<span class="sc ${mark(v, parOf(h))}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`; }, hs => sum(hs, h => counted(val(u, h))))}</tr>${st.einzel ? ['Brutto', 'Netto'].map((label, k) => `<tr class="pts"><td>${label}</td>${cells(h => pts(u, h, k === 1) ?? '', hs => sum(hs, h => pts(u, h, k === 1) ?? 0))}</tr>`).join('') : ''}${st.einzel ? `<tr class="putts"><td>Putts</td>${cells(h => u.stats?.[h]?.putts ?? '', hs => sum(hs, h => u.stats?.[h]?.putts ?? 0))}</tr>` : ''}`).join('')}
+    </table></div>${st.points ? '' : legend()}`;
+  };
 
   // Speichern und Bestätigen des Flight-Ergebnisses
   function result() {
