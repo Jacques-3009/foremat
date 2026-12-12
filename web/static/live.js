@@ -197,12 +197,13 @@ function live(code, pg, mode) {
     draw(`${title}${st.flight ? '' : hostLine(st.host)}
     ${st.finished ? `<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist beendet.${st.days ? ` <a href="#/gesamt/${st.code}">Zur Gesamtwertung</a>` : ''}</div>` : err ? `<div class="note">${esc(err)}</div>` : ''}
     ${st.flight ? `<div class="tabs">${[['entry', 'Eingabe'], ...(st.einzel ? [] : [['board', 'Rangliste']]), ['card', 'Scorekarte']].map(([k, t]) => `<button data-act="tab" data-v="${k}" data-key="t-${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>` : ''}
-    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry: () => (st.played.every(full) ? '' : card()) + entry(), board, card: () => card() + roundStats() }[tab]()}${tab === 'board' && st.board.type !== 'match' ? tieNote(st.tiebreak) : ''}${tab === 'board' ? reportLink(st.code) : ''}`);
+    ${done ? '<div class="result ok" role="status"><h3><span class="okmark">✓</span> Ergebnis erfolgreich geändert</h3></div>' : ''}${tab === 'board' ? '' : result()}${{ entry: () => (st.played.every(full) ? '' : card()) + entry(), board, card: () => `<div class="row between noprint" style="margin-bottom:8px"><h2 style="margin:0">Scorekarte</h2><button data-act="print">Scorekarte drucken</button></div><div id="printcard"><h2 class="ponly">${esc(st.name)}, ${esc(st.course.name)}</h2>${card()}${roundStats()}</div>` }[tab]()}${tab === 'board' && st.board.type !== 'match' ? tieNote(st.tiebreak) : ''}${tab === 'board' ? reportLink(st.code) : ''}`);
   }
 
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
   Object.assign(acts, {
     tab: b => { tab = b.dataset.v; show(); },
+    print: () => window.print(),
     net: b => { net = b.dataset.v; show(); },
     hole: b => { if (touched(hole)) fill(hole); hole = +b.dataset.h; show(); }, // nur blättern trägt nichts ein
     next: () => {
