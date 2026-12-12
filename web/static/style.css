@@ -311,3 +311,4 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 .scard .sirow td{font-size:.9em;opacity:.8}
 .ponly{display:none}
 @media print{.ponly{display:block!important;font-size:14pt}#printcard{position:absolute;left:0;top:0;width:100%}#printcard,#printcard *{visibility:visible}body *{visibility:hidden}@page{size:A4 landscape;margin:10mm}}
+@media print{#printcard,#printcard *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
