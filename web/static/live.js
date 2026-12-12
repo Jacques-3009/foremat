@@ -156,17 +156,16 @@ function live(code, pg, mode) {
     // Vorgabe-Striche je Spieler: je Loch so viele Striche, wie er dort Schläge bekommt
     const shotsAt = (u, h) => Math.max(0, u.shots[st.played.indexOf(h)] || 0);
     const ticksOf = (u, h) => { const k = shotsAt(u, h); return k ? `<span class="ticks">${'<i></i>'.repeat(k)}</span>` : ''; };
-    // Einzelmatch: Striche in der Par-Zeile. Eigener Spieler, sonst der höchste Vorgabewert des Lochs im Flight
-    const parTicks = h => { const mine = st.units.find(u => u.id === st.me); const k = mine ? shotsAt(mine, h) : Math.max(0, ...st.units.map(u => shotsAt(u, h))); return k ? `<span class="ticks">${'<i></i>'.repeat(k)}</span>` : ''; };
     const cells = (cell, sumOf) => st.played.slice(0, split || n).map(h => `<td class="n">${cell(h)}</td>`).join('')
       + (split ? `<td class="n out"><strong>${sumOf(st.played.slice(0, split)) || ''}</strong></td>` + st.played.slice(split).map(h => `<td class="n">${cell(h)}</td>`).join('') : '')
       + `<td class="n${split ? ' in' : ''}"><strong>${sumOf(st.played) || ''}</strong></td>`;
     const head = `<tr><th>Spieler</th>${st.played.slice(0, split || n).map(h => `<th class="n">${h + 1}</th>`).join('')}${split ? `<th class="n out">Out</th>${st.played.slice(split).map(h => `<th class="n">${h + 1}</th>`).join('')}` : ''}<th class="n${split ? ' in' : ''}">${split ? 'In' : 'Summe'}</th></tr>`;
     const sum = (hs, f) => hs.reduce((s, h) => s + f(h), 0);
+    const multi = st.einzel || st.units.length > 1; // jeder Spieler hat eine eigene Vorgabe: Par-Zeile mit Strichen unter dem Namen
     return `<div class="scroll"><table class="scard">${head}
-    <tr class="parrow"><td>Par</td>${cells(h => parOf(h) + (st.einzel ? parTicks(h) : ''), hs => sum(hs, parOf))}</tr>
+    <tr class="parrow"><td>Par</td>${cells(parOf, hs => sum(hs, parOf))}</tr>
     <tr class="sirow"><td>Index</td>${cells(h => st.course.holes[h].si, () => 0)}</tr>
-    ${st.units.map(u => `<tr><td>${esc(u.name)}</td>${cells(h => { const v = val(u, h); return v === null ? '' : `<span class="sc ${mark(v, parOf(h))}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`; }, hs => sum(hs, h => counted(val(u, h))))}</tr>${st.einzel ? '' : `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => sum(hs, h => shotsAt(u, h)))}</tr>`}${st.einzel ? ['Brutto', 'Netto'].map((label, k) => `<tr class="pts"><td>${label}</td>${cells(h => pts(u, h, k === 1) ?? '', hs => sum(hs, h => pts(u, h, k === 1) ?? 0))}</tr>`).join('') : ''}${st.einzel ? `<tr class="putts"><td>Putts</td>${cells(h => u.stats?.[h]?.putts ?? '', hs => sum(hs, h => u.stats?.[h]?.putts ?? 0))}</tr>` : ''}`).join('')}
+    ${st.units.map(u => `<tr><td>${esc(u.name)}</td>${cells(h => { const v = val(u, h); return v === null ? '' : `<span class="sc ${mark(v, parOf(h))}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`; }, hs => sum(hs, h => counted(val(u, h))))}</tr>${multi ? `<tr class="vg"><td>Par</td>${cells(h => parOf(h) + ticksOf(u, h), hs => sum(hs, parOf))}</tr>` : `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => sum(hs, h => shotsAt(u, h)))}</tr>`}${st.einzel ? ['Brutto', 'Netto'].map((label, k) => `<tr class="pts"><td>${label}</td>${cells(h => pts(u, h, k === 1) ?? '', hs => sum(hs, h => pts(u, h, k === 1) ?? 0))}</tr>`).join('') : ''}${st.einzel ? `<tr class="putts"><td>Putts</td>${cells(h => u.stats?.[h]?.putts ?? '', hs => sum(hs, h => u.stats?.[h]?.putts ?? 0))}</tr>` : ''}`).join('')}
     </table></div>${st.points ? '' : legend()}`;
   };
 
