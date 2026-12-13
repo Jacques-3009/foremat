@@ -18,5 +18,5 @@ Options -Indexes
   RewriteCond %{SERVER_PORT} !=443
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=302,L]
   # Einladung eines Turniers: foremat.de/e/CODE lädt die App, die Adresse bleibt (das Home-Bildschirm-Symbol behält sie)
-  RewriteRule ^e/[A-Za-z0-9]{4,20}/?$ index.html [L]
+  RewriteRule ^e/([A-Za-z0-9]{4,20})/?$ e.php?c=$1 [L]
 </IfModule>
