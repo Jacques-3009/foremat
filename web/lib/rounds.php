@@ -701,7 +701,7 @@ function show_round(string $id): array
     foreach ($days as $x) if ($x['id'] !== $id) foreach ($x['rd']['flights'] as $f) $met[] = array_column($f['players'], 'id');
     return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'met' => $met, 'cup' => ($m = cup_map($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host']))) ? ['names' => cup_names($days[0]['rd']), 'map' => $m] : null, 'all' => state_all($days), 'groups' => net_groups($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host'])), 'hostOut' => !empty($rd['hostOut']),
         'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']),
-        'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'], 'coHost' => ($c = co_host($root)) ? ['id' => $c['id'], 'name' => $c['name'], 'account' => (bool)row('SELECT 1 AS x FROM foremat_users WHERE email=? AND verified=1 AND blocked=0', [$c['email']])] : null,
+        'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'] || is_co_host($r, $me), 'coHost' => ($c = co_host($root)) ? ['id' => $c['id'], 'name' => $c['name'], 'account' => (bool)row('SELECT 1 AS x FROM foremat_users WHERE email=? AND verified=1 AND blocked=0', [$c['email']])] : null,
         'code' => $r['code'], 'invite' => array_column($days, 'invite', 'id')[$root], 'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
