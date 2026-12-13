@@ -155,7 +155,7 @@ function live(code, pg, mode) {
     const split = n > 9 ? 9 : 0; // ab 10 Löchern: Out nach dem 9. Loch, am Ende In als Gesamtergebnis
     // Vorgabe-Striche je Spieler: je Loch so viele Striche, wie er dort Schläge bekommt
     const shotsAt = (u, h) => Math.max(0, u.shots[st.played.indexOf(h)] || 0);
-    const ticksOf = (u, h) => { const k = shotsAt(u, h); return k ? `<span class="ticks">${'<i></i>'.repeat(k)}</span>` : ''; };
+    const ticksOf = (u, h) => { const k = shotsAt(u, h); return k ? `<span class="ticks">${'<span class="tk"></span>'.repeat(k)}</span>` : ''; };
     const cells = (cell, sumOf) => st.played.slice(0, split || n).map(h => `<td class="n">${cell(h)}</td>`).join('')
       + (split ? `<td class="n out"><strong>${sumOf(st.played.slice(0, split)) || ''}</strong></td>` + st.played.slice(split).map(h => `<td class="n">${cell(h)}</td>`).join('') : '')
       + `<td class="n${split ? ' in' : ''}"><strong>${sumOf(st.played) || ''}</strong></td>`;
