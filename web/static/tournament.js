@@ -35,7 +35,17 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
 
 };
-async function copy(text, done = 'Link kopiert.') { try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Link kopieren:', text); } }
+function copy(text, done = 'Link kopiert.') {
+  // Zuerst das alte, synchrone Kopieren: auf dem iPhone ist die Tipp-Erlaubnis nach einem await schon verbraucht
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+  document.body.append(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch { /* ältere Browser */ }
+  ta.remove();
+  if (ok) return toast(done);
+  navigator.clipboard?.writeText(text).then(() => toast(done), () => prompt('Zum Kopieren markieren und kopieren:', text));
+  if (!navigator.clipboard) prompt('Zum Kopieren markieren und kopieren:', text);
+}
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
 const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${r.days > 1 ? `${r.days} Tage, ${fdate(r.date)} bis ${fdate(r.until)}` : `${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}`}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}${r.coHost ? `, 2. Organisator: ${esc(r.coHost)}` : ''}${r.coHost3 ? `, 3. Organisator: ${esc(r.coHost3)}` : ''}` : r.mine === false ? ', du bist 2. Organisator' : ''}</span></div></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
 
@@ -365,7 +375,7 @@ async function roundView(pg, id) {
     draw(`${logoImg(r.logo)}<div class="row between"><h1>${esc(r.name)}</h1>${badge(d)}</div>${dayTabs(d.days, id, x => `#/turnier/${x.id}`)}<p>${many() ? `<strong>Tag ${d.nr} von ${d.days.length}</strong>, ` : ''}${fdate(r.date)}${startText(d.days[d.nr - 1].start, ', Start ')}, ${esc(r.course.name)}, ${esc((d.round.formatName || fmt().name))}${r.teamSize ? ` im ${r.teamSize}er-Team` : ''}${r.scoring === 'match' ? ' als Lochspiel' : ''}${fmt().gross ? '' : `, ${r.allowance} % Vorgabenanteil`}</p>
     <div class="row">${st === 'draft' ? `<button class="start" data-act="start" data-wait${dirty ? ' disabled' : ''}>${dayName()} starten</button>` : `<a class="btn" href="#/live/${d.code}">Rangliste</a>`}${st === 'live' ? '<button class="sec" data-act="finish" data-wait>' + dayName() + ' beenden</button>' : st === 'done' ? '<button class="sec" data-act="reopen" data-wait>Wieder öffnen</button>' : ''}${many() && d.all !== 'draft' ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}${d.all !== 'draft' ? `<a class="btn sec" href="#/druck/${id}">PDF / Drucken</a>` : ''}${d.round.flights.length ? `<button class="sec" data-act="startList">Startliste${many() ? ` Tag ${d.nr}` : ''}</button>` : ''}${st !== 'draft' ? '<button class="del" data-act="resetScores" data-wait>Ergebnisse zurücksetzen</button>' : ''}<a class="btn sec" href="#/bearbeiten/${id}">Bearbeiten</a><a class="btn sec" href="#/tag/${id}">Tag hinzufügen</a>${d.mine && many() && id !== d.root ? `<button class="del" data-act="removeDay">Tag ${d.nr} löschen</button>` : ''}${d.mine ? `<button class="del" data-act="remove">${many() ? 'Ganzes Turnier löschen' : 'Löschen'}</button>` : ''}</div>
     ${st === 'draft' && d.problem && d.squad.length ? `<p class="mute" style="margin-top:12px">Vor dem Start: ${esc(d.problem)}</p>` : ''}
-    ${st === 'draft' ? (d.all === 'draft' ? invite() + squad() + lineup() : lineup() + squad()) + watch() : phones() + watch() + squad() + (st === 'live' ? lineup() : '')}`);
+    ${st === 'draft' ? (d.all === 'draft' ? invite() + squad() + lineup() : lineup() + squad()) + watch() : (st === 'done' ? '' : invite()) + phones() + watch() + squad() + (st === 'live' ? lineup() : '')}`);
   }
   const load = async force => {
     const x = await api('rounds/' + id);
@@ -541,7 +551,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1></section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
-    ${d.state === 'draft' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
+    ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
     <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>
     ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann reichen E-Mail und HCPI.</p>' : ''}`;
   // mehrtägig: Flight und Ergebnis je Tag
@@ -584,6 +594,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
       const e = f.elements;
       const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, terms: e.terms?.checked, consent: e.consent?.checked });
       save(K, r.secret);
+      if (r.merged) toast('Dein Eintrag vom Organisator wurde übernommen. Deine Flight-Einteilung siehst du unten.');
       await reload();
       checkPush();
       scrollTo(0, 0);

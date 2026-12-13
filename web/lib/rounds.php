@@ -1131,17 +1131,18 @@ function join_round(string $code, array $d): never
         forgive($try);
         out(['secret' => $old['secret']]);
     }
-    if (state_all(days($r['id'])) !== 'draft') fail(409, 'Das Turnier läuft schon oder ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
+    if (state_all(days($r['id'])) === 'done') fail(409, 'Das Turnier ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
     if ($mail === host_mail($r['id'])) fail(409, 'Mit dieser E-Mail-Adresse ist der Organisator registriert. Melde dich als Organisator an, dann kommst du automatisch in den Kader.');
     if (trim((string)(is_string($d['last'] ?? $d['name'] ?? null) ? $d['last'] ?? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch Vorname und Nachname ein.');
     $p = player_fields($d);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
     need_terms($d);
     throttle('join-ip:' . ip(), 60, 3600);
-    $new = null;
-    tx(function () use ($r, $p, $mail, &$new) {
+    $new = null; $merged = false;
+    tx(function () use ($r, $p, $mail, &$new, &$merged) {
         get_round($r['id'], true); // Sperre gegen doppelte Anmeldung
         $new = prepared($r['id'], $p, $mail);
+        $merged = (bool)$new;
         if (!$new) {
             $new = add_player($r['id'], $p + ['terms' => time()], $mail);
             return;
@@ -1150,14 +1151,14 @@ function join_round(string $code, array $d): never
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, terms=?, pending=0 WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, time(), $new['id']]);
         sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
-    out(['secret' => $new['secret']]);
+    out(['secret' => $new['secret'], 'merged' => $merged]); // merged: ein Eintrag des Organisators wurde übernommen
 }
 
-/* Vom Organisator vorbereiteter Eintrag für diesen Spieler: gleiche E-Mail-Adresse oder gleicher Name ohne E-Mail-Adresse, HCPI fehlt noch */
+/* Vom Organisator vorbereiteter Eintrag für diesen Spieler: gleiche E-Mail-Adresse oder gleicher Name ohne E-Mail-Adresse (mit oder ohne HCPI). Gleiche E-Mail-Adressen mit HCPI fängt join_round schon vorher ab. */
 function prepared(string $root, array $p, string $mail): ?array
 {
     $key = fn($x) => strtr(preg_replace('/[^a-z0-9]+/', '', name_key($x)), ['ae' => 'a', 'oe' => 'o', 'ue' => 'u']); // Müller = Mueller = MÜLLER, Weiß = Weiss
-    foreach (rows('SELECT id,secret,name,first_name AS first,last_name AS last,email FROM foremat_squad WHERE round_id=? AND pending=1 ORDER BY created', [$root]) as $x) {
+    foreach (rows('SELECT id,secret,name,first_name AS first,last_name AS last,email FROM foremat_squad WHERE round_id=? ORDER BY created', [$root]) as $x) {
         if ($x['email'] === $mail || $x['email'] === null && $key($x) === $key($p)) return $x;
     }
     return null;
