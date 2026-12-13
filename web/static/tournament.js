@@ -328,18 +328,21 @@ async function roundView(pg, id) {
       <select name="to" aria-label="Wer bekommt Schläge" data-change="flightGive" data-i="${i}" data-k="${k}">${opt(0, `${byLast(a)} bekommt`, to)}${opt(1, `${byLast(b)} bekommt`, to)}</select>
       <select name="n" aria-label="Anzahl Schläge" data-change="flightGive" data-i="${i}" data-k="${k}">${Array.from({ length: holesPlayed() + 1 }, (_, x) => opt(x, x === 0 ? 'keine Schläge' : x === 1 ? '1 Schlag' : `${x} Schläge`, n)).join('')}</select></div>`;
   }).join('')}${f.players.length % 2 ? '<p class="mute">Matchplay braucht 2 oder 4 Spieler im Flight.</p>' : ''}</div>`;
-  // Blind-Partner: die vom Zufallsgenerator gebildeten Zweierteams, nur für Organisator und Admin
-  const blindTeams = f => {
+  // Blind-Partner: die vom Zufallsgenerator gebildeten Zweierteams über alle Flights des Tages (nur Organisator und Admin)
+  const blindTeams = () => {
     if (d.round.format !== 'blindpartner') return '';
-    if (f.players.some(x => !x.team)) return '<p class="mute">Teams: werden beim Speichern der Einteilung ausgelost.</p>';
-    const names = t => f.players.filter(x => x.team === t).map(x => esc(byLast(person(x.id)))).join(' / ') || '–';
-    return `<p class="blind-teams"><strong>Zufallsteams:</strong> Team 1: ${names(1)} · Team 2: ${names(2)} <span class="mute">(bleiben bis Rundenende geheim)</span></p>`;
+    const all = flights.flatMap(f => f.players);
+    if (!all.length) return '';
+    const head = `<div class="row between"><h3>Zufallsteams</h3><button class="sec" data-act="mixPairs">Mischen</button></div>`;
+    if (all.some(x => !x.pair)) return `<div class="card">${head}<p class="mute">Neue Spieler im Entwurf bekommen ihren Partner beim Speichern oder beim Klick auf Mischen. Nur Spieler in einem Flight zählen, Spieler im Kader ohne Flight bleiben außen vor.</p></div>`;
+    const groups = [...new Set(all.map(x => x.pair))].sort((a, b) => a - b).map(n => all.filter(x => x.pair === n).map(x => { const p = person(x.id); return `${esc(byLast(p))} <span class="mute">(Flight ${flights.findIndex(f => f.players.some(y => y.id === x.id)) + 1})</span>`; }));
+    return `<div class="card">${head}<p class="mute">Bleiben bis Rundenende geheim. Die Teams gehen über alle Flights.</p><ul>${groups.map((g, i) => `<li><strong>Team ${i + 1}:</strong> ${g.join(' / ')}</li>`).join('')}</ul></div>`;
   };
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
-    return `<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}${d.round.flights.length && d.state === 'draft' ? '<button class="sec" data-act="resetFlights">Flights zurücksetzen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
+    return `${blindTeams()}<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}${d.round.flights.length && d.state === 'draft' ? '<button class="sec" data-act="resetFlights">Flights zurücksetzen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
     ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
-    ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${blindTeams(f)}${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
+    ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
       <select aria-label="Abschlag für ${esc(p.name)}" data-change="tee" data-i="${i}" data-j="${j}">${tees.map(t => opt(t.id, teeEmoji(t.name) + teeTitle(t), x.tee)).join('')}</select>
       ${teams() && d.round.format !== 'blindpartner' ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}${giveFields(f, i)}</div>`).join('')}
     <div class="savebar"${dirty ? '' : ' hidden'}><span>Einteilung noch nicht gespeichert</span><button data-act="saveFlights" data-wait>Speichern</button><button class="sec" data-act="undo">Verwerfen</button></div>`;
@@ -438,6 +441,7 @@ async function roundView(pg, id) {
     startList: () => { if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.'); location.hash = '#/startliste/' + id; },
     undo: () => { reset(); show(); },
     saveFlights: async () => { await post(`rounds/${id}/flights`, { flights }); toast('Einteilung gespeichert.'); await load(true); },
+    mixPairs: async () => { if (!confirm('Zufallsteams neu mischen?\n\nJeder bekommt einen neuen Partner. Die Einteilung wird dabei gespeichert.')) return; await post(`rounds/${id}/flights`, { flights, mix: true }); toast('Zufallsteams neu gemischt.'); await load(true); },
     resetFlights: async () => { if (!confirm('Alle Flights dieses Turniertags zurücksetzen?\n\nDie Spieler bleiben im Kader, sind danach aber nicht mehr eingeteilt. Nicht gespeicherte Änderungen gehen verloren.')) return; await post(`rounds/${id}/flights`, { flights: [] }); toast('Flights zurückgesetzt. Du kannst jetzt neu einteilen.'); await load(true); },
     edit: b => { edit = person(b.dataset.p); show(); app.querySelector('#person').scrollIntoView({ block: 'center' }); },
     cancel: () => { edit = null; show(); },

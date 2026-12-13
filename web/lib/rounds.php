@@ -633,6 +633,25 @@ function remove_player(string $id, array $d): never
 }
 
 /* Speichert die Einteilung: [{id?, time?, start?, players: [{id, tee?, team?}]}]. time und start nur, wenn der Flight vom Plan des Tages abweicht */
+/* Blind-Partner: Zweierteams über alle Flights des Turniertags. Foremat lost die Spieler neu aus, sobald sich der Kreis der
+   Teilnehmer ändert. Bleibt der Kreis gleich, bleiben die Paare erhalten, auch wenn Spieler den Flight wechseln. */
+function blind_pairs(array $rd, array $flights, bool $mix = false): array
+{
+    $ids = [];
+    foreach ($flights as $f) foreach ($f['players'] as $p) $ids[] = $p['id'];
+    if (count($ids) % 2) fail(422, 'Blind-Partner: Am Turniertag braucht es eine gerade Anzahl Spieler, damit jeder einen Partner bekommt.');
+    $pairOf = [];
+    foreach ($rd['flights'] as $f) foreach ($f['players'] as $p) if (isset($p['pair'])) $pairOf[$p['id']] = $p['pair'];
+    if ($mix || !(count($pairOf) === count($ids) && !array_diff($ids, array_keys($pairOf)))) { // $mix: Button Mischen
+        shuffle($ids);
+        $pairOf = [];
+        foreach ($ids as $k => $id) $pairOf[$id] = intdiv($k, 2) + 1;
+    }
+    foreach ($flights as &$f) foreach ($f['players'] as &$p) { $p['pair'] = $pairOf[$p['id']]; $p['team'] = 1; }
+    unset($f, $p);
+    return $flights;
+}
+
 function save_flights(string $id, array $d): never
 {
     tx(function () use ($id, $d) {
@@ -657,23 +676,13 @@ function save_flights(string $id, array $d): never
                     + ['tee' => in_array($p['tee'] ?? null, $tees, true) ? $p['tee'] : default_tee($rd['course'], $people[$pid]['gender']),
                         'team' => ($rd['teamSize'] ?? 0) >= 3 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
             }
-            // Blind-Partner: bei jeder neuen Besetzung eines Flights lost Foremat die Zweierteams neu aus, sonst bleiben sie
-            if (!empty(FORMATS[$rd['format']]['blind'])) {
-                $prev = $known ? array_column($known['players'], 'team', 'id') : [];
-                if (count($prev) === count($players) && !array_diff(array_column($players, 'id'), array_keys($prev))) {
-                    foreach ($players as &$p) $p['team'] = $prev[$p['id']];
-                } else {
-                    shuffle($players);
-                    foreach ($players as $k => &$p) $p['team'] = $k < intdiv(count($players) + 1, 2) ? 1 : 2;
-                }
-                unset($p);
-            }
             // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
             if (!isset(FORMATS[$rd['format']]['pairs'])) usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
             $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players,
                 'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
                 + (isset(FORMATS[$rd['format']]['agreed']) ? give_of($f, $known, $players, count(played_holes($rd))) : []);
         }
+        if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights, !empty($d['mix']));
         save_round($id, ['flights' => $flights] + $rd);
     });
     out(['ok' => true]);

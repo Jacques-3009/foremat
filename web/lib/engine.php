@@ -188,7 +188,7 @@ function build_units(array $rd): array
             }
         } else {
             foreach ($players as $p) {
-                $units[] = ['id' => $p['id'], 'ids' => [$p['id']], 'name' => display_name($p), 'raw' => $p['name'], 'key' => name_key($p), 'flight' => $fi, 'team' => $p['team'], 'ph' => rnd($p['ch'] * $allow),
+                $units[] = ['id' => $p['id'], 'ids' => [$p['id']], 'name' => display_name($p), 'raw' => $p['name'], 'key' => name_key($p), 'flight' => $fi, 'team' => $p['team'], 'pair' => $p['pair'] ?? null, 'ph' => rnd($p['ch'] * $allow),
                     'teeName' => $p['teeName'], 'lengths' => $p['lengths'], 'source' => $p['source'], 'gender' => $p['gender'] ?? null];
             }
         }
@@ -294,7 +294,8 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
     $pair = FORMATS[$rd['format']]['kind'] === 'pair';
     $stb = scoring_of($rd, $net) === 'stableford';
     $groups = [];
-    foreach ($units as $u) $groups[$pair ? "{$u['flight']}-{$u['team']}" : 'u' . $u['id']][] = $u;
+    $blind = !empty(FORMATS[$rd['format']]['blind']); // Blind-Partner: Teams über alle Flights des Tages
+    foreach ($units as $u) $groups[$blind ? 'p' . $u['pair'] : ($pair ? "{$u['flight']}-{$u['team']}" : 'u' . $u['id'])][] = $u;
     $max = $stb ? 0 : $rd['maxScore'] ?? 0;
     $rows = [];
     foreach ($groups as $us) {
@@ -330,8 +331,8 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
             $each[$i] = $stb ? -$pts : $sum - count($use) * $par;
         }
         $tie = !empty($rd['tiebreak']) && $thru === count($each) ? ['tie' => tie_values($rd['tiebreak'], $each, $sis)] : [];
-        $secret = !empty(FORMATS[$rd['format']]['blind']) && empty($rd['finished']); // Blind-Partner: Teams erst nach der Runde aufdecken
-        $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => $secret ? 'Geheimes Team ' . ($us[0]['flight'] + 1) . '.' . $us[0]['team'] : implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
+        $secret = $blind && empty($rd['finished']); // Blind-Partner: Teams erst nach der Runde aufdecken
+        $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => $secret ? 'Geheimes Team ' . $us[0]['pair'] : implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
