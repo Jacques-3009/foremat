@@ -45,18 +45,32 @@ function homeIcon(icon, name) {
   set('meta[name=apple-mobile-web-app-title]', 'content', icon && name ? name.slice(0, 45) : 'Foremat');
 }
 
-/* Quadratisches Symbol aus dem Logo: weißer Grund, Logo mittig mit Rand, damit Android es auch rund zuschneiden kann. Ergebnis: PNG als Base64 */
-async function makeIcon(src) {
+/* Quadratisches Symbol aus dem Logo: weiße oder durchsichtige Ränder werden abgeschnitten, dann füllt das Logo das ganze Quadrat (an den Seiten kann etwas abgeschnitten werden). Ergebnis: PNG als Base64 */
+async function makeIcon(src, bg = '#ffffff') { // bg: Hauptfarbe des Turniers, füllt die weißen Flächen des Logos
   const img = new Image();
   img.src = src;
   await img.decode();
-  const c = document.createElement('canvas'), x = c.getContext('2d'), n = 512, k = n * .8 / Math.hypot(img.naturalWidth, img.naturalHeight); // ganz im Kreis mit 80 % Durchmesser, den Android sicher zeigt
+  const n = 512, w0 = img.naturalWidth, h0 = img.naturalHeight, s = Math.min(1, 400 / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
+  const probe = document.createElement('canvas'), p = probe.getContext('2d', { willReadFrequently: true });
+  probe.width = w; probe.height = h; p.drawImage(img, 0, 0, w, h);
+  const px = p.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1; // Bereich, in dem das Motiv liegt
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (px[i + 3] > 20 && !(px[i] > 240 && px[i + 1] > 240 && px[i + 2] > 240)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; } // nichts gefunden: ganzes Bild
+  const sx = x0 / s, sy = y0 / s, sw = (x1 - x0 + 1) / s, sh = (y1 - y0 + 1) / s, side = Math.min(sw, sh); // größtes Quadrat aus dem Motiv, mittig
+  const c = document.createElement('canvas'), x = c.getContext('2d');
   c.width = c.height = n;
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, n, n);
   x.imageSmoothingQuality = 'high';
-  x.drawImage(img, (n - img.naturalWidth * k) / 2, (n - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+  x.drawImage(img, sx + (sw - side) / 2, sy + (sh - side) / 2, side, side, 0, 0, n, n);
+  const pix = x.getImageData(0, 0, n, n), q = pix.data, hex = bg.length === 7 ? [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16)) : [255, 255, 255];
+  for (let i = 0; i < q.length; i += 4) if (q[i] > 235 && q[i + 1] > 235 && q[i + 2] > 235) { q[i] = hex[0]; q[i + 1] = hex[1]; q[i + 2] = hex[2]; } // weiße Flächen werden zur Turnierfarbe
+  x.putImageData(pix, 0, 0);
   return c.toDataURL('image/png').split(',')[1];
 }
+
 
 const logoImg = (logo, cls = '') => logo ? `<img class="tlogo ${cls}" src="api.php?p=logo/${esc(logo)}" alt="Logo des Turniers">` : '';
 const photoImg = (photo, cls = '') => photo ? `<img class="photo ${cls}" src="api.php?p=logo/${esc(photo)}" alt="">` : '';
