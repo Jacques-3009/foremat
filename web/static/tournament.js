@@ -19,12 +19,12 @@ ${url}
 
 Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
 
-📲 *Tipp: Foremat auf den Homebildschirm legen*
-So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
-1. Link öffnen (iPhone: Safari, Android: Chrome)
+📲 *Tipp: Das Turnier auf den Homebildschirm legen*
+So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store. Wichtig: Das Symbol immer von diesem Einladungslink aus anlegen, nicht von der Foremat-Startseite:
+1. Diesen Einladungslink in Safari (iPhone) oder Chrome (Android) öffnen
 2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
     Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
-3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
+3. Das neue Symbol öffnet direkt das Turnier. Dort meldet ihr euch einmal mit E-Mail und HCPI an, danach seid ihr drin.
 
 🔔 *Benachrichtigungen einschalten*
 Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start. Mit „Test-Benachrichtigung senden“ prüft ihr vorher, ob es auf eurem Gerät klappt. Wer eine E-Mail-Adresse angegeben hat, bekommt außerdem 24 Stunden vor der ersten Tee Time eine E-Mail mit Flighteinteilung und Turnierformat.
