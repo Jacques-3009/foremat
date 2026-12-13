@@ -3,6 +3,8 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // Turnierbeschreibung: Zeilenumbrüche, und Text zwischen ** ** wird fett
 const descText = s => esc(s).replace(/\n/g, '<br>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+// Langer Text: die ersten Zeilen bleiben sichtbar, der Rest kommt hinter „Weiterlesen“
+const descLong = s => { const t = String(s ?? ''), n = 260; if (t.length <= n) return `<p>${descText(t)}</p>`; const cut = t.lastIndexOf(' ', n) > 150 ? t.lastIndexOf(' ', n) : n; return `<div class="descr"><p>${descText(t.slice(0, cut))} <span class="mute">…</span></p><details><summary>Weiterlesen</summary><p>${descText(t.slice(cut).trim())}</p></details></div>`; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Speicher gesperrt */ } };
 const uid = () => Math.random().toString(36).slice(2, 10);

@@ -543,7 +543,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (pg === page) show();
   };
   // Beschreibung und Dokumente gehören zur Einladung: jeder sieht sie vor der Anmeldung
-  const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `<p>${descText(d.description)}</p>` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
+  const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `${descLong(d.description)}` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
   const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + info() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
