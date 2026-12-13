@@ -236,9 +236,18 @@ const ADMIN = { plaetze: courses, platz: courseForm, spielformen: formatsPage, a
 async function route() {
   clearInterval(timer);
   timer = null; S = null; draw.last = null; $('#status').textContent = ''; document.title = 'Foremat';
+  // Einladung mit Turnier im Suchteil (?e=CODE): Das Symbol auf dem Home-Bildschirm speichert den Suchteil zuverlässig, den Teil nach dem # oft nicht.
+  const qCode = new URLSearchParams(location.search).get('e');
+  if (qCode && /^\w{4,20}$/.test(qCode) && !location.hash.startsWith('#/')) { history.replaceState(null, '', `${location.pathname}?e=${qCode}#/einladung/${qCode}`); return route(); }
+  const [, hA = '', hB = ''] = location.hash.split('/');
+  if (hA === 'einladung' && /^\w{4,20}$/.test(hB) && !location.search) history.replaceState(null, '', `${location.pathname}?e=${hB}${location.hash}`);
   acts = { logout: async () => { try { await post('logout'); } catch { /* Abmelden klappt auch ohne Server */ } localStorage.removeItem('token'); localStorage.removeItem('cur'); me = {}; go('#/'); }, again: route,
     viewEnd: () => { const back = view()?.back || '#/admin'; viewSet(null); location.hash === back ? route() : go(back); } };
+  // Symbol auf dem Home-Bildschirm ohne Adresse (z. B. nur foremat.de): zuletzt geöffnetes Turnier, das die App auf diesem Gerät gemerkt hat
+  const last = localStorage.getItem('foremat:last');
+  if (['', '#', '#/'].includes(location.hash) && last && (navigator.standalone || matchMedia('(display-mode: standalone)').matches)) { location.hash = last; return; }
   const id = ++page, [, a = '', b = '', c = ''] = location.hash.split('/');
+  if (['einladung', 'live', 'gesamt', 'turnier', 'f'].includes(a) && b) localStorage.setItem('foremat:last', location.hash); // die App merkt sich, was zuletzt offen war
   if (a === 'admin' && view()) viewSet(null); // zurück im Admin-Bereich: Vorschau aus
   scrollTo(0, 0);
   nav();
