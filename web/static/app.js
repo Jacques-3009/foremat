@@ -242,7 +242,7 @@ async function route() {
   nav();
   homeIcon(null);
   if (!['f', 'live', 'gesamt', 'druck', 'einladung', 'turnier', 'startliste', 'kaderliste'].includes(a)) Theme.apply(null); // Turnierseiten setzen ihre Farben selbst
-  if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c);
+  if (a === 'f' || a === 'live') return live(decodeURIComponent(b).toUpperCase(), id, c, a === 'f');
   if (a === 'gesamt') return totalView(id, decodeURIComponent(b).toUpperCase());
   app.innerHTML = '<p class="mute">Wird geladen …</p>';
   try {

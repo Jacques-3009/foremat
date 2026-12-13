@@ -4,7 +4,7 @@
 const MAX_SCORE = 8; // Schläge für ein gestrichenes Loch, wie MAX_SCORE in lib/rounds.php
 // mode "korrigieren": Korrekturmodus des Organisators, auch bei bestätigtem Ergebnis oder beendetem Turnier
 // mode "tag": genau dieser Turniertag, sonst springt die Zuschauerseite zum aktuellen Tag
-function live(code, pg, mode) {
+function live(code, pg, mode, gate = false) { // gate: Spielerlink auf den Flight, zuerst eine Startseite
   let fix = mode === 'korrigieren';
   const K = 'live:' + code, Q = view() ? null : 'queue:' + code; // Vorschau des Admins: Eingaben nur auf dieser Seite, nie gespeichert oder später gesendet
   const queue = Q ? load(Q, {}) : {};
@@ -190,7 +190,9 @@ function live(code, pg, mode) {
     $('#status').textContent = !online ? `Offline${wait ? `, ${wait} gespeichert` : ''}` : wait && st && locked() ? `${wait} nicht übertragen` : wait ? 'Wird gesendet …' : st ? 'Verbunden' : '';
     if (!st) return draw(`<h1>Turnier</h1><p>${esc(err || (online ? 'Wird geladen …' : 'Keine Verbindung. Foremat versucht es weiter.'))}</p><a class="btn sec" href="#/">Zur Startseite</a>`);
     Theme.apply(st.theme); homeIcon(st.icon, st.name);
-    const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}${startText(st.start, ', Start ')}` : ''}</p>${st.flight && st.units?.length && !st.gross ? `<p class="mute" style="margin-top:-6px">Vorgabe: ${st.units.map(u => `${esc(u.name)} ${esc(u.ph)} Schläge`).join(', ')}</p>` : ''}${st.description ? `<p class="descr">${descText(st.description)}</p>` : ''}${Object.keys(st.docs || {}).length ? `<p class="docs">${Object.values(st.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}`;
+    const title = `${logoImg(st.logo)}${st.flight ? '' : dayTabs(st.days, st.days?.[st.nr - 1].id, d => `#/live/${d.code}/tag`, `#/gesamt/${st.code}`)}<div class="row between"><h1 style="margin-bottom:4px">${esc(st.name)}</h1>${st.state === 'live' ? '<button class="livebtn" data-act="tab" data-v="board" data-key="live"><i></i>Live</button>' : ''}</div><p class="mute">${st.days ? `Tag ${st.nr} von ${st.days.length}, ${fdate(st.date)}, ` : ''}${esc(st.course.name)}, ${esc(st.format)}${st.flight ? `, Flight ${st.flight}${startText(st.start, ', Start ')}` : ''}</p>${st.flight && st.units?.length && !st.gross ? `<p class="mute" style="margin-top:-6px">Vorgabe: ${st.units.map(u => `${esc(u.name)} ${esc(u.ph)} Schläge`).join(', ')}</p>` : ''}`;
+    // Spielerlink: vor der Score-Eingabe eine Startseite, erst der Button startet das Scoring
+    if (gate && st.flight && !sessionStorage.getItem('start:' + st.code)) return draw(`${title}<div class="card sand"><h2>Dein Flight</h2><p>Du spielst in <strong>Flight ${st.flight}</strong>${st.units?.length ? ` mit ${esc(st.units.map(u => u.name).join(' / '))}` : ''}.</p><button data-act="startScoring">Scoring starten</button></div>`);
     if (st.state === 'draft') return draw(`${title}${hostLine(st.host)}<div class="note">${st.days ? `Tag ${st.nr}` : 'Das Turnier'} ist noch nicht gestartet. Diese Seite aktualisiert sich von selbst.</div>${st.lineup.map((f, i) => `<div class="card"><h3>Flight ${i + 1}${startText(st.starts?.[i], ': ')}</h3>${f.map(esc).join('<br>')}</div>`).join('')}`);
     tab ||= st.flight ? 'entry' : 'board';
     if (hole === null || !st.played.includes(hole)) hole = order().find(h => !full(h)) ?? order()[0];
@@ -203,6 +205,7 @@ function live(code, pg, mode) {
   const unit = b => st.units.find(u => u.id === b.dataset.u), par = () => st.course.holes[hole].par;
   Object.assign(acts, {
     tab: b => { tab = b.dataset.v; show(); },
+    startScoring: () => { sessionStorage.setItem('start:' + st.code, '1'); show(); },
     print: () => window.print(),
     net: b => { net = b.dataset.v; show(); },
     hole: b => { if (touched(hole)) fill(hole); hole = +b.dataset.h; show(); }, // nur blättern trägt nichts ein
