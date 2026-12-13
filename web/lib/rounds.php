@@ -204,6 +204,8 @@ function settings(array $d, ?array $old = null): array
     $rd['grossJoint'] = (bool)($d['grossJoint'] ?? $old['grossJoint'] ?? false); // ebenso für Brutto
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
     $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
+    $rd['description'] = is_string($d['description'] ?? null) ? mb_substr(trim($d['description']), 0, 3000) : (string)($old['description'] ?? ''); // Turnierbeschreibung für die Teilnehmer
+    $rd['docs'] = $old['docs'] ?? null; // Ausschreibung und Regeln als PDF, nur über save_doc()
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     if (isset($fmt['full']) && (count($course['holes']) !== 18 || $rd['holes'] !== 'all')) fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
@@ -233,7 +235,7 @@ function clock(mixed $v): ?string
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
+    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1, 'description' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $me = need_user();
     $old = null;
@@ -268,7 +270,7 @@ function add_day(string $id, array $d): never
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
         $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
-        $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
+        $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null, 'description' => $root['rd']['description'] ?? '', 'docs' => $root['rd']['docs'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
 }
@@ -282,7 +284,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'description' => $mine['description'], 'docs' => $mine['docs'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
@@ -359,6 +361,50 @@ function send_logo(string $logo): never
     header('Content-Type: image/png');
     header("Content-Security-Policy: default-src 'none'");
     header('Cache-Control: public, max-age=31536000, immutable'); // jedes neue Logo bekommt eine neue Adresse
+    echo base64_decode($r['png']);
+    exit;
+}
+
+/* Ausschreibung oder Regeln als PDF (kind: ausschreibung|regeln). pdf = base64 der Datei, null = entfernen.
+   Das PDF liegt wie das Logo in foremat_logos, die Adresse ist ein Zufallscode. Gilt für alle Turniertage. */
+function save_doc(string $id, array $d): never
+{
+    $kind = choice($d['kind'] ?? null, ['ausschreibung', 'regeln'], 'Dokument');
+    $root = root_id(my_round($id));
+    $doc = $b64 = null;
+    if (($d['pdf'] ?? null) !== null) {
+        $raw = base64_decode(preg_replace('/^data:[^,]*,/', '', (string)$d['pdf']), true);
+        if ($raw === false || strlen($raw) > 4 * 1024 * 1024 || !str_starts_with($raw, '%PDF')) fail(422, 'Bitte eine PDF-Datei mit höchstens 4 MB hochladen.');
+        $name = is_string($d['name'] ?? null) ? trim(preg_replace('/[^\w .()-]/u', '', basename($d['name']))) : '';
+        $doc = ['token' => code(16), 'name' => mb_substr($name !== '' ? $name : 'Dokument.pdf', 0, 80)];
+        $b64 = base64_encode($raw);
+    }
+    tx(function () use ($root, $kind, $doc, $b64) {
+        if ($doc) put('foremat_logos', ['round_id' => "doc-$root-$kind"], ['logo' => $doc['token'], 'png' => $b64]);
+        else run('DELETE FROM foremat_logos WHERE round_id=?', ["doc-$root-$kind"]);
+        foreach (days($root, true) as $x) save_round($x['id'], array_merge($x['rd'], ['docs' => array_merge($x['rd']['docs'] ?? [], [$kind => $doc])]));
+    });
+    out(['id' => $id]);
+}
+
+/* Ausschreibung und Regeln für Teilnehmer: Name und Adresse, ohne interne Daten */
+function public_docs(array $rd): array
+{
+    $out = [];
+    foreach (['ausschreibung' => 'Ausschreibung', 'regeln' => 'Regeln'] as $k => $title) {
+        $doc = $rd['docs'][$k] ?? null;
+        if (!empty($doc['token'])) $out[$k] = ['title' => $title, 'name' => $doc['name'], 'url' => 'api.php?p=doc/' . $doc['token']];
+    }
+    return $out;
+}
+
+function send_doc(string $token): never
+{
+    $r = row("SELECT png FROM foremat_logos WHERE logo=? AND round_id LIKE 'doc-%'", [$token]) ?? fail(404, 'Kein Dokument.');
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, max-age=3600');
     echo base64_decode($r['png']);
     exit;
 }
@@ -1127,7 +1173,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     if ($known === $r['version']) return ['version' => $known, 'same' => true, 'user' => $user];
     $c = $rd['course'];
     $days = days(root_id($r));
-    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
+    $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
         'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'agreed' => isset(FORMATS[$rd['format']]['agreed']), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
