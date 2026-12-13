@@ -31,6 +31,8 @@ const FORMATS = [
         'info' => 'Der Flight ist ein Team, jeder spielt seinen Ball. Die Zahl der gewerteten Bälle wechselt: Loch 1 der beste Ball, Loch 2 die zwei besten, Loch 3 die drei besten, ab Loch 4 wieder von vorn.'],
     'bbsum' => ['name' => 'Aggregate (alle Bälle zählen)', 'kind' => 'pair', 'allowance' => 100, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 100, 3 => 100, 4 => 100], 'balls' => 'all',
         'info' => 'Jeder spielt seinen Ball, pro Loch werden die Ergebnisse aller Spieler des Teams addiert: im 2er-Team, im 3er-Team oder im ganzen 4er-Flight.'],
+    'blindpartner' => ['name' => 'Blind-Partner (Zufalls-Zweierteam)', 'kind' => 'pair', 'allowance' => 95, 'scoring' => ['stableford'], 'team' => [2, 2], 'sizes' => [2 => 95], 'balls' => 'all', 'blind' => true,
+        'info' => 'Jeder spielt seine eigene Runde im Einzel-Stableford mit Vorgabe. Bei der Flighteinteilung lost Foremat jedem Teilnehmer geheim einen Partner zu. Gewertet werden die Netto-Stablefordpunkte beider Partner zusammen. Die Teams bleiben bis zum Ende verborgen. Bei Gleichstand entscheidet die bessere Summe der letzten 9, 6, 3 und des letzten Lochs.'],
     'bbplus' => ['name' => 'Best Ball + Aggregate', 'kind' => 'pair', 'allowance' => 90, 'scoring' => ['stableford', 'stroke', 'holes'], 'team' => [2, 4], 'sizes' => [2 => 90, 3 => 90, 4 => 90], 'balls' => 'plus',
         'info' => 'Pro-Am- und Clubformat: Pro Loch zählt der beste Ball des Teams plus die Summe aller Bälle des Teams. So zählen der Beste und das ganze Team.'],
     'fourball' => ['name' => 'Fourball', 'kind' => 'pair', 'allowance' => 85, 'scoring' => ['stableford', 'stroke', 'match', 'holes'], 'matchAllowance' => 90, 'team' => [2, 2],
@@ -328,7 +330,8 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
             $each[$i] = $stb ? -$pts : $sum - count($use) * $par;
         }
         $tie = !empty($rd['tiebreak']) && $thru === count($each) ? ['tie' => tie_values($rd['tiebreak'], $each, $sis)] : [];
-        $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
+        $secret = !empty(FORMATS[$rd['format']]['blind']) && empty($rd['finished']); // Blind-Partner: Teams erst nach der Runde aufdecken
+        $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => $secret ? 'Geheimes Team ' . ($us[0]['flight'] + 1) . '.' . $us[0]['team'] : implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
             'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])

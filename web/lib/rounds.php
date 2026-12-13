@@ -203,7 +203,7 @@ function settings(array $d, ?array $old = null): array
     $rd['teamColors'] = $cols;
     $rd['grossJoint'] = (bool)($d['grossJoint'] ?? $old['grossJoint'] ?? false); // ebenso für Brutto
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
-    $rd['tiebreak'] = choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen');
+    $rd['tiebreak'] = !empty(FORMATS[$rd['format']]['blind']) ? 'last' : choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen'); // Blind-Partner: Countback immer über die letzten Löcher
     $rd['description'] = is_string($d['description'] ?? null) ? mb_substr(trim($d['description']), 0, 3000) : (string)($old['description'] ?? ''); // Turnierbeschreibung für die Teilnehmer
     $rd['docs'] = $old['docs'] ?? null; // Ausschreibung und Regeln als PDF, nur über save_doc()
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
@@ -639,6 +639,7 @@ function save_flights(string $id, array $d): never
         $r = my_round($id, true);
         $rd = $r['rd'];
         if ($rd['finished']) fail(409, 'Dieser Turniertag ist beendet.');
+        if ($rd['started'] && !($d['flights'] ?? [])) fail(409, 'Das Turnier läuft schon. Die Flights können nicht mehr gelöscht werden.'); // Zurücksetzen nur vor dem Start
         $people = array_column(squad(root_id($r)), null, 'id');
         $old = array_column($rd['flights'], null, 'id');
         $tees = array_column($rd['course']['tees'], 'id');
@@ -655,6 +656,17 @@ function save_flights(string $id, array $d): never
                 $players[] = array_intersect_key($people[$pid], ['id' => 1, 'name' => 1, 'first' => 1, 'last' => 1, 'hi' => 1, 'gender' => 1])
                     + ['tee' => in_array($p['tee'] ?? null, $tees, true) ? $p['tee'] : default_tee($rd['course'], $people[$pid]['gender']),
                         'team' => ($rd['teamSize'] ?? 0) >= 3 ? 1 : (in_array($p['team'] ?? null, [1, 2], true) ? $p['team'] : default_team($rd, $j))];
+            }
+            // Blind-Partner: bei jeder neuen Besetzung eines Flights lost Foremat die Zweierteams neu aus, sonst bleiben sie
+            if (!empty(FORMATS[$rd['format']]['blind'])) {
+                $prev = $known ? array_column($known['players'], 'team', 'id') : [];
+                if (count($prev) === count($players) && !array_diff(array_column($players, 'id'), array_keys($prev))) {
+                    foreach ($players as &$p) $p['team'] = $prev[$p['id']];
+                } else {
+                    shuffle($players);
+                    foreach ($players as $k => &$p) $p['team'] = $k < intdiv(count($players) + 1, 2) ? 1 : 2;
+                }
+                unset($p);
             }
             // im Flight nach Team und Nachname; beim Einzel-Lochspiel bestimmt die Reihenfolge die Paarung
             if (!isset(FORMATS[$rd['format']]['pairs'])) usort($players, fn($a, $b) => [$a['team'], name_key($a)] <=> [$b['team'], name_key($b)]);
