@@ -48,13 +48,23 @@ async function printView(pg, id) {
   function show() {
     const box = (id, t) => `<label class="check"><input type="checkbox" data-change="pick" data-id="${id}"${pick.has(id) ? ' checked' : ''}><span>${t}</span></label>`;
     draw(`<div class="noprint"><h1>PDF und Drucken</h1>${days.length ? `${many ? `<div class="card sand"><h3>Was soll enthalten sein?</h3>${days.map(d => box(d.id, `Tageswertung Tag ${d.nr}, ${fdate(d.date)}, ${esc(d.course)}`)).join('')}${total.netto || total.brutto || total.eclectic ? box('total', 'Gesamtwertung') : ''}</div>` : ''}
-      <div class="row"><button data-act="print"${pick.size ? '' : ' disabled'}>Als PDF speichern oder drucken</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
+      <div class="row"><button data-act="pdf"${pick.size ? '' : ' disabled'} data-wait>PDF erstellen und teilen</button><button class="sec" data-act="print"${pick.size ? '' : ' disabled'}>Drucken (Computer)</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
     ${pick.has('total') ? sheet('Gesamtwertung', `${fdate(total.days[0].date)} bis ${fdate(total.days.at(-1).date)}, ${total.days.length} Tage`, total.state === 'done', total.host, totalBody()) : ''}
     ${days.filter(d => pick.has(d.id)).map(d => sheet(many ? `Tageswertung Tag ${d.nr}` : 'Ergebnisse', `${fdate(d.date)}, ${esc(d.course)}, ${esc(d.st.format)}`, d.st.finished, d.st.host, dayBody(d.st))).join('')}`);
   }
   Object.assign(acts, {
     pick: el => { pick[el.checked ? 'add' : 'delete'](el.dataset.id); show(); },
     print: () => printPage(`${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`),
+    pdf: async () => { // PDF auf dem Server: das Druckbild wird geschickt, die Datei kommt zurück und lässt sich teilen oder öffnen
+      const html = [...app.querySelectorAll('.sheet')].map(e => e.outerHTML).join('');
+      if (!html) throw new Error('Bitte mindestens ein Blatt auswählen.');
+      const r = await fetch(`api.php?p=pdf/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': load('token', '') }, body: JSON.stringify({ html, title: `${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}` }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Das PDF konnte nicht erstellt werden.');
+      const file = new File([await r.blob()], `${total.name}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), { type: 'application/pdf' });
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: file.name }).catch(() => {}); return; }
+      const u = URL.createObjectURL(file);
+      if (!window.open(u, '_blank')) location.href = u;
+    },
   });
   show();
 }

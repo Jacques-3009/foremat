@@ -6,14 +6,14 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
-foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'push', 'report'] as $f) require __DIR__ . "/lib/$f.php";
+foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'push', 'report', 'pdf'] as $f) require __DIR__ . "/lib/$f.php";
 
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/stats', 'POST live/*/card', 'POST live/*/give', 'GET logo/*', 'GET doc/*', 'GET total/*',
     'POST join/*/push', 'POST join/*/pushtest', 'POST report/*', 'GET tick', 'GET manifest/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host', 'POST rounds/*/cohost', 'GET einzel',
-    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/doc', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
+    'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/doc', 'POST rounds/*/day', 'POST pdf/*', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
 
 function share_url(): string
 {
@@ -132,6 +132,8 @@ function handle(string $method, string $a, string $b, string $c): never
             if (is_co_host(my_round($b), who())) fail(403, 'Löschen kann ein Turnier nur der Organisator, der es angelegt hat, oder der Admin.');
             tx(fn() => delete_round($b));
             out(['ok' => true]);
+        case 'POST pdf/*':
+            make_pdf($b, body());
         case 'POST rounds/*/day':
             add_day($b, body());
         case 'POST rounds/*/doc':

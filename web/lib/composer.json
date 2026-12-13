@@ -2,6 +2,7 @@
     "require": {
         "anthropic-ai/sdk": "^1.17",
         "guzzlehttp/guzzle": "^8.6",
-        "composer/ca-bundle": "^1.6"
+        "composer/ca-bundle": "^1.6",
+        "dompdf/dompdf": "^3"
     }
 }
