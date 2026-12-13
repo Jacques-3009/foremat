@@ -177,7 +177,7 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'GET tick': // für einen Zeitdienst, der Foremat alle paar Minuten aufruft: Erinnerungen laufen nach jeder Antwort mit
             out(['ok' => true]);
         case 'GET manifest/*': // Symbol auf dem Home-Bildschirm öffnet genau diese Seite, mit dem Symbol des Turniers, wenn es ein Logo hat
-            $go = preg_match('/^(einladung|f|live|gesamt|turnier)-([A-Za-z0-9]{4,20})(?:-([A-Za-z0-9]{16}))?$/D', $b, $m) ? ($m[1] === 'einladung' ? "./?e=$m[2]#/einladung/$m[2]" : "./#/$m[1]/$m[2]") : fail(404, 'Nicht gefunden.'); // Einladung mit Suchteil: iOS behält ihn beim Symbol
+            $go = preg_match('/^(einladung|f|live|gesamt|turnier)-([A-Za-z0-9]{4,20})(?:-([A-Za-z0-9]{16}))?$/D', $b, $m) ? ($m[1] === 'einladung' ? "./e/$m[2]" : "./#/$m[1]/$m[2]") : fail(404, 'Nicht gefunden.'); // Einladung mit Suchteil: iOS behält ihn beim Symbol
             $own = isset($m[3]) ? row("SELECT round_id FROM foremat_logos WHERE logo=? AND round_id LIKE 'icon-%'", [$m[3]]) : null;
             $name = $own ? row('SELECT json FROM foremat_rounds WHERE id=?', [substr($own['round_id'], 5)]) : null;
             $name = $name ? mb_substr(json_decode($name['json'], true)['name'], 0, 45) : null;

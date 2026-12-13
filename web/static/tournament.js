@@ -1,7 +1,7 @@
 'use strict';
 // Turniere: anlegen, einladen, Kader, Flights, Start. Dazu die Einladungsseite für Spieler. Nutzt die Helfer aus app.js.
-const baseUrl = () => me.shareUrl || location.origin + location.pathname.replace(/[^/]*$/, '');
-const shareLink = (kind, code) => `${baseUrl()}go/?${kind}=${code}`; // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
+const baseUrl = () => me.shareUrl || location.origin + '/';
+const shareLink = (kind, code) => kind === 'e' ? `${baseUrl()}e/${code}` : `${baseUrl()}go/?${kind}=${code}`; // Einladung: foremat.de/e/CODE, das Home-Bildschirm-Symbol behält diese Adresse // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
 // Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
 const inviteBlock = d => {
   const many = d.days.length > 1;
