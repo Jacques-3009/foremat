@@ -27,10 +27,10 @@ So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
 3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
 
 🔔 *Benachrichtigungen einschalten*
-Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde vor eurem Start, sagt euch, mit wem ihr im Flight spielt, und meldet sich 15 Minuten vorher noch einmal.
+Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start. Mit „Test-Benachrichtigung senden“ prüft ihr vorher, ob es auf eurem Gerät klappt. Wer eine E-Mail-Adresse angegeben hat, bekommt außerdem 24 Stunden vor der ersten Tee Time eine E-Mail mit Flighteinteilung und Turnierformat.
 
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
-  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
+  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url} Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
   return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
 
@@ -270,7 +270,7 @@ async function roundView(pg, id) {
   const person = pid => d.squad.find(p => p.id === pid);
   const pTags = p => [classTag(d.round.netClasses && d.groups?.map[p.id]), cupTag(d.cup?.map[p.id], d.cup?.names)].filter(Boolean).join(' ');
   const teeFor = p => { const ts = d.round.course.tees; return (ts.find(t => t.gender === p.gender && t.name.toLowerCase() === (p.gender === 'W' ? 'rot' : 'gelb')) || ts.find(t => t.gender === p.gender) || ts.find(t => !t.gender) || ts[0]).id; };
-  const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, time: f.time, start: f.start, ...(f.give ? { give: f.give.map(g => [...g]) } : {}), players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team })) })); dirty = false; };
+  const reset = () => { flights = d.round.flights.map(f => ({ id: f.id, time: f.time, start: f.start, ...(f.give ? { give: f.give.map(g => [...g]) } : {}), players: f.players.map(p => ({ id: p.id, tee: p.tee, team: p.team, ...(p.pair ? { pair: p.pair } : {}) })) })); dirty = false; };
   const free = () => d.squad.filter(p => !(p.host && d.hostOut) && !flights.some(f => f.players.some(x => x.id === p.id)));
   // Verteilt die Spieler auf die freien Plätze (slots: freie Plätze je Flight) so, dass sich möglichst wenige schon an anderen Tagen im selben Flight trafen.
   // Ohne andere Tage bleibt die bisherige Reihenfolge. Ergebnis: neue Spieler je Flight und die Zahl der Paarungen, die sich wiederholen.
@@ -563,7 +563,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     return sub && load(P) === sub.endpoint ? 'on' : 'off';
   };
   const worker = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('Das klappt gerade nicht. Bitte lade die Seite neu und versuche es noch einmal.')), 10000))]);
-  const pushBox = () => !push ? '' : `<div id="push" class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Stunde und 15 Minuten vor deinem Start eine Erinnerung, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
+  const pushBox = () => !push ? '' : `<div id="push" class="card sand" style="margin-top:20px"><h3>Benachrichtigungen</h3>${push === 'on' ? '<p><span class="okmark">✓</span> Eingeschaltet. Du bekommst eine Stunde und 15 Minuten vor deinem Start eine Erinnerung, beim Turnierstart und wenn du ein Ergebnis bestätigen sollst.</p><button class="sec" data-act="pushTest" data-wait>Test-Benachrichtigung senden</button> <button class="sec" data-act="pushOff" data-wait>Ausschalten</button>'
     : push === 'install' ? '<p>Foremat kann dich an deinen Start erinnern. Auf dem iPhone geht das, wenn Foremat auf dem Home-Bildschirm liegt: Tippe in Safari auf Teilen, dann auf „Zum Home-Bildschirm“. Öffne Foremat danach über das Symbol und melde dich dort an.</p>'
     : push === 'none' ? '<p>Dieser Browser unterstützt keine Benachrichtigungen. Nimm auf Android Chrome und auf dem iPhone Safari.</p>'
     : push === 'denied' ? '<p>Benachrichtigungen sind für Foremat auf diesem Gerät gesperrt. Du kannst sie in den Einstellungen des Browsers oder Handys erlauben.</p>'
@@ -598,6 +598,12 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
       await tellPush(sub, { on: true, hello: true });
       save(P, sub.endpoint);
       await checkPush();
+    },
+    pushTest: async () => {
+      const sub = await (await worker()).pushManager.getSubscription();
+      if (!sub) throw new Error('Schalte die Benachrichtigungen zuerst ein.');
+      await api(`join/${code}/pushtest`, { method: 'POST', player: load(K, ''), body: { endpoint: sub.endpoint } });
+      toast('Test-Benachrichtigung ist unterwegs. Sie kommt in wenigen Sekunden.');
     },
     pushOff: async () => {
       const sub = await (await worker()).pushManager.getSubscription();

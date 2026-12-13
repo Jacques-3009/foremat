@@ -11,7 +11,7 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'p
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/stats', 'POST live/*/card', 'POST live/*/give', 'GET logo/*', 'GET doc/*', 'GET total/*',
-    'POST join/*/push', 'POST report/*', 'GET tick', 'GET manifest/*'];
+    'POST join/*/push', 'POST join/*/pushtest', 'POST report/*', 'GET tick', 'GET manifest/*'];
 const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/unsquad', 'POST rounds/*/host', 'POST rounds/*/cohost', 'GET einzel',
     'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/doc', 'POST rounds/*/day', 'POST account', 'POST photo', 'POST profile', 'POST golf', 'POST terms'];
 
@@ -168,6 +168,8 @@ function handle(string $method, string $a, string $b, string $c): never
             join_round($b, body());
         case 'POST join/*/me':
             update_self($b, body());
+        case 'POST join/*/pushtest':
+            push_test($b, body());
         case 'POST join/*/push':
             set_push($b, body());
         case 'POST report/*':

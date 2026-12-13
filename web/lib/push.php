@@ -188,6 +188,18 @@ function set_push(string $code, array $d): never
     out(['ok' => true]);
 }
 
+/* Test: schickt sofort eine Benachrichtigung an das Gerät, das gerade eingeschaltet ist */
+function push_test(string $code, array $d): never
+{
+    $r = invited($code);
+    $p = invited_player($r) ?? fail(401, 'Bitte melde dich noch einmal an.');
+    $end = is_string($d['endpoint'] ?? null) ? $d['endpoint'] : '';
+    $row = row('SELECT * FROM foremat_push WHERE id=?', [substr(hash('sha256', "$end|{$p['id']}"), 0, 40)]) ?? fail(404, 'Auf diesem Gerät sind die Benachrichtigungen nicht eingeschaltet.');
+    throttle("pushtest:{$p['id']}", 5, 600);
+    later(fn() => push_send([[$row, $r['rd']['name'], 'Test: So erinnern wir dich vor deinem Start. Alles funktioniert.', "#/einladung/{$r['invite']}"]]));
+    out(['ok' => true]);
+}
+
 // ---------- Anlässe ----------
 
 function push_started(string $id): void
