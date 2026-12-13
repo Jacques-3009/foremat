@@ -264,4 +264,55 @@ function remind(): void
     }
     push_send($list, 1800);
     push_send($soon, 900);
+    remind_mail();
 }
+
+/* E-Mail-Erinnerung 24 Stunden vor der ersten Tee Time des Turniertags: an jeden Teilnehmer mit E-Mail-Adresse im Kader,
+   einmal je Spieler und Turniertag. Nennt Turnier, Format und die Flighteinteilung. Ohne Mailversand (mail_on) passiert nichts. */
+function remind_mail(): void
+{
+    if (!mail_on()) return;
+    foreach (rows('SELECT id FROM foremat_rounds WHERE parent IS NULL') as $x) {
+        $days = days($x['id']);
+        $people = array_column(squad($x['id']), null, 'id');
+        $invite = array_column($days, 'invite', 'id')[$x['id']] ?? null;
+        foreach ($days as $d) {
+            $rd = $d['rd'];
+            if ($rd['finished'] || !$rd['flights']) continue;
+            $starts = $first = [];
+            foreach ($rd['flights'] as $i => $f) {
+                $starts[$i] = start_of($rd, $i);
+                if ($starts[$i]['time']) $first[] = (new DateTime("{$rd['date']} {$starts[$i]['time']}", zone_of($rd['course']['country'], null)))->getTimestamp();
+            }
+            if (!$first) continue;
+            $tee = min($first);
+            if (time() < $tee - 86400 || time() >= $tee) continue; // Fenster: 24 Stunden vor der ersten Tee Time bis zum Start
+            $name = fn($id) => trim(($people[$id]['first'] ?? '') . ' ' . ($people[$id]['last'] ?? '')) ?: ($people[$id]['name'] ?? '');
+            $blind = !empty(FORMATS[$rd['format']]['blind']);
+            $plan = [];
+            foreach ($rd['flights'] as $i => $f) {
+                $head = 'Flight ' . ($i + 1) . ($starts[$i]['time'] ? ' · ' . $starts[$i]['time'] . ' Uhr' : '') . ($starts[$i]['tee'] ? ', Tee ' . $starts[$i]['tee'] : '');
+                $plan[] = $head . "\n  " . implode("\n  ", array_map(fn($p) => $name($p['id']), $f['players']));
+            }
+            $format = FORMATS[$rd['format']]['name'] ?? $rd['format'];
+            foreach ($rd['flights'] as $i => $f) {
+                foreach ($f['players'] as $p) {
+                    $sq = $people[$p['id']] ?? null;
+                    if (!$sq || trim((string)($sq['email'] ?? '')) === '') continue;
+                    $key = substr(hash('sha256', "mail|{$p['id']}|{$d['id']}|{$rd['date']}"), 0, 40);
+                    if (run((is_mysql() ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . ' INTO foremat_sent(id,created) VALUES(?,?)', [$key, time()])->rowCount() !== 1) continue;
+                    $mates = $blind ? [] : array_values(array_filter(array_map(fn($q) => $q['id'] !== $p['id'] ? $name($q['id']) : null, $f['players'])));
+                    $text = 'Hallo ' . ($sq['first'] ?: $sq['name']) . ",\n\nin 24 Stunden startet dein Turnier: {$rd['name']}.\n\n"
+                        . 'Datum: ' . date('d.m.Y', strtotime($rd['date'])) . "\n"
+                        . 'Format: ' . $format . "\n"
+                        . 'Deine Gruppe: Flight ' . ($i + 1) . ($starts[$i]['time'] ? ', Start ' . $starts[$i]['time'] . ' Uhr' : '') . ($starts[$i]['tee'] ? ', Tee ' . $starts[$i]['tee'] : '') . "\n"
+                        . ($mates ? 'Mit dir im Flight: ' . implode(', ', $mates) . "\n" : '')
+                        . "\nFlighteinteilung:\n" . implode("\n\n", $plan) . "\n\n"
+                        . 'Alle Infos und die Ausschreibung: ' . app_link('einladung/' . $invite) . "\n\nViel Erfolg wünscht dir das Turnierteam.\n";
+                    send_mail($sq['email'], 'Erinnerung: ' . $rd['name'] . ' beginnt morgen', $text);
+                }
+            }
+        }
+    }
+}
+

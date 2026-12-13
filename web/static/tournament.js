@@ -263,7 +263,7 @@ async function roundForm(pg, id, add = false, dup = false) {
 
 // ---------- Verwalten ----------
 async function roundView(pg, id) {
-  let d = await api('rounds/' + id), flights = [], dirty = false, edit = null, swapPick = null;
+  let d = await api('rounds/' + id), flights = [], dirty = false, edit = null, swapPick = null, teamsOpen = false;
   if (pg !== page) return;
   remember(id, d.round.name); // für HOME und das Foremat-Logo
   const fmt = () => me.formats[d.round.format], teams = () => fmt().team && !(d.round.teamSize >= 3);
@@ -333,7 +333,8 @@ async function roundView(pg, id) {
     if (d.round.format !== 'blindpartner') return '';
     const all = flights.flatMap(f => f.players);
     if (!all.length) return '';
-    const head = `<div class="row between"><h3>Zufallsteams</h3><button class="sec" data-act="mixPairs">Mischen</button></div>`;
+    const head = `<div class="row between"><h3>Zufallsteams</h3><div class="row" style="gap:8px"><button class="sec" data-act="teamsToggle">${teamsOpen ? 'Teams ausblenden' : 'Teams anzeigen'}</button><button class="sec" data-act="mixPairs">Mischen</button></div></div>`;
+    if (!teamsOpen) return `<div class="card">${head}</div>`;
     if (all.some(x => !x.pair)) return `<div class="card">${head}<p class="mute">Neue Spieler im Entwurf bekommen ihren Partner beim Speichern oder beim Klick auf Mischen. Nur Spieler in einem Flight zählen, Spieler im Kader ohne Flight bleiben außen vor.</p></div>`;
     const cell = x => `${esc(byLast(person(x.id)))} <span class="mute">(Flight ${flights.findIndex(f => f.players.some(y => y.id === x.id)) + 1})</span> <button class="sec" data-act="swapPick" data-p="${x.id}">${swapPick === x.id ? 'Ausgewählt' : 'Tauschen'}</button>`;
     const groups = [...new Set(all.map(x => x.pair))].sort((a, b) => a - b).map(n => all.filter(x => x.pair === n));
@@ -442,14 +443,25 @@ async function roundView(pg, id) {
     startList: () => { if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.'); location.hash = '#/startliste/' + id; },
     undo: () => { reset(); show(); },
     saveFlights: async () => { await post(`rounds/${id}/flights`, { flights }); toast('Einteilung gespeichert.'); await load(true); },
-    swapPick: async b => {
+    swapPick: b => {
       const pid = b.dataset.p;
       if (!swapPick) { swapPick = pid; show(); return; }
       const first = swapPick; swapPick = null;
-      if (first === pid) { show(); return; }
-      await post(`rounds/${id}/flights`, { flights, swap: [first, pid] }); toast('Spieler getauscht.'); await load(true);
+      const all = flights.flatMap(f => f.players), a = all.find(x => x.id === first), c = all.find(x => x.id === pid);
+      if (first !== pid && a && c) {
+        if (a.pair === c.pair) throw new Error('Diese beiden spielen schon als Team zusammen.');
+        [a.pair, c.pair] = [c.pair, a.pair]; dirty = true;
+      }
+      show();
     },
-    mixPairs: async () => { if (!confirm('Zufallsteams neu mischen?\n\nJeder bekommt einen neuen Partner. Die Einteilung wird dabei gespeichert.')) return; await post(`rounds/${id}/flights`, { flights, mix: true }); toast('Zufallsteams neu gemischt.'); await load(true); },
+    teamsToggle: () => { teamsOpen = !teamsOpen; show(); },
+    mixPairs: () => {
+      const all = flights.flatMap(f => f.players);
+      if (all.length % 2) throw new Error('Für Zufallsteams braucht es eine gerade Anzahl Spieler in den Flights.');
+      for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+      all.forEach((x, k) => { x.pair = Math.floor(k / 2) + 1; });
+      dirty = true; swapPick = null; show(); toast('Zufallsteams gemischt. Bitte speichern.');
+    },
     resetFlights: async () => { if (!confirm('Alle Flights dieses Turniertags zurücksetzen?\n\nDie Spieler bleiben im Kader, sind danach aber nicht mehr eingeteilt. Nicht gespeicherte Änderungen gehen verloren.')) return; await post(`rounds/${id}/flights`, { flights: [] }); toast('Flights zurückgesetzt. Du kannst jetzt neu einteilen.'); await load(true); },
     edit: b => { edit = person(b.dataset.p); show(); app.querySelector('#person').scrollIntoView({ block: 'center' }); },
     cancel: () => { edit = null; show(); },
