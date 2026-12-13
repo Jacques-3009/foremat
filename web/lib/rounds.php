@@ -1042,6 +1042,29 @@ function flight_total(array $days): ?array
     return ['kind' => 'flight', 'type' => $type, 'score' => $base['score'], 'days' => $n, 'teams' => $teams];
 }
 
+/* Teamwertung über mehrere Tage: jedes Team hat an jedem Tag ein Teamergebnis (wie an diesem Tag berechnet). Der schlechteste Tag wird gestrichen, wenn mehr als ein Tag gespielt ist. Ergebnis: Team-Nr => ['value', 'days' => [['day', 'value', 'dropped']]] */
+function cup_days_total(array $days, array $started, string $type): array
+{
+    $low = $type === 'stroke';
+    $per = [];
+    foreach ($started as $d) {
+        $teams = (live_state($d['id'], null)['cup'] ?? [])['teams'] ?? []; // Teamergebnis dieses Tages, so wie es der Tag selbst anzeigt
+        foreach ($teams as $t) if ($t['value'] !== null) $per[$t['nr']][] = ['day' => $d['nr'], 'value' => $t['value'], 'dropped' => false];
+    }
+    $res = [];
+    foreach ($per as $nr => $list) {
+        if (count($list) > 1) {
+            $pick = null;
+            foreach ($list as $i => $x) if ($pick === null || ($low ? $x['value'] > $list[$pick]['value'] : $x['value'] < $list[$pick]['value'])) $pick = $i;
+            $list[$pick]['dropped'] = true; // schlechtester Tag
+        }
+        $kept = array_values(array_map(fn($x) => $x['value'], array_filter($list, fn($x) => !$x['dropped'])));
+        $value = !$kept ? null : ($days[0]['rd']['teamScore'] === 'avg' ? round(array_sum($kept) / count($kept), 1) : array_sum($kept));
+        $res[$nr] = ['value' => $value, 'days' => $list];
+    }
+    return $res;
+}
+
 /* Teamwertung aus den Ergebnissen der Spieler (vals: Spieler-ID => Wert). Wer noch kein Ergebnis hat, zählt nicht mit. */
 function cup_board(array $days, array $vals, string $type): ?array
 {
@@ -1388,6 +1411,16 @@ function totals(array $days): array
         $vals = [];
         foreach ($side['rows'] as $r) if ($r['thru'] && !$r['nr']) foreach ($r['ids'] as $id) $vals[$id] = $r['sort'];
         $out['cup'] = cup_board($days, $vals, $side['type']);
+        if ($out['cup'] && count($started) > 1) { // mehrere Tage: schlechtester Tag jedes Teams fällt weg
+            $tot = cup_days_total($days, $started, $side['type']);
+            $low = $side['type'] === 'stroke';
+            foreach ($out['cup']['teams'] as &$t) { $x = $tot[$t['nr']] ?? ['value' => null, 'days' => []]; $t['value'] = $x['value']; $t['days'] = $x['days']; $t['count'] = count(array_filter($x['days'], fn($y) => !$y['dropped'])); }
+            unset($t);
+            $better = fn($a, $b) => [$a === null, $low ? $a : -$a] <=> [$b === null, $low ? $b : -$b];
+            usort($out['cup']['teams'], fn($a, $b) => $better($a['value'], $b['value']) ?: $a['nr'] <=> $b['nr']);
+            foreach ($out['cup']['teams'] as $k => &$t) $t['pos'] = $t['value'] === null ? null : ($k && $out['cup']['teams'][$k - 1]['value'] === $t['value'] ? $out['cup']['teams'][$k - 1]['pos'] : $k + 1);
+            unset($t);
+        }
         $out['cupNames'] = cup_names($days[0]['rd']);
     }
     if ($f = flight_total($days)) $out['flightCup'] = $f;

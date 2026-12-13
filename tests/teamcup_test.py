@@ -114,7 +114,20 @@ for fmt, extra in CASES:
             check(c and sum(len(t['players']) for t in c['teams']) == 13 and all(t['value'] is not None for t in c['teams']), fmt, 'Gesamt-Teamwertung', c)
             rows = (tot.get('netto') or tot.get('brutto'))['rows']
             check(all(len(r['cup']) == 1 for r in rows) and 'ids' not in rows[0], fmt, 'Team-Kennzeichen Gesamt', rows[0])
-            if c: check(expect(c, score) is None, fmt, 'Gesamt-Rechnung', expect(c, score))
+            if c and not multi: check(expect(c, score) is None, fmt, 'Gesamt-Rechnung', expect(c, score))
+            if c and multi:  # Gesamt über Tage: pro Team der schlechteste Tag fällt weg, die übrigen Tagesergebnisse zählen
+                per = {}
+                for dd in tot['days']:
+                    if dd['state'] == 'draft': continue
+                    for t in (call('live/' + dd['code'], t=A).get('cup') or {}).get('teams', []):
+                        if t['value'] is not None: per.setdefault(t['nr'], []).append(t['value'])
+                low = c['type'] == 'stroke'
+                for t in c['teams']:
+                    v = per.get(t['nr'], [])
+                    if len(v) > 1: v.remove(max(v) if low else min(v))
+                    want = None if not v else float((Decimal(sum(v)) / len(v)).quantize(Decimal('0.1'), ROUND_HALF_UP)) if score == 'avg' else sum(v)
+                    if score == 'drop' and per.get(t['nr']) and len(per[t['nr']]) > 1: pass
+                    check(t['value'] == want, fmt, 'Gesamt Tage', t['name'], t['value'], want, per.get(t['nr']))
     print('ok' if not fails else 'FEHLER', fmt, extra)
 
 # ungültige Eingaben, Ausschalten
