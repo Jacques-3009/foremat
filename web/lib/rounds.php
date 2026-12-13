@@ -1056,7 +1056,7 @@ function invite_state(array $root, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
-        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {

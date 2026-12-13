@@ -2,6 +2,39 @@
 // Turniere: anlegen, einladen, Kader, Flights, Start. Dazu die Einladungsseite für Spieler. Nutzt die Helfer aus app.js.
 const baseUrl = () => me.shareUrl || location.origin + location.pathname.replace(/[^/]*$/, '');
 const shareLink = (kind, code) => `${baseUrl()}go/?${kind}=${code}`; // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
+// Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
+const inviteBlock = d => {
+  const many = d.days.length > 1;
+  const waText = url => `⛳ *Einladung zum Golfturnier*
+
+Hallo zusammen,
+
+ich lade euch herzlich ein zum Turnier
+*${d.round.name}*
+
+${many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.round.formatName || ''}`}
+
+Meldet euch bitte hier mit E-Mail und aktuellem HCPI an:
+${url}
+
+Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
+
+📲 *Tipp: Foremat auf den Homebildschirm legen*
+So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
+1. Link öffnen (iPhone: Safari, Android: Chrome)
+2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
+    Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
+3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
+
+🔔 *Benachrichtigungen einschalten*
+Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde vor eurem Start, sagt euch, mit wem ihr im Flight spielt, und meldet sich 15 Minuten vorher noch einmal.
+
+Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
+  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
+  return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
+    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
+
+};
 async function copy(text, done = 'Link kopiert.') { try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Link kopieren:', text); } }
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
 const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${r.days > 1 ? `${r.days} Tage, ${fdate(r.date)} bis ${fdate(r.until)}` : `${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}`}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}${r.coHost ? `, 2. Organisator: ${esc(r.coHost)}` : ''}` : r.mine === false ? ', du bist 2. Organisator' : ''}</span></div></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
@@ -139,6 +172,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     const joint = (key, title) => `<label>${title}: Damen und Herren<select data-change="joint" data-k="${key}">${opt('', 'getrennt werten', S[key] ? '1' : '')}${opt('1', 'gemeinsam werten (Gesamt)', S[key] ? '1' : '')}</select></label>`;
     draw(`<h1>${add ? 'Turniertag hinzufügen' : edit ? 'Turnier bearbeiten' : dup ? 'Turnier kopieren' : 'Turnier oder eigene Runde anlegen'}</h1>
     ${edit && old.state !== 'draft' ? '<div class="note">Dieser Tag hat schon begonnen. Beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Foursome, Greensome) gehen eingetragene Scores nicht mit.</div>' : ''}
+    ${edit && old?.invite ? `<h2>Einladung</h2>${inviteBlock(old)}` : ''}
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
     ${fresh && S.days.length > 1 ? '<p style="margin-top:12px">Jeder Tag bekommt eine eigene Tageswertung. Dazu gibt es eine Gesamtwertung über alle Tage. Platz und Spielform kannst du für jeden Tag einzeln wählen.</p>' : ''}
@@ -277,37 +311,7 @@ async function roundView(pg, id) {
   const both = () => d.holes === 18;
   const plan = i => { const r = d.round, m = r.time && (+r.time.slice(0, 2) * 60 + +r.time.slice(3) + i * (r.gap || 0)) % 1440; return { time: r.time ? `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` : '', tee: both() ? r.startTee || 1 : d.days[d.nr - 1].start.tee }; };
   const many = () => d.days.length > 1, dayName = () => many() ? `Tag ${d.nr}` : 'Turnier';
-  let wa = false; // Einladungstext für WhatsApp ist aufgeklappt
-  const waText = url => `⛳ *Einladung zum Golfturnier*
-
-Hallo zusammen,
-
-ich lade euch herzlich ein zum Turnier
-*${d.round.name}*
-
-${many() ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${(d.round.formatName || fmt().name)}`}
-
-Meldet euch bitte hier mit E-Mail und aktuellem HCPI an:
-${url}
-
-Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
-
-📲 *Tipp: Foremat auf den Homebildschirm legen*
-So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store:
-1. Link öffnen (iPhone: Safari, Android: Chrome)
-2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
-    Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
-3. Foremat über das neue Symbol öffnen und dort anmelden. Ihr bleibt angemeldet.
-
-🔔 *Benachrichtigungen einschalten*
-Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde vor eurem Start, sagt euch, mit wem ihr im Flight spielt, und meldet sich 15 Minuten vorher noch einmal.
-
-Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
-  const invite = () => {
-    const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many() ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url}`;
-    return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
-    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><button class="sec" data-act="wa" aria-expanded="${wa}">WhatsApp</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div>${wa ? `<div class="watext"><h3>Einladungstext für WhatsApp</h3><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></div>` : ''}</div>`;
-  };
+  const invite = () => inviteBlock(d);
   let askHost = false; // Organisator will doch mitspielen, sein HCPI fehlt noch
   const out = p => p.host && d.hostOut;
   const needHost = () => d.needHost || askHost ? `<form data-submit="golf" class="card sand"><h3>Spielst du mit?</h3><p>Als Organisator stehst du immer an erster Stelle im Kader. Zum Mitspielen braucht Foremat einmal deinen HCPI.</p><div class="grid small"><label>Dein aktueller HCPI<input name="hi" placeholder="z. B. 18,4" autocomplete="off" value="${hcp(me.profile?.hi)}" required></label><label>Deine Wertung<select name="gender" required>${opt('', 'Bitte wählen', me.profile?.gender || '')}${opt('M', 'Herren', me.profile?.gender)}${opt('W', 'Damen', me.profile?.gender)}</select></label></div><div class="row" style="margin-top:12px"><button>Ich spiele mit</button><button type="button" class="sec" data-act="hostOut">Ich spiele nicht mit</button></div></form>` : '';
@@ -372,7 +376,6 @@ Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${m
   const step = (what, question) => async () => { if (question && !confirm(question)) return; await post(`rounds/${id}/${what}`); await load(true); scrollTo(0, 0); };
   Object.assign(acts, {
     copy: b => copy(b.dataset.t),
-    wa: () => { wa = !wa; show(); app.querySelector('.watext')?.scrollIntoView({ block: 'nearest' }); },
     copyWa: b => copy(b.dataset.t, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.'),
     start: async () => {
       const n = free().length;
@@ -539,7 +542,9 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (push === 'on') (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription().then(s => tellPush(s, { on: true })).catch(() => {}); // hält Zeitzone und Adresse aktuell
     if (pg === page) show();
   };
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
+  // Beschreibung und Dokumente gehören zur Einladung: jeder sieht sie vor der Anmeldung
+  const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `<p>${esc(d.description).replace(/\n/g, '<br>')}</p>` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + info() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     join: submit(async f => {
