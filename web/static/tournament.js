@@ -263,7 +263,7 @@ async function roundForm(pg, id, add = false, dup = false) {
 
 // ---------- Verwalten ----------
 async function roundView(pg, id) {
-  let d = await api('rounds/' + id), flights = [], dirty = false, edit = null;
+  let d = await api('rounds/' + id), flights = [], dirty = false, edit = null, swapPick = null;
   if (pg !== page) return;
   remember(id, d.round.name); // für HOME und das Foremat-Logo
   const fmt = () => me.formats[d.round.format], teams = () => fmt().team && !(d.round.teamSize >= 3);
@@ -335,8 +335,9 @@ async function roundView(pg, id) {
     if (!all.length) return '';
     const head = `<div class="row between"><h3>Zufallsteams</h3><button class="sec" data-act="mixPairs">Mischen</button></div>`;
     if (all.some(x => !x.pair)) return `<div class="card">${head}<p class="mute">Neue Spieler im Entwurf bekommen ihren Partner beim Speichern oder beim Klick auf Mischen. Nur Spieler in einem Flight zählen, Spieler im Kader ohne Flight bleiben außen vor.</p></div>`;
-    const groups = [...new Set(all.map(x => x.pair))].sort((a, b) => a - b).map(n => all.filter(x => x.pair === n).map(x => { const p = person(x.id); return `${esc(byLast(p))} <span class="mute">(Flight ${flights.findIndex(f => f.players.some(y => y.id === x.id)) + 1})</span>`; }));
-    return `<div class="card">${head}<p class="mute">Bleiben bis Rundenende geheim. Die Teams gehen über alle Flights.</p><ul>${groups.map((g, i) => `<li><strong>Team ${i + 1}:</strong> ${g.join(' / ')}</li>`).join('')}</ul></div>`;
+    const cell = x => `${esc(byLast(person(x.id)))} <span class="mute">(Flight ${flights.findIndex(f => f.players.some(y => y.id === x.id)) + 1})</span> <button class="sec" data-act="swapPick" data-p="${x.id}">${swapPick === x.id ? 'Ausgewählt' : 'Tauschen'}</button>`;
+    const groups = [...new Set(all.map(x => x.pair))].sort((a, b) => a - b).map(n => all.filter(x => x.pair === n));
+    return `<div class="card">${head}<p class="mute">Bleiben bis Rundenende geheim. Die Teams gehen über alle Flights.${swapPick ? ' Jetzt den zweiten Spieler wählen, mit dem getauscht werden soll.' : ' Für den Notfall: auf „Tauschen“ bei zwei Spielern aus verschiedenen Teams klicken.'}</p><ul>${groups.map((g, i) => `<li><strong>Team ${i + 1}:</strong> ${g.map(cell).join(' / ')}</li>`).join('')}</ul></div>`;
   };
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
@@ -441,6 +442,13 @@ async function roundView(pg, id) {
     startList: () => { if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.'); location.hash = '#/startliste/' + id; },
     undo: () => { reset(); show(); },
     saveFlights: async () => { await post(`rounds/${id}/flights`, { flights }); toast('Einteilung gespeichert.'); await load(true); },
+    swapPick: async b => {
+      const pid = b.dataset.p;
+      if (!swapPick) { swapPick = pid; show(); return; }
+      const first = swapPick; swapPick = null;
+      if (first === pid) { show(); return; }
+      await post(`rounds/${id}/flights`, { flights, swap: [first, pid] }); toast('Spieler getauscht.'); await load(true);
+    },
     mixPairs: async () => { if (!confirm('Zufallsteams neu mischen?\n\nJeder bekommt einen neuen Partner. Die Einteilung wird dabei gespeichert.')) return; await post(`rounds/${id}/flights`, { flights, mix: true }); toast('Zufallsteams neu gemischt.'); await load(true); },
     resetFlights: async () => { if (!confirm('Alle Flights dieses Turniertags zurücksetzen?\n\nDie Spieler bleiben im Kader, sind danach aber nicht mehr eingeteilt. Nicht gespeicherte Änderungen gehen verloren.')) return; await post(`rounds/${id}/flights`, { flights: [] }); toast('Flights zurückgesetzt. Du kannst jetzt neu einteilen.'); await load(true); },
     edit: b => { edit = person(b.dataset.p); show(); app.querySelector('#person').scrollIntoView({ block: 'center' }); },

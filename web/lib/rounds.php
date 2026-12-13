@@ -635,7 +635,7 @@ function remove_player(string $id, array $d): never
 /* Speichert die Einteilung: [{id?, time?, start?, players: [{id, tee?, team?}]}]. time und start nur, wenn der Flight vom Plan des Tages abweicht */
 /* Blind-Partner: Zweierteams über alle Flights des Turniertags. Foremat lost die Spieler neu aus, sobald sich der Kreis der
    Teilnehmer ändert. Bleibt der Kreis gleich, bleiben die Paare erhalten, auch wenn Spieler den Flight wechseln. */
-function blind_pairs(array $rd, array $flights, bool $mix = false): array
+function blind_pairs(array $rd, array $flights, bool $mix = false, ?array $swap = null): array
 {
     $ids = [];
     foreach ($flights as $f) foreach ($f['players'] as $p) $ids[] = $p['id'];
@@ -646,6 +646,12 @@ function blind_pairs(array $rd, array $flights, bool $mix = false): array
         shuffle($ids);
         $pairOf = [];
         foreach ($ids as $k => $id) $pairOf[$id] = intdiv($k, 2) + 1;
+    }
+    if ($swap) { // Handtausch im Notfall: die beiden Spieler tauschen ihre Teams, die anderen bleiben
+        [$a, $b] = array_values($swap) + [null, null];
+        if (!isset($pairOf[$a], $pairOf[$b]) || $a === $b) fail(422, 'Zum Tauschen müssen zwei verschiedene Spieler des Turniertags gewählt sein.');
+        if ($pairOf[$a] === $pairOf[$b]) fail(422, 'Diese beiden spielen schon als Team zusammen.');
+        [$pairOf[$a], $pairOf[$b]] = [$pairOf[$b], $pairOf[$a]];
     }
     foreach ($flights as &$f) foreach ($f['players'] as &$p) { $p['pair'] = $pairOf[$p['id']]; $p['team'] = 1; }
     unset($f, $p);
@@ -682,7 +688,7 @@ function save_flights(string $id, array $d): never
                 'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
                 + (isset(FORMATS[$rd['format']]['agreed']) ? give_of($f, $known, $players, count(played_holes($rd))) : []);
         }
-        if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights, !empty($d['mix']));
+        if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights, !empty($d['mix']), is_array($d['swap'] ?? null) ? array_map(fn($x) => ident($x) ?? '', $d['swap']) : null);
         save_round($id, ['flights' => $flights] + $rd);
     });
     out(['ok' => true]);
