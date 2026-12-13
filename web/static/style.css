@@ -307,7 +307,7 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 .scard th.in{background:var(--accent)}
 .scard td{position:relative}
 .scard .ticks{position:absolute;top:2px;right:3px;display:flex;gap:2px;align-items:flex-start}
-.scard .ticks .tk{display:block;width:3px;height:10px;background:var(--navy)}
+.scard .ticks .tk{display:block;width:2px;height:9px;background:var(--navy)}
 .scard .vg td{font-size:.9em}
 .scard .sirow td{font-size:.9em;opacity:.8}
 .ponly{display:none}
