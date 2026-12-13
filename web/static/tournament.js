@@ -20,7 +20,7 @@ async function rounds(pg) {
 async function archive(pg) {
   const list = (await api('rounds')).filter(r => r.state === 'done');
   if (pg !== page) return;
-  draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(roundCard).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
+  draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(r => `${roundCard(r)}<p style="margin:-8px 0 16px"><a class="btn sec" href="#/kopie/${r.id}">Als neues Turnier kopieren</a></p>`).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
 }
 
 // Macht aus dem gewählten Bild ein kleines PNG und liest die Farben aus. Helle Logos mit durchsichtigem Grund bekommen einen dunklen Hintergrund.
@@ -70,15 +70,19 @@ async function readPhoto(file) {
 
 // ---------- Anlegen und Bearbeiten ----------
 // id: Tag bearbeiten; add: Tag zum Turnier id hinzufügen; sonst neues Turnier
-async function roundForm(pg, id, add = false) {
+async function roundForm(pg, id, add = false, dup = false) {
   const [list, old] = await Promise.all([api('courses'), id ? api('rounds/' + id) : null]);
   if (pg !== page) return;
   old?.round && !list.some(c => c.id === old.round.course.id) && list.push(old.round.course);
-  const F = me.formats, courseOf = d => list.find(c => c.id === d.course), fresh = !id, edit = id && !add, multi = () => S.days.length > 1 || (old && (add || old.days.length > 1));
+  // Kopie: alle Turniertage mit allen Einstellungen laden (die Übersicht hat nur die Eckdaten)
+  const dayRounds = dup && old ? await Promise.all(old.days.map(d => api('rounds/' + d.id))) : null;
+  if (pg !== page) return;
+  dayRounds?.forEach(x => !list.some(c => c.id === x.round.course.id) && list.push(x.round.course));
+  const F = me.formats, courseOf = d => list.find(c => c.id === d.course), fresh = !id || dup, edit = id && !add && !dup, multi = () => S.days.length > 1 || (old && (add || old.days.length > 1));
   const plus = date => { const d = new Date(date + 'T12:00'); d.setDate(d.getDate() + 1); return isNaN(d) ? '' : d.toISOString().slice(0, 10); };
   const fromRound = r => ({ date: r.date, country: r.course.country, course: r.course.id, format: r.format, choice: r.variant || r.format, formatName: r.formatName, formatInfo: r.formatInfo, scoring: r.scoring, teamSize: r.teamSize, allowance: r.allowance, holes: r.holes, counts: r.counts, time: r.time || '', gap: r.gap ?? 10, startTee: r.startTee || 1 });
   if (old) {
-    S = { name: old.round.name, logo: old.round.logo, netClasses: !!old.round.netClasses, einzel: !!old.round.einzel, netJoint: old.round.netJoint ?? !!old.round.netClasses, netCount: old.round.netCount || 3, teamCup: old.round.teamCup || 0, flightCup: !!old.round.flightCup, teamScore: old.round.teamScore || 'avg', teamColors: old.round.teamColors || ['blau', 'rot', 'gruen'], netLimits: old.round.netLimits?.map(v => (v < 0 ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',')) || null, grossJoint: !!old.round.grossJoint, noDouble: !!old.round.noDouble, tiebreak: old.round.tiebreak || '', days: [fromRound(old.round)] };
+    S = { name: old.round.name, logo: dup ? null : old.round.logo, netClasses: !!old.round.netClasses, einzel: !!old.round.einzel, netJoint: old.round.netJoint ?? !!old.round.netClasses, netCount: old.round.netCount || 3, teamCup: old.round.teamCup || 0, flightCup: !!old.round.flightCup, teamScore: old.round.teamScore || 'avg', teamColors: old.round.teamColors || ['blau', 'rot', 'gruen'], netLimits: old.round.netLimits?.map(v => (v < 0 ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',')) || null, grossJoint: !!old.round.grossJoint, noDouble: !!old.round.noDouble, tiebreak: old.round.tiebreak || '', days: dup ? dayRounds.map(x => ({ ...fromRound(x.round), date: '' })) : [fromRound(old.round)] };
     if (add) S.days[0].date = plus(old.days.at(-1).date);
   } else {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
@@ -87,7 +91,7 @@ async function roundForm(pg, id, add = false) {
   const asHost = fresh && me.role === 'org'; // der Organisator ist immer der erste Spieler im Kader
   if (asHost) Object.assign(S, { plays: true, hi: hcp(me.profile.hi), gender: me.profile.gender || '' });
   let logo; // undefined = unverändert, null = entfernen, sonst neues Bild
-  let theme = old?.round.theme || null, recolor = false; // Farben aus dem Logo, recolor = geändert
+  let theme = dup ? null : old?.round.theme || null, recolor = false; // Farben aus dem Logo, recolor = geändert
   const hasLogo = () => logo || (logo === undefined && S.logo);
   // Logo aus einer älteren Version: Farben nachträglich bestimmen
   if (edit && S.logo && old.round.theme === undefined) {
@@ -129,7 +133,7 @@ async function roundForm(pg, id, add = false) {
   function show() {
     const has = (...k) => S.days.some(d => k.includes(d.format)) || old?.days.some(d => k.includes(d.formatBase)), net = has('both', 'stableford'), gross = has('both', 'brutto');
     const joint = (key, title) => `<label>${title}: Damen und Herren<select data-change="joint" data-k="${key}">${opt('', 'getrennt werten', S[key] ? '1' : '')}${opt('1', 'gemeinsam werten (Gesamt)', S[key] ? '1' : '')}</select></label>`;
-    draw(`<h1>${add ? 'Turniertag hinzufügen' : edit ? 'Turnier bearbeiten' : 'Turnier oder eigene Runde anlegen'}</h1>
+    draw(`<h1>${add ? 'Turniertag hinzufügen' : edit ? 'Turnier bearbeiten' : dup ? 'Turnier kopieren' : 'Turnier oder eigene Runde anlegen'}</h1>
     ${edit && old.state !== 'draft' ? '<div class="note">Dieser Tag hat schon begonnen. Beim Wechsel zu oder von einer Teamform mit einem Ball (Scramble, Foursome, Greensome) gehen eingetragene Scores nicht mit.</div>' : ''}
     ${add ? `<p>${esc(S.name)}: Kader, Einladung und Logo gelten auch für den neuen Tag.</p>` : `<div class="grid"><label>Name des Turniers<input data-b="name" placeholder="z. B. Mallorca 2027" maxlength="100" value="${esc(S.name)}"></label>
     ${fresh ? `<label>Anzahl Turniertage<select data-change="count">${Array.from({ length: 14 }, (_, i) => opt(i + 1, i ? `${i + 1} Tage` : '1 Tag', S.days.length)).join('')}</select></label>` : ''}</div>
@@ -205,6 +209,7 @@ async function roundForm(pg, id, add = false) {
       });
       if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
       const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0] } }))).id;
+      if (dup && old.squad) for (const p of old.squad.filter(p => !p.host)) await post(`rounds/${rid}/squad`, { first: p.first, last: p.last, hi: p.pending ? '' : p.hi, gender: p.gender || 'M', email: p.email || undefined }).catch(e => toast(`${p.first} ${p.last}: ${e.message}`));
       if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1], icon: logo ? await makeIcon(logo).catch(() => null) : null }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
       location.hash = '#/turnier/' + rid;
     },
