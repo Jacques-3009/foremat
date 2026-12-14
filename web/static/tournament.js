@@ -2,6 +2,7 @@
 // Turniere: anlegen, einladen, Kader, Flights, Start. Dazu die Einladungsseite für Spieler. Nutzt die Helfer aus app.js.
 const baseUrl = () => me.shareUrl || location.origin + '/';
 const shareLink = (kind, code) => kind === 'e' ? `${baseUrl()}e/${code}` : `${baseUrl()}go/?${kind}=${code}`; // Einladung: foremat.de/e/CODE, das Home-Bildschirm-Symbol behält diese Adresse // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
+const personalLink = (invite, pid) => `${baseUrl()}e/${invite}#/einladung/${invite}/${pid}`; // persönlicher Link aus der Kaderliste: nur Anmeldung mit E-Mail und Turniercode
 // Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
 const inviteBlock = d => {
   const many = d.days.length > 1;
@@ -14,7 +15,7 @@ ich lade euch herzlich ein zum Turnier
 
 ${many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.round.formatName || ''}`}
 
-Meldet euch bitte hier mit E-Mail und aktuellem HCPI an:
+Meldet euch bitte hier mit E-Mail und aktuellem HCPI an. Den Turniercode bekommt ihr per E-Mail-Bestätigung:
 ${url}
 
 Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
@@ -24,15 +25,15 @@ So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store. Wichtig: Das
 1. Diesen Einladungslink in Safari (iPhone) oder Chrome (Android) öffnen
 2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
     Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
-3. Das neue Symbol öffnet direkt das Turnier. Dort meldet ihr euch einmal mit E-Mail und HCPI an, danach seid ihr drin.
+3. Das neue Symbol öffnet direkt das Turnier. Dort meldet ihr euch einmal mit E-Mail und Turniercode an, danach seid ihr drin.
 
 🔔 *Benachrichtigungen einschalten*
 Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start. Mit „Test-Benachrichtigung senden“ prüft ihr vorher, ob es auf eurem Gerät klappt. Wer eine E-Mail-Adresse angegeben hat, bekommt außerdem 24 Stunden vor der ersten Tee Time eine E-Mail mit Flighteinteilung und Turnierformat.
 
 Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
-  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und HCPI an: ${url} Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
-  return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader.</p><p class="url">${esc(url)}</p>
-    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button><a class="btn sec" href="mailto:?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&amp;body=${encodeURIComponent(text)}">E-Mail</a></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
+  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und aktuellem HCPI an: ${url} Den Turniercode bekommst du danach per E-Mail. Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
+  return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler, die noch nicht im Kader stehen. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader. Die Bestätigung mit dem Turniercode kommt automatisch per E-Mail. Spieler, die du schon eingetragen hast, lädst du mit „Einladen“ in der Kaderliste ein.</p><p class="mute">Tipp: Danach den Link auf den Homescreen legen, dann öffnet sich das Turnier direkt.</p><p class="url">${esc(url)}</p>
+    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
 
 };
 function copy(text, done = 'Link kopiert.') {
@@ -340,20 +341,20 @@ async function roundView(pg, id) {
   const inviteText = (p, full, kind) => {
     const code = full ? d.round.loginCode : '••••••••';
     const login = p.email ? `E-Mail-Adresse: ${p.email}\nTurniercode: ${code}` : `Deine E-Mail-Adresse fehlt noch. Schick sie mir, dann kannst du dich anmelden.\nTurniercode: ${code}`;
-    const vars = { name: p.first || p.last || p.name, turnier: d.round.name, datum: (d.round.date || '').split('-').reverse().join('.'), ort: d.round.course.name, link: shareLink('e', d.invite), orga: me.role === 'org' ? (me.profile?.first || me.name) : 'Dein Organisator', login };
+    const vars = { name: p.first || p.last || p.name, turnier: d.round.name, datum: (d.round.date || '').split('-').reverse().join('.'), ort: d.round.course.name, link: personalLink(d.invite, p.id), orga: me.role === 'org' ? (me.profile?.first || me.name) : 'Dein Organisator', login };
     return tplText(kind).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   };
   const invitePanel = () => {
     const p = inviting && person(inviting);
     if (!p) return '';
-    const url = shareLink('e', d.invite);
+    const url = personalLink(d.invite, p.id);
     const block = (kind, title, label) => `<div class="card"><h4>${title}</h4><p style="white-space:pre-wrap">${esc(inviteText(p, !!p.invited, kind))}</p><button data-act="sendInvite" data-kind="${kind}" data-p="${p.id}">${label}</button></div>`;
     return `<div class="card sand" id="invitePanel"><div class="row between"><h3>${esc(p.name)} einladen</h3><button class="link" data-act="inviteClose">Schließen</button></div>
       ${d.round.loginCode ? '' : '<p><strong>Dieses Turnier hat noch keinen Turniercode.</strong> Vergib ihn unter „Bearbeiten“, dann können sich Spieler per E-Mail anmelden.</p>'}
       ${p.email ? '' : '<p><strong>Ohne E-Mail-Adresse</strong> funktioniert die Anmeldung per E-Mail nicht. Nutze WhatsApp und trag die Adresse nach.</p>'}
       <div class="flight"><div class="qr">${qrSvg(url)}</div><div><p class="url">${esc(url)}</p><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div>
       ${p.invited ? `<p>Turniercode: <strong class="big">${esc(d.round.loginCode)}</strong></p>` : '<p class="mute">Der Turniercode erscheint hier, sobald du die Nachricht verschickt hast.</p>'}
-      ${p.email ? block('mail', 'E-Mail', 'E-Mail öffnen') : ''}${block('wa', 'WhatsApp', 'In WhatsApp öffnen')}
+      ${p.email ? block('mail', 'E-Mail', 'Text kopieren') : ''}${block('wa', 'WhatsApp', 'Text kopieren')}
       <details><summary>Vorlagen bearbeiten</summary><label>E-Mail-Vorlage<textarea id="tplMail" rows="10">${esc(tplText('mail'))}</textarea></label><label>WhatsApp-Vorlage<textarea id="tplWa" rows="5">${esc(tplText('wa'))}</textarea></label><p class="mute">Platzhalter: {name}, {turnier}, {datum}, {ort}, {link}, {orga}, {login}</p><div class="row"><button data-act="tplSave">Vorlagen speichern</button><button class="sec" data-act="tplReset">Standard</button></div></details></div>`;
   };
   const squad = () => `<div class="row between"><h2>Kader (${d.squad.length})</h2>${d.squad.length ? '<button class="sec" data-act="squadList">Kaderliste drucken</button>' : ''}</div>${needHost()}${hostCheck()}${hostPush()}${invitePanel()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${esc(byLast(p))}</strong> ${pTags(p)}${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}${p.pending || p.host ? '' : p.opened ? `<br><small class="mute">Einladung geöffnet ${new Date(p.opened * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : '<br><small class="mute">Einladung noch nicht geöffnet</small>'}${p.invited ? `<br><small class="mute">Einladung verschickt ${new Date(p.invited * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}${[['2', 'coHost'], ['3', 'coHost3']].filter(([, k]) => d[k]?.id === p.id).map(([n, k]) => `<br><small><strong>${n}. Organisator</strong>${me.role === 'admin' && !d[k].account ? ' <span class="mute">(hat noch kein Foremat-Konto mit dieser E-Mail-Adresse)</span>' : ''}</small>`).join('')}</td><td class="n">${out(p) ? '–' : p.pending ? '<span class="mute">fehlt</span>' : hcp(p.hi)}</td><td>${out(p) ? '' : p.pending ? '<small class="mute">meldet sich per Link an</small>' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${classTag(d.groups?.map[p.id]) || '–'}</td>` : ''}<td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="invitePerson" data-p="${p.id}">Einladen</button>${out(p) ? '' : ` <button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}${me.role !== 'admin' || p.host ? '' : [['2', 'coHost', 'coHost3'], ['3', 'coHost3', 'coHost']].map(([n, k, other]) => d[k]?.id === p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="">${n}. Organisator zurücknehmen</button>` : p.email && d[other]?.id !== p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="${p.id}">Als ${n}. Organisator benennen</button>` : '').join('')}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
@@ -507,8 +508,7 @@ async function roundView(pg, id) {
     tplReset: () => { localStorage.removeItem('foremat:tpl:mail'); localStorage.removeItem('foremat:tpl:wa'); show(); },
     sendInvite: async b => {
       const p = person(b.dataset.p), kind = b.dataset.kind, text = inviteText(p, true, kind);
-      if (kind === 'mail') location.href = `mailto:${encodeURIComponent(p.email || '')}?subject=${encodeURIComponent('Einladung: ' + d.round.name)}&body=${encodeURIComponent(text)}`;
-      else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      await copy(text, 'Text kopiert. Jetzt in E-Mail oder WhatsApp einfügen.'); // nur die Vorlage, kein Link zu E-Mail oder WhatsApp
       await post(`rounds/${id}/invited`, { player: p.id }); // erst jetzt wird der Code angezeigt
       await load(true);
     },
@@ -590,17 +590,15 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1></section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card narrow"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><button>Mit Turniercode anmelden</button></form>
-    <form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
-    ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
-    <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>
-    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann reichen E-Mail und HCPI.</p>' : ''}`;
+    ${personalOnly() ? '' : joinBlock()}
+    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}`;
   // mehrtägig: Flight und Ergebnis je Tag
   const plan = () => d.days.map(x => `<div class="card"><div class="row between"><div><h3>Tag ${x.nr}, ${fdate(x.date)}</h3><span class="mute">${esc(x.course)}, ${esc(x.format)}</span></div>${x.scorer && x.state === 'live' ? `<a class="btn" href="#/f/${x.scorer}">Scores eintragen</a>` : `<span class="state">${STATE[x.state]}</span>`}</div>
     <p style="margin:8px 0 0">${x.flight ? `${startText(x.start) ? `<strong>Dein Start: ${startText(x.start)}</strong><br>` : ''}Flight ${x.flight} mit ${esc(x.mates.join(' / ') || 'noch niemandem')}${x.card?.state === 'confirmed' ? ' <span class="okmark">✓ bestätigt</span>' : ''}` : 'Noch keinem Flight zugeteilt'}</p></div>`).join('');
   const mine = () => `<div class="row between"><h2>Hallo ${esc(d.me.first)}, du bist dabei</h2>${d.state === 'live' ? liveButton(d.code) : ''}</div>
     ${d.days.length > 1 ? plan() : d.me.flight ? `<p>${startText(d.me.start) ? `<strong class="big">Dein Start: ${startText(d.me.start)}</strong><br>` : ''}Du spielst in <strong>Flight ${d.me.flight}</strong> mit: ${esc(d.me.mates.join(' / ') || 'noch niemandem')}.</p>` : `<p>${d.state === 'draft' ? 'Der Organisator teilt dich noch einem Flight zu.' : 'Du bist keinem Flight zugeteilt. Bitte wende dich an den Organisator.'}</p>`}
     ${d.state === 'draft' ? `<p>Sobald das Turnier gestartet ist, kannst du hier Scores eintragen. Lass die Seite offen oder öffne den Link später noch einmal.</p>
-      <form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form>${d.me.host ? '' : '<button class="del" data-act="leave">Vom Turnier abmelden</button>'}`
+      ${d.state === 'draft' ? '' : `<form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form>${d.me.host ? '' : '<button class="del" data-act="leave">Vom Turnier abmelden</button>'}`}`
     : `${d.me.card?.canConfirm && d.state === 'live' ? `<div class="result"><h3>Bitte Ergebnis bestätigen</h3><p>${esc(d.me.card.by)} hat das Ergebnis von Flight ${d.me.flight} gespeichert.</p><a class="btn good" href="#/f/${d.me.scorer}">Prüfen und bestätigen</a></div>` : d.me.card?.state === 'confirmed' ? `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3></div>` : ''}<div class="row">${d.me.scorer && d.state === 'live' && d.days.length === 1 ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">${d.days.length > 1 ? 'Tageswertung' : 'Rangliste'}</a>${d.days.length > 1 ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}</div>`}`;
   // Benachrichtigungen: on, off, denied (im Gerät gesperrt), install (iPhone: erst auf den Home-Bildschirm legen) oder '' (geht hier nicht)
   const P = 'push:' + code;
@@ -627,13 +625,41 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   };
   // Beschreibung und Dokumente gehören zur Einladung: jeder sieht sie vor der Anmeldung
   const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `${descLong(d.description)}` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + info() + (d.me ? mine() + pushBox() : form()) + reportLink(code)); };
+  // Persönlicher Link (aus der Kaderliste): nur die Anmeldung mit E-Mail und Turniercode, sonst die normale Anmeldung
+  const personalOnly = () => location.hash.split('/')[3] !== undefined && !d.me;
+  const joinBlock = () => `<form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
+    ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
+    <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>`;
+  // Nach dem Login: hinterlegte Angaben prüfen, fehlende Angaben ergänzen und speichern (nur vor dem Start)
+  const checkBlock = () => {
+    const pm = d.me;
+    if (!pm || d.state !== 'draft') return '';
+    const miss = pm.pending || !pm.gender;
+    const mark = k => (k === 'hi' ? pm.pending : !pm.gender) ? '<span class="fehlt red"><strong>fehlt</strong></span> ' : '';
+    return `<h2>Angaben prüfen</h2><form data-submit="details" class="card narrow"><p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
+      <label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
+      <label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
+      <label>Nachname<input name="last" autocomplete="family-name" maxlength="40" required value="${esc(pm.last || '')}"></label>
+      <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label>
+      <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label>
+      <button>Angaben speichern</button></form>`;
+  };
+  // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
+  const deviceOut = () => `<div class="card sand narrow"><p>Du bist auf diesem Gerät angemeldet. Auf einem fremden Gerät melde dich ab.</p><button class="sec" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + info() + (d.me ? mine() + checkBlock() + pushBox() + deviceOut() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     login: submit(async f => {
       const e = f.elements;
       const r = await post('join/' + code + '/login', { email: e.email.value, code: e.code.value });
       save(K, r.secret);
+      await reload();
+    }),
+    deviceOut: async () => { if (confirm('Auf diesem Gerät abmelden?')) { localStorage.removeItem(K); toast('Auf diesem Gerät abgemeldet.'); await reload(); } },
+    details: submit(async f => {
+      const e = f.elements;
+      await api(`join/${code}/me`, { method: 'POST', body: { details: true, email: e.email.value, hi: num(e.hi.value), first: e.first.value, last: e.last.value, gender: e.gender.value }, player: load(K, '') });
+      toast('Angaben gespeichert.');
       await reload();
     }),
     join: submit(async f => {

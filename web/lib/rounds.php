@@ -1159,7 +1159,7 @@ function invite_state(array $root, ?array $p): array
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
@@ -1267,6 +1267,19 @@ function update_self(string $code, array $d): never
             run('DELETE FROM foremat_squad WHERE id=?', [$p['id']]);
             run('DELETE FROM foremat_push WHERE player=?', [$p['id']]);
             sync_days($id, fn($rd) => drop_player($rd, $p['id']));
+            return;
+        }
+        if (($d['details'] ?? false) === true) { // Angaben prüfen: Name, E-Mail, HCPI und Wertung aktualisieren
+            $first = text($d['first'] ?? null, 40, 'Vorname');
+            $last = text($d['last'] ?? null, 40, 'Nachname');
+            $gender = choice($d['gender'] ?? null, ['M', 'W'], 'Wertung');
+            $hi = hcpi($d['hi'] ?? null);
+            $mail = $host ? $p['email'] : email($d['email'] ?? null);
+            if ($mail !== $p['email'] && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $p['id']])) fail(409, 'Diese E-Mail-Adresse steht im Kader schon bei einem anderen Eintrag.');
+            $name = trim("$first $last");
+            run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, gender=?, email=?, hi=?, pending=0 WHERE id=?', [$name, $first, $last, $gender, $mail, $hi, $p['id']]);
+            if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $gender, $mail]);
+            sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => $hi, 'gender' => $gender]));
             return;
         }
         $hi = hcpi($d['hi'] ?? null);
