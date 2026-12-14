@@ -646,7 +646,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   };
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
   const deviceOut = () => `<div class="card sand narrow"><p>Du bist auf diesem Gerät angemeldet. Auf einem fremden Gerät melde dich ab.</p><button class="sec" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + info() + (d.me ? mine() + checkBlock() + pushBox() + deviceOut() : form()) + reportLink(code)); };
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? pushBox() : '') + info() + (d.me ? mine() + checkBlock() + deviceOut() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     login: submit(async f => {
