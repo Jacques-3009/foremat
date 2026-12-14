@@ -13,7 +13,22 @@ const MAX_SCORE = 8;
 function get_round(string $id, bool $lock = false): array
 {
     $r = row('SELECT * FROM foremat_rounds WHERE id=?' . ($lock ? for_update() : ''), [$id]) ?? fail(404, 'Turnier nicht gefunden.');
-    return ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r;
+    $rd = json_decode($r['json'], true) + ['maxScore' => MAX_SCORE];
+    return ['rd' => with_squad_hi($rd, squad_hi($r['parent'] ?: $r['id'])), 'version' => (int)$r['version']] + $r;
+}
+
+/* Der HCPI im Kader gilt: die Kopie im Flight wird beim Lesen auf den Kaderwert gebracht, damit eine Vorgabe nie veraltet. */
+function squad_hi(string $root): array
+{
+    return array_column(rows('SELECT id,hi FROM foremat_squad WHERE round_id=?', [$root]), 'hi', 'id');
+}
+
+function with_squad_hi(array $rd, array $hi): array
+{
+    foreach ($rd['flights'] ?? [] as $fk => $f) foreach ($f['players'] as $pk => $p) {
+        if (isset($hi[$p['id']])) $rd['flights'][$fk]['players'][$pk]['hi'] = (float)$hi[$p['id']];
+    }
+    return $rd;
 }
 
 /* Organisatoren sehen nur ihre eigenen Turniere und die, für die der Admin sie als 2. Organisator benannt hat; der Admin sieht alle. */
@@ -106,6 +121,8 @@ function days(string $root, bool $lock = false): array
     $list = array_map(fn($r) => ['rd' => json_decode($r['json'], true) + ['maxScore' => MAX_SCORE], 'version' => (int)$r['version']] + $r, rows('SELECT * FROM foremat_rounds WHERE id=? OR parent=?' . ($lock ? for_update() : ''), [$root, $root]));
     foreach ($list as &$d) $d['rd'] += ['counts' => kind_of($d['rd']) === 'single', 'netClasses' => false, 'netJoint' => $d['rd']['netClasses'] ?? false, 'grossJoint' => false, 'noDouble' => false, 'tiebreak' => '']; // Turniere aus älteren Versionen
     unset($d);
+    $hi = squad_hi($root);
+    foreach ($list as $k => $x) $list[$k]['rd'] = with_squad_hi($x['rd'], $hi);
     usort($list, fn($a, $b) => [$a['rd']['date'], (int)$a['created'], $a['id']] <=> [$b['rd']['date'], (int)$b['created'], $b['id']]);
     return $list;
 }
@@ -300,6 +317,7 @@ function edit_round(string $id, array $d): never
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
             $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'description' => $mine['description'], 'docs' => $mine['docs'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            if (!empty($d['allDays']) && $x['id'] !== $id && state_of($x['rd']) !== 'done') $rd['allowance'] = $mine['allowance']; // beendete Tage bleiben unverändert
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
     });
