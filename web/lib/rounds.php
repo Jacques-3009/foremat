@@ -195,7 +195,7 @@ function settings(array $d, ?array $old = null): array
     $cid = is_string($d['course'] ?? null) ? $d['course'] : '';
     $course = get_course($cid) ?? ($old && $old['course']['id'] === $cid ? $old['course'] : fail(422, 'Bitte einen Golfplatz wählen.'));
     if (!preg_match('/^\d{4}-\d\d-\d\d$/D', is_string($d['date'] ?? null) ? $d['date'] : '')) fail(422, FIELD . 'Datum');
-    $rd = ['name' => text($d['name'] ?? null, 100, 'Name des Turniers'), 'date' => $d['date'], 'format' => $format,
+    $rd = ['name' => text($d['name'] ?? null, 100, 'Name des Turniers'), 'loginCode' => login_code($d['loginCode'] ?? null, $old['loginCode'] ?? null), 'date' => $d['date'], 'format' => $format,
         'scoring' => is_array($fmt['scoring'] ?? null) ? (!empty($d['einzel']) ? 'mixed' : choice($d['scoring'] ?? null, $fmt['scoring'], 'Zählweise')) : 'stableford',
         'teamSize' => isset($fmt['sizes']) ? choice($d['teamSize'] ?? null, array_keys($fmt['sizes']), 'Teamgröße') : null,
         'allowance' => number($d['allowance'] ?? null, 0, 100, 'Vorgabenanteil'), 'holes' => choice($d['holes'] ?? 'all', ['all', 'front', 'back'], 'Löcher'),
@@ -267,7 +267,7 @@ function clock(mixed $v): ?string
 
 function create_round(array $d): never
 {
-    $common = array_intersect_key($d, ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1, 'description' => 1]);
+    $common = array_intersect_key($d, ['loginCode' => 1, 'name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1, 'description' => 1]);
     $list = array_map(fn($x) => settings($common + $x), isset($d['days']) ? items($d['days'], 1, 14, 'Turniertage (1 bis 14)') : [$d]);
     $me = need_user();
     $old = null;
@@ -316,7 +316,7 @@ function edit_round(string $id, array $d): never
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
         foreach ($all as $x) {
-            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'description' => $mine['description'], 'docs' => $mine['docs'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
+            $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'loginCode' => $mine['loginCode'], 'description' => $mine['description'], 'docs' => $mine['docs'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if (!empty($d['allDays']) && $x['id'] !== $id && state_of($x['rd']) !== 'done') $rd['allowance'] = $mine['allowance']; // beendete Tage bleiben unverändert
             if ($x['id'] === $id || $rd !== $x['rd']) save_round($x['id'], $rd);
         }
@@ -558,12 +558,24 @@ function host_plays(string $root, bool $plays): void
 }
 
 /* Kader nach Nachnamen, der Organisator steht immer an erster Stelle */
+/* Der Organisator hat die Einladung für einen Kader-Eintrag verschickt. Erst danach zeigt die App den Turniercode in der Kaderliste. */
+function mark_invited(string $round, array $d): never
+{
+    $root = root_id(my_round($round));
+    $pid = (string)($d['player'] ?? '');
+    if (!row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid])) fail(404, 'Diesen Kader-Eintrag gibt es nicht.');
+    put('foremat_meta', ['k' => "invited:$root:$pid"], ['v' => (string)time()]);
+    out(['ok' => true]);
+}
+
 function squad(string $id): array
 {
     $host = host_mail($id);
-    $list = array_map(function ($p) use ($host) {
+    $sent = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["invited:$id:%"]), 'v', 'k'); // Einladung verschickt, je Kader-Eintrag
+    $list = array_map(function ($p) use ($host, $sent, $id) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
-        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host] + $p;
+        $at = $sent["invited:$id:{$p['id']}"] ?? null;
+        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host, 'invited' => $at === null ? null : (int)$at] + $p;
     }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created,opened FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
@@ -1159,6 +1171,36 @@ function invite_state(array $root, ?array $p): array
     return $out + ['code' => pick_day($days, false)['code']];
 }
 
+/* Turniercode für die Anmeldung mit E-Mail: frei wählbar, leer = bisheriger Code oder ein neuer. */
+function login_code(mixed $v, ?string $old): string
+{
+    $c = is_string($v) ? strtoupper(trim($v)) : '';
+    if ($c === '') return $old ?: random_code();
+    return preg_match('/^[A-Z0-9]{4,20}$/D', $c) ? $c : fail(422, 'Der Turniercode braucht 4 bis 20 Buchstaben oder Ziffern, ohne Leerzeichen.');
+}
+
+function random_code(): string
+{
+    $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // ohne I, L, O, 0, 1 – leicht abzutippen
+    $s = '';
+    for ($i = 0; $i < 8; $i++) $s .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    return $s;
+}
+
+/* Anmeldung über die E-Mail-Adresse des Spielers und den Turniercode. Gibt den persönlichen Zugang zurück, wie bei der Einladung. */
+function join_login(string $code, array $d): never
+{
+    $r = invited($code);
+    $mail = email($d['email'] ?? null);
+    $try = throttle("login:{$r['id']}:$mail", 5, 900);
+    $given = strtoupper(trim(is_string($d['code'] ?? null) ? $d['code'] : ''));
+    $want = (string)($r['rd']['loginCode'] ?? '');
+    $p = row('SELECT id,name,secret FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $mail]);
+    if (!$p || $want === '' || $given === '' || !hash_equals($want, $given)) fail(403, 'E-Mail oder Turniercode stimmen nicht.');
+    forgive($try);
+    out(['secret' => $p['secret'], 'name' => $p['name']]);
+}
+
 /* Neue Anmeldung oder erneutes Anmelden mit derselben E-Mail und demselben HCPI. */
 function join_round(string $code, array $d): never
 {
@@ -1192,6 +1234,11 @@ function join_round(string $code, array $d): never
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, terms=?, pending=0 WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, time(), $new['id']]);
         sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
+    // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
+    if (!$merged && $new['email'] && mail_on()) {
+        $name = $r['rd']['name'] ?? 'dein Turnier';
+        send_mail($new['email'], "Anmeldung: $name", "Hallo {$p['first']},\n\ndu bist für das Turnier \"$name\" angemeldet.\n\nZum Anmelden brauchst du:\n- deine E-Mail-Adresse: {$new['email']}\n- den Turniercode: {$r['rd']['loginCode']}\n\nDie Einladung öffnest du hier: " . app_link('einladung/' . $r['invite']) . "\n\nTipp: Lege dir die Seite auf den Homescreen deines Handys.");
+    }
     out(['secret' => $new['secret'], 'merged' => $merged]); // merged: ein Eintrag des Organisators wurde übernommen
 }
 
