@@ -636,17 +636,16 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (!pm || d.state !== 'draft') return '';
     const miss = pm.pending || !pm.gender;
     const mark = k => (k === 'hi' ? pm.pending : !pm.gender) ? '<span class="fehlt red"><strong>fehlt</strong></span> ' : '';
-    return `<h2>Angaben prüfen</h2><form data-submit="details" class="card narrow"><p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
-      <label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
-      <label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
+    return `<h2>Angaben prüfen</h2><form data-submit="details" class="card sand" style="margin-top:20px"><p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px"><div><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
       <label>Nachname<input name="last" autocomplete="family-name" maxlength="40" required value="${esc(pm.last || '')}"></label>
-      <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label>
-      <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label>
+      <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label></div><div><label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
+      <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label></div></div>
       <button>Angaben speichern</button></form>`;
   };
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
   const deviceOut = () => `<div class="card sand narrow"><p>Du bist auf diesem Gerät angemeldet. Auf einem fremden Gerät melde dich ab.</p><button class="sec" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? pushBox() : '') + info() + (d.me ? mine() + checkBlock() + deviceOut() : form()) + reportLink(code)); };
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? checkBlock() + pushBox() : '') + info() + (d.me ? mine() + deviceOut() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     login: submit(async f => {
