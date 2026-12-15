@@ -1159,7 +1159,7 @@ function invite_state(array $root, ?array $p): array
     $out = ['name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
@@ -1280,6 +1280,7 @@ function update_self(string $code, array $d): never
             run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, gender=?, email=?, hi=?, pending=0 WHERE id=?', [$name, $first, $last, $gender, $mail, $hi, $p['id']]);
             if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $gender, $mail]);
             sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => $hi, 'gender' => $gender]));
+            put('foremat_meta', ['k' => 'checked:' . root_id($r) . ':' . $p['id']], ['v' => (string)time()]); // Angaben bestätigt
             return;
         }
         $hi = hcpi($d['hi'] ?? null);

@@ -591,7 +591,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card sand" style="margin-top:20px"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><button>Mit Turniercode anmelden</button></form>
     ${personalOnly() ? '' : joinBlock()}
-    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}`;
+    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}<p class="mute">Organisator? Zum Bearbeiten des Turniers melde dich mit deinem Konto an: <a href="#/anmelden">Anmelden</a></p>`;
   // mehrtägig: Flight und Ergebnis je Tag
   const plan = () => d.days.map(x => `<div class="card"><div class="row between"><div><h3>Tag ${x.nr}, ${fdate(x.date)}</h3><span class="mute">${esc(x.course)}, ${esc(x.format)}</span></div>${x.scorer && x.state === 'live' ? `<a class="btn" href="#/f/${x.scorer}">Scores eintragen</a>` : `<span class="state">${STATE[x.state]}</span>`}</div>
     <p style="margin:8px 0 0">${x.flight ? `${startText(x.start) ? `<strong>Dein Start: ${startText(x.start)}</strong><br>` : ''}Flight ${x.flight} mit ${esc(x.mates.join(' / ') || 'noch niemandem')}${x.card?.state === 'confirmed' ? ' <span class="okmark">✓ bestätigt</span>' : ''}` : 'Noch keinem Flight zugeteilt'}</p></div>`).join('');
@@ -636,7 +636,8 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (!pm || d.state !== 'draft') return '';
     const miss = pm.pending || !pm.gender;
     const mark = k => (k === 'hi' ? pm.pending : !pm.gender) ? '<span class="fehlt red"><strong>fehlt</strong></span> ' : '';
-    return `<h2>Angaben prüfen</h2><form data-submit="details" class="card sand" style="margin-top:20px"><p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
+    const ok = pm.checked ? `<p><span class="okmark">✓ Angaben bestätigt am ${new Date(pm.checked * 1000).toLocaleDateString('de-DE')}</span></p>` : '';
+    return `<h2>Angaben prüfen</h2><form data-submit="details" class="card sand" style="margin-top:20px">${ok}<p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px"><div><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
       <label>Nachname<input name="last" autocomplete="family-name" maxlength="40" required value="${esc(pm.last || '')}"></label>
       <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label></div><div><label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
@@ -645,7 +646,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   };
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
   // Oben auf der Seite: wer hier angemeldet ist, und Abmelden auf diesem Gerät. Der Eintrag im Kader bleibt erhalten.
-  const deviceOut = () => `<div class="row between" style="margin:8px 0"><span class="mute">Angemeldet als ${esc(d.me.name)}</span><button class="link" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
+  const deviceOut = () => `<div class="row between" style="margin:8px 0"><span class="mute">Angemeldet als ${esc(d.me.name)}${d.me.host ? '. Du bist Organisator? Zum Bearbeiten des Turniers <a href="#/anmelden">mit deinem Konto anmelden</a>.' : ''}</span><button class="link" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
   const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? deviceOut() + checkBlock() + pushBox() : '') + info() + (d.me ? mine() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
