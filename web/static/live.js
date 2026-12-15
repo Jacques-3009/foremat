@@ -148,7 +148,8 @@ function live(code, pg, mode, gate = false) { // gate: Spielerlink auf den Fligh
     if (v === null) return null;
     if (v === 0) return 0;
     const shots = net ? (u.shots[st.played.indexOf(h)] || 0) : 0;
-    return Math.max(0, st.course.holes[h].par + 2 - (v - shots));
+    const capped = st.cap && v > st.cap ? st.cap : v; // Blind-Partner: Höchstwert je Loch, wie in der Auswertung
+    return Math.max(0, st.course.holes[h].par + 2 - (capped - shots));
   };
   const card = () => sheet(), sheet = () => {
     const parOf = h => st.course.holes[h].par, n = st.played.length;
@@ -165,7 +166,7 @@ function live(code, pg, mode, gate = false) { // gate: Spielerlink auf den Fligh
     return `<div class="scroll"><table class="scard">${head}
     <tr class="parrow"><td>Par</td>${cells(parOf, hs => sum(hs, parOf))}</tr>
     <tr class="sirow"><td>Index</td>${cells(h => st.course.holes[h].si, () => 0)}</tr>
-    ${st.units.map(u => `${multi ? `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => hs.length === st.played.length ? sum(hs, h => shotsAt(u, h)) : '')}</tr>` : `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => sum(hs, h => shotsAt(u, h)))}</tr>`}<tr><td>${esc(u.name)}</td>${cells(h => { const v = val(u, h); return v === null ? '' : `<span class="sc ${mark(v, parOf(h))}">${st.points ? v : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`; }, hs => sum(hs, h => counted(val(u, h))))}</tr>${st.einzel ? ['Brutto', 'Netto'].map((label, k) => `<tr class="pts"><td>${label}</td>${cells(h => pts(u, h, k === 1) ?? '', hs => sum(hs, h => pts(u, h, k === 1) ?? 0))}</tr>`).join('') : ''}${st.einzel ? `<tr class="putts"><td>Putts</td>${cells(h => u.stats?.[h]?.putts ?? '', hs => sum(hs, h => u.stats?.[h]?.putts ?? 0))}</tr>` : ''}`).join('')}
+    ${st.units.map(u => `${multi ? `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => hs.length === st.played.length ? sum(hs, h => shotsAt(u, h)) : '')}</tr>` : `<tr class="vg"><td>Vorgabe</td>${cells(h => ticksOf(u, h), hs => sum(hs, h => shotsAt(u, h)))}</tr>`}<tr><td>${esc(u.name)}</td>${cells(h => { const v = val(u, h); if (v === null) return ''; const c = st.cap && v > st.cap ? st.cap : v; return `<span class="sc ${mark(c, parOf(h))}">${st.points ? (c < v ? `${c} (${v})` : v) : v === 0 ? `${MAX_SCORE}×` : counted(v) < v ? `${v} (${MAX_SCORE})` : v}</span>`; }, hs => sum(hs, h => counted(val(u, h))))}</tr>${st.einzel ? ['Brutto', 'Netto'].map((label, k) => `<tr class="pts"><td>${label}</td>${cells(h => pts(u, h, k === 1) ?? '', hs => sum(hs, h => pts(u, h, k === 1) ?? 0))}</tr>`).join('') : ''}${st.einzel ? `<tr class="putts"><td>Putts</td>${cells(h => u.stats?.[h]?.putts ?? '', hs => sum(hs, h => u.stats?.[h]?.putts ?? 0))}</tr>` : ''}`).join('')}
     </table></div>${st.points ? '' : legend()}`;
   };
 

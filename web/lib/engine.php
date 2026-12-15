@@ -287,7 +287,8 @@ function scoring_of(array $rd, bool $net = true): string
 }
 
 /* $rd['maxScore']: Höchstwert je Loch im Zählspiel. Ein gestrichenes Loch zählt diesen Wert, ein höheres Ergebnis wird darauf begrenzt.
-   Für Stableford gilt er nicht: gestrichen = 0 Punkte, sonst zählt das echte Ergebnis. */
+   Für Stableford gilt er nicht: gestrichen = 0 Punkte, sonst zählt das echte Ergebnis. Ausnahme: Blind-Partner, dort wird
+   jedes Ergebnis über dem Höchstwert auf den Höchstwert gesetzt, bevor die Stableford-Punkte berechnet werden. */
 /* $rd['groups']: Netto-Klassen (Spieler-ID => Schlüssel aus net_groups). $ids: Spieler-IDs für die Gesamtwertung mitliefern */
 function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = false): array
 {
@@ -296,7 +297,7 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
     $groups = [];
     $blind = !empty(FORMATS[$rd['format']]['blind']); // Blind-Partner: Teams über alle Flights des Tages
     foreach ($units as $u) $groups[$blind ? 'p' . $u['pair'] : ($pair ? "{$u['flight']}-{$u['team']}" : 'u' . $u['id'])][] = $u;
-    $max = $stb ? 0 : $rd['maxScore'] ?? 0;
+    $max = $stb && !$blind ? 0 : $rd['maxScore'] ?? 0;
     $rows = [];
     foreach ($groups as $us) {
         $total = $toPar = $points = $thru = 0;
@@ -312,7 +313,7 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
                 if ($s === null) continue 2; // Loch zählt erst, wenn alle eingetragen sind
                 $x = $net ? $u['shots'][$i] : 0;
                 if ($s) $valid[] = ($max ? min($s, $max) : $s) - $x;
-                elseif ($max) $capped[] = $max - $x;
+                elseif ($max && !$stb) $capped[] = $max - $x;
             }
             $thru++;
             sort($valid);
