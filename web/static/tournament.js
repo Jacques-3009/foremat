@@ -589,7 +589,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   if (!view()) save('mine', [{ code, name: d.name, date: d.days[0].date }, ...others()].slice(0, 5)); // die Vorschau des Admins merkt sich nichts
   const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1></section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
-    <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card narrow"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><button>Mit Turniercode anmelden</button></form>
+    <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card sand" style="margin-top:20px"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><button>Mit Turniercode anmelden</button></form>
     ${personalOnly() ? '' : joinBlock()}
     ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}`;
   // mehrtägig: Flight und Ergebnis je Tag
@@ -644,8 +644,9 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
       <button>Angaben speichern</button></form>`;
   };
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
-  const deviceOut = () => `<div class="card sand narrow"><p>Du bist auf diesem Gerät angemeldet. Auf einem fremden Gerät melde dich ab.</p><button class="sec" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? checkBlock() + pushBox() : '') + info() + (d.me ? mine() + deviceOut() : form()) + reportLink(code)); };
+  // Oben auf der Seite: wer hier angemeldet ist, und Abmelden auf diesem Gerät. Der Eintrag im Kader bleibt erhalten.
+  const deviceOut = () => `<div class="row between" style="margin:8px 0"><span class="mute">Angemeldet als ${esc(d.me.name)}</span><button class="link" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? deviceOut() + checkBlock() + pushBox() : '') + info() + (d.me ? mine() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     login: submit(async f => {
