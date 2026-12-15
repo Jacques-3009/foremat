@@ -17,6 +17,9 @@ function make_pdf(string $id, array $d): never
         return $x ? 'src="data:image/png;base64,' . $x['png'] . '"' : 'src=""';
     }, $html);
     $css = (string)file_get_contents(__DIR__ . '/../static/style.css');
+    // dompdf kann die Web-Schriften der Seite (Source Sans 3, Alexandria) nicht laden und würde auf Helvetica ausweichen.
+    // Helvetica kennt ⚑ und das Minuszeichen nicht, sie erscheinen als „?“. Deshalb überall DejaVu Sans (enthält beides).
+    $css .= ' *{font-family:"DejaVu Sans",sans-serif !important}';
     $doc = '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>' . htmlspecialchars($title, ENT_QUOTES) . '</title><style>' . $css . '</style></head><body>' . $html . '</body></html>';
 
     $tmp = sys_get_temp_dir();
