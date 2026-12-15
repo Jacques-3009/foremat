@@ -334,9 +334,9 @@ async function roundView(pg, id) {
   const hostPush = () => me.role === 'org' && d.mine && d.squad[0]?.host && !d.hostOut && d.all !== 'done' ? `<p style="margin:12px 0"><a class="btn sec" href="#/einladung/${esc(d.invite)}/push">Meine Benachrichtigungen</a></p>` : '';
   // Einladung je Kader-Eintrag. Vorlagen mit Platzhaltern (auf diesem Gerät gespeichert). Der Turniercode wird erst nach dem Versand angezeigt.
   const TPL_DEFAULT = {
-    mail: 'Hallo {name},\n\ndu bist schon zum Turnier „{turnier}“ am {datum} in {ort} angelegt. {orga} hat dich eingetragen.\n\nAnmelden: {link}\n{login}\n\nSo geht es: Öffne den Link, gib deine E-Mail-Adresse und den Turniercode ein. Speichere die Seite danach auf dem Homescreen deines Handys.\n\nViele Grüße\n{orga}',
-    wa: '⛳ Hallo {name}, du bist schon für „{turnier}“ am {datum} angelegt.\nAnmelden: {link}\n{login}',
-    konto: 'Hallo {name},\n\nbitte registriere dich auf {web} unter „Als Organisator registrieren“. Nutze dafür deine E-Mail-Adresse {email}. Danach nenne ich dich als Organisator im Turnier „{turnier}“.\n\nViele Grüße\n{orga}',
+    mail: 'Hallo {name},\n\ndu bist schon zum Turnier „{turnier}“ am {datum} in {ort} angelegt. {orga} hat dich eingetragen.\n\nAnmelden: {link}\n{login}\n\nSo geht es: Öffne den Link, gib deine E-Mail-Adresse und den Turniercode ein. Tipp: Leg dir die Seite danach auf den Homescreen deines Handys, dann öffnet sich das Turnier direkt.\n\nViele Grüße\n{orga}',
+    wa: '⛳ Hallo {name}, du bist schon für „{turnier}“ am {datum} angelegt.\nAnmelden: {link}\n{login}\n\n*Tipp: Leg dir die Seite danach auf den Homescreen deines Handys, dann öffnet sich das Turnier direkt.*',
+    konto: 'Hallo {name},\n\nbitte registriere dich auf {web} unter „Als Organisator registrieren“. Nutze dafür deine E-Mail-Adresse {email}. Danach nenne ich dich als Organisator im Turnier „{turnier}“.\n\nTipp: Leg dir foremat.de danach auf den Homescreen deines Handys.\n\nViele Grüße\n{orga}',
   };
   const tplText = kind => localStorage.getItem('foremat:tpl:' + kind) ?? TPL_DEFAULT[kind];
   const inviteText = (p, full, kind) => {
