@@ -8,9 +8,15 @@ $c = $_GET['c'] ?? '';
 if (!preg_match('/^[A-Za-z0-9]{4,20}$/', $c)) { http_response_code(404); exit; }
 
 $name = 'Turnier';
+$img = 'static/icon-512.png'; // Foremat-Logo, nur wenn das Turnier kein eigenes Logo hat
 try {
     $r = row('SELECT json FROM foremat_rounds WHERE invite=? AND parent IS NULL', [$c]);
-    if ($r) $name = mb_substr((string)(json_decode($r['json'], true)['name'] ?? 'Turnier'), 0, 80);
+    if ($r) {
+        $j = json_decode($r['json'], true) ?: [];
+        $name = mb_substr((string)($j['name'] ?? 'Turnier'), 0, 80);
+        $code = $j['icon'] ?? $j['logo'] ?? null; // Turnier-Icon bevorzugt (quadratisch), sonst Turnier-Logo
+        if (is_string($code) && preg_match('/^[A-Za-z0-9]{4,40}$/', $code)) $img = 'api.php?p=logo/' . $code;
+    }
 } catch (Throwable $e) { /* Vorschau ohne Name, die Seite funktioniert trotzdem */ }
 
 $base = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'www.foremat.de') . '/'; // Foremat liegt im Stammverzeichnis der Domain
@@ -21,7 +27,7 @@ $meta = "<title>{$h('Einladung: ' . $name)} – Foremat</title>\n"
     . '<meta property="og:title" content="' . $h('Einladung: ' . $name) . '">' . "\n"
     . '<meta property="og:description" content="Melde dich mit E-Mail-Adresse und HCPI an.">' . "\n"
     . '<meta property="og:url" content="' . $h($base . 'e/' . $c) . '">' . "\n"
-    . '<meta property="og:image" content="' . $h($base . 'static/icon-512.png') . '">' . "\n"
+    . '<meta property="og:image" content="' . $h($base . $img) . '">' . "\n"
     . '<meta name="twitter:card" content="summary">' . "\n";
 
 $html = file_get_contents(__DIR__ . '/index.html');
