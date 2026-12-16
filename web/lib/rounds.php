@@ -1738,7 +1738,9 @@ function total_einzel(array $days): array
 function my_einzel(string $email): array
 {
     $out = [];
+    $uid = need_user()['id'];
     foreach (rows('SELECT DISTINCT s.round_id, s.id FROM foremat_squad s WHERE LOWER(s.email)=?', [strtolower($email)]) as $s) {
+        if (row('SELECT 1 AS x FROM foremat_meta WHERE k=?', ["einzelhide:$uid:{$s['round_id']}"])) continue; // vom Kontoinhaber aus seinem Konto entfernt
         $r = get_round($s['round_id']);
         $rd = $r['rd'];
         if (empty($rd['einzel']) || !$rd['started']) continue;
@@ -1749,7 +1751,7 @@ function my_einzel(string $email): array
         $st = stat_rows([$unit], load_stats($s['round_id']))[0];
         $g = ranking($rd, [$unit], $scores, false, true)[0] ?? ['points' => 0, 'thru' => 0];
         $n = ranking($rd, [$unit], $scores, true, true)[0] ?? ['points' => 0];
-        $out[] = ['id' => $s['round_id'], 'round' => $rd['name'], 'date' => $rd['date'], 'course' => ['id' => $rd['course']['id'], 'name' => $rd['course']['name'], 'country' => $rd['course']['country'] ?? ''],
+        $out[] = ['id' => $s['round_id'], 'round' => $rd['name'], 'format' => format_name($rd), 'date' => $rd['date'], 'course' => ['id' => $rd['course']['id'], 'name' => $rd['course']['name'], 'country' => $rd['course']['country'] ?? ''],
             'nine' => count(played_holes($rd)) <= 9, 'holes' => $g['thru'], 'brutto' => $g['points'], 'netto' => $n['points'],
             'putts' => $st['putts'], 'bunker' => $st['bunker'], 'pen' => $st['pen'], 'statHoles' => $st['holes']];
     }
@@ -1763,11 +1765,21 @@ function einzel_me(): never
     out(['rounds' => my_einzel($me['email'])]);
 }
 
+/* Einzelmatch aus dem eigenen Konto entfernen. Das Turnier, der Kader und die Scores der anderen bleiben unverändert. */
+function einzel_hide(string $id): never
+{
+    $me = need_user();
+    $s = row('SELECT id FROM foremat_squad WHERE round_id=? AND LOWER(email)=?', [$id, strtolower((string)$me['email'])]) ?? fail(404, 'Dieses Einzelmatch findest du nicht.');
+    put('foremat_meta', ['k' => "einzelhide:{$me['id']}:$id"], ['v' => (string)$s['id']]);
+    out(['ok' => true]);
+}
+
 /* Scorekarte eines Einzelmatches für den angemeldeten Spieler: Loch für Loch */
 function einzel_card(string $id): never
 {
     $me = need_user();
     $s = row('SELECT id FROM foremat_squad WHERE round_id=? AND LOWER(email)=?', [$id, strtolower((string)$me['email'])]) ?? fail(404, 'Dieses Einzelmatch findest du nicht.');
+    if (row('SELECT 1 AS x FROM foremat_meta WHERE k=?', ["einzelhide:{$me['id']}:$id"])) fail(404, 'Dieses Einzelmatch findest du nicht.');
     $r = get_round($id);
     $rd = $r['rd'];
     if (empty($rd['einzel']) || !$rd['started']) fail(404, 'Dieses Einzelmatch findest du nicht.');
