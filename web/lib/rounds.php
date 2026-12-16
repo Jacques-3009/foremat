@@ -809,7 +809,7 @@ function list_rounds(): array
         $shown = pick_day($days, false);
         // Einzelmatches, in denen man nur im Kader steht, zeigt das Konto unter „Meine Golfplätze“, nicht in der Turnierliste
         if ($me['role'] !== 'admin' && $r['owner'] !== $me['id'] && !in_array((string)$r['id'], array_map('strval', $co), true) && !empty($rd['einzel'])) return null;
-        return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd),
+        return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'einzel' => !empty($rd['einzel']), 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd),
             'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner'], 'coHost' => co_host($r['id'])['name'] ?? null, 'coHost3' => co_host($r['id'], 3)['name'] ?? null] : ['mine' => $r['owner'] === $me['id'], 'player' => $r['owner'] !== $me['id'] && !in_array((string)$r['id'], array_map('strval', $co), true)]);
     }, $list);
     return array_values(array_filter($out, fn($x) => $x !== null));

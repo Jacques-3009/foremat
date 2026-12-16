@@ -54,7 +54,8 @@ const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</
 
 // Laufende und vorbereitete Turniere. Abgeschlossene (Status done) stehen im Archiv.
 async function rounds(pg) {
-  const list = await api('rounds');
+  // Einzelmatches gehören ins Konto (Meine Golfplätze), nicht in die Turnierliste; der Admin sieht alles
+  const list = (await api('rounds')).filter(r => me.role === 'admin' || !r.einzel);
   if (pg !== page) return;
   const open = list.filter(r => r.state !== 'done'), closed = list.length - open.length;
   draw(`<h1>${me.role === 'admin' ? 'Alle Turniere' : 'Meine Turniere'}</h1><p><a class="btn" href="#/neu">Turnier oder eigene Runde anlegen</a> <a class="btn sec" href="#/archiv">${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'} (${closed})</a></p>${open.map(roundCard).join('') || '<p>Keine laufenden Turniere.</p>'}`);
@@ -62,7 +63,8 @@ async function rounds(pg) {
 
 // Archiv: Administrator sieht alle abgeschlossenen Turniere, Organisatoren nur ihre eigenen (inkl. 2. Organisator)
 async function archive(pg) {
-  const list = (await api('rounds')).filter(r => r.state === 'done');
+  // Das Archiv enthält nur echte Turniere; Einzelmatches gehören ins Konto (Meine Golfplätze)
+  const list = (await api('rounds')).filter(r => r.state === 'done' && (me.role === 'admin' || !r.einzel));
   if (pg !== page) return;
   draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(r => `${roundCard(r)}${r.player ? '' : `<p style="margin:-8px 0 16px"><a class="btn sec" href="#/kopie/${r.id}">Als neues Turnier kopieren</a></p>`}`).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
 }
