@@ -597,6 +597,7 @@ function totalView(pg, code) {
 async function invitation(pg, code, part) { // part 'push': gleich zu den Benachrichtigungen
   code = code.toUpperCase();
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
+  let needPw = false; // Organisator 2/3: Passwort des Kontos ist nötig
   // zuletzt geöffnete Einladungen für die Startseite, dort landet man über das Symbol auf dem Homebildschirm
   const others = () => load('mine', []).filter(x => x.code !== code);
   let d;
@@ -605,9 +606,9 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   if (!view()) save('mine', [{ code, name: d.name, date: d.days[0].date }, ...others()].slice(0, 5)); // die Vorschau des Admins merkt sich nichts
   const head = () => `<section class="hero">${logoImg(d.logo)}${d.photo ? `<p class="host">${photoImg(d.photo, 'large')}<span><strong>${esc(d.organizer)}</strong><br>lädt dich ein</span></p>` : `<p class="mute">${d.organizer ? `${esc(d.organizer)} lädt dich ein` : 'Einladung zum Turnier'}</p>`}<h1>${esc(d.name)}</h1></section>`;
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
-    <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card sand" style="margin-top:20px"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><button>Mit Turniercode anmelden</button></form>
+    <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card sand" style="margin-top:20px"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required data-change="pwcheck"></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><label class="pwfield" style="${needPw ? '' : 'display:none'}">Passwort (nur Organisatoren 2 und 3, dein Foremat-Konto)<input name="password" type="password" autocomplete="current-password"></label><button>Mit Turniercode anmelden</button></form>
     ${personalOnly() ? '' : joinBlock()}
-    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}<p class="mute">Organisator? Zum Bearbeiten des Turniers melde dich mit deinem Konto an: <a href="#/anmelden">Anmelden</a></p>`;
+    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}`;
   // mehrtägig: Flight und Ergebnis je Tag
   const plan = () => d.days.map(x => `<div class="card"><div class="row between"><div><h3>Tag ${x.nr}, ${fdate(x.date)}</h3><span class="mute">${esc(x.course)}, ${esc(x.format)}</span></div>${x.scorer && x.state === 'live' ? `<a class="btn" href="#/f/${x.scorer}">Scores eintragen</a>` : `<span class="state">${STATE[x.state]}</span>`}</div>
     <p style="margin:8px 0 0">${x.flight ? `${startText(x.start) ? `<strong>Dein Start: ${startText(x.start)}</strong><br>` : ''}Flight ${x.flight} mit ${esc(x.mates.join(' / ') || 'noch niemandem')}${x.card?.state === 'confirmed' ? ' <span class="okmark">✓ bestätigt</span>' : ''}` : 'Noch keinem Flight zugeteilt'}</p></div>`).join('');
@@ -667,9 +668,22 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? deviceOut() + checkBlock() + pushBox() : '') + info() + (d.me ? mine() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
+    pwcheck: async el => { // sobald die E-Mail feststeht: Passwortfeld zeigen, wenn es ein Organisator 2/3 ist
+      if (!el.value) return;
+      const r = await post('join/' + code + '/pwcheck', { email: el.value }).catch(() => ({}));
+      if (r.needPassword) { needPw = true; const pf = app.querySelector('.pwfield'); if (pf) pf.style.display = ''; }
+    },
     login: submit(async f => {
       const e = f.elements;
-      const r = await post('join/' + code + '/login', { email: e.email.value, code: e.code.value });
+      const r = await post('join/' + code + '/login', { email: e.email.value, code: e.code.value, password: needPw ? e.password.value : undefined });
+      if (r.needPassword) { // Organisator 2/3: Passwort-Feld einblenden, Eingaben bleiben stehen
+        needPw = true;
+        f.querySelector('.pwfield').style.display = '';
+        f.elements.password.focus();
+        toast('Du bist Organisator: bitte dein Passwort eingeben.');
+        return;
+      }
+      if (r.token) save('token', r.token); // Organisator: Konto auf diesem Gerät anmelden
       save(K, r.secret);
       await reload();
     }),

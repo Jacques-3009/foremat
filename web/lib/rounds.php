@@ -1218,8 +1218,35 @@ function join_login(string $code, array $d): never
     $want = (string)($r['rd']['loginCode'] ?? '');
     $p = row('SELECT id,name,secret FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $mail]);
     if (!$p || $want === '' || $given === '' || !hash_equals($want, $given)) fail(403, 'E-Mail oder Turniercode stimmen nicht.');
+    // Organisatoren 2 und 3 haben ein eigenes Konto: zusätzlich zum Turniercode das Passwort des Kontos
+    $orgIds = array_filter(array_map(fn($n) => co_host(root_id($r), $n)['id'] ?? null, [2, 3]));
+    if (in_array($p['id'], $orgIds, true)) {
+        $pw = is_string($d['password'] ?? null) ? $d['password'] : '';
+        if ($pw === '') { // das Formular fragt jetzt nach dem Passwort, es wurde noch nichts geprüft
+            forgive($try);
+            out(['needPassword' => true]);
+        }
+        $u = row('SELECT id,hash,verified,blocked FROM foremat_users WHERE email=?', [$mail]);
+        if (!$u || !password_verify($pw, $u['hash']) || !$u['verified'] || $u['blocked']) fail(403, 'Das Passwort deines Organisator-Kontos stimmt nicht. Bitte prüfe es oder setze es über „Passwort vergessen?“ zurück.');
+        $token = bin2hex(random_bytes(32));
+        run('DELETE FROM foremat_sessions WHERE created<?', [time() - SESSION_DAYS * 86400]);
+        run('INSERT INTO foremat_sessions(token,created,user_id) VALUES(?,?,?)', [hash('sha256', $token), time(), $u['id']]);
+        forgive($try);
+        out(['secret' => $p['secret'], 'name' => $p['name'], 'token' => $token]);
+    }
     forgive($try);
     out(['secret' => $p['secret'], 'name' => $p['name']]);
+}
+
+/* Passwortfeld sofort zeigen: gehört die E-Mail zu einem Organisator 2 oder 3 dieses Turniers? Verrät nur Ja oder Nein. */
+function join_pwcheck(string $code, array $d): never
+{
+    $r = invited($code);
+    throttle('pwcheck:' . ip(), 30, 900);
+    $mail = is_string($d['email'] ?? null) ? strtolower(trim($d['email'])) : '';
+    $p = $mail === '' ? null : row('SELECT id FROM foremat_squad WHERE round_id=? AND email=?', [root_id($r), $mail]);
+    $orgIds = array_filter(array_map(fn($n) => co_host(root_id($r), $n)['id'] ?? null, [2, 3]));
+    out(['needPassword' => $p !== null && in_array($p['id'], $orgIds, true)]);
 }
 
 /* Neue Anmeldung oder erneutes Anmelden mit derselben E-Mail und demselben HCPI. */
