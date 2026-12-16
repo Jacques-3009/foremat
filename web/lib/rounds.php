@@ -864,7 +864,17 @@ function admin_state(): array
         $u['name'] = display_name($u);
     }
     unset($u);
-    return ['rounds' => list_rounds(), 'users' => $users, 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
+    $rounds = list_rounds();
+    // Zähler für den Admin: aktiv = bestätigt und nicht gesperrt; Organisator = aktives Konto mit mindestens einem eigenen Turnier oder Einzelmatch
+    $active = array_filter($users, fn($u) => (int)$u['verified'] === 1 && (int)$u['blocked'] === 0);
+    $counts = [
+        'users' => count($active),
+        'organisers' => count(array_filter($active, fn($u) => (int)$u['rounds'] > 0)),
+        'tournaments' => count(array_filter($rounds, fn($r) => empty($r['einzel']))),
+        'singles' => count(array_filter($rounds, fn($r) => !empty($r['einzel']))),
+        'started' => count(array_filter($rounds, fn($r) => $r['state'] !== 'draft')),
+    ];
+    return ['counts' => $counts, 'rounds' => $rounds, 'users' => $users, 'courses' => (int)row('SELECT COUNT(*) AS n FROM foremat_courses')['n'],
         'reports' => report_list(), 'devices' => (int)row('SELECT COUNT(*) AS n FROM foremat_sessions WHERE user_id IS NULL AND created>?', [time() - SESSION_DAYS * 86400])['n'],
         'pinInConfig' => !empty(config()['pin']), 'claude' => has_claude(), 'mysql' => is_mysql(), 'mail' => mail_on()];
 }

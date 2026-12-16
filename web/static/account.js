@@ -187,6 +187,13 @@ async function admin(pg) {
     <div class="row">${logoImg(r.logo, 'small')}${photoImg(r.photo, 'large')}</div><div class="row" style="margin-top:12px"><a class="btn sec" href="#/turnier/${esc(r.round_id)}">Turnier ansehen</a>${r.logo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="logo">Logo entfernen</button>` : ''}${r.photo ? `<button class="del" data-act="report" data-id="${r.id}" data-do="photo">Profilbild entfernen</button>` : ''}<button data-act="report" data-id="${r.id}" data-do="done">Erledigt</button></div></div>`).join('')}` : '';
   app.innerHTML = `<h1>Admin</h1><div class="row"><a class="btn" href="#/platz/neu">Golfplatz anlegen</a><a class="btn sec" href="#/neu">Turnier oder eigene Runde anlegen</a><a class="btn sec" href="#/spielformen">Spielformen</a></div>
   <p style="margin-top:14px"><a href="#/turniere">${count(d.rounds.length, 'Turnier', 'Turniere')}</a> und <a href="#/plaetze">${count(d.courses, 'Golfplatz', 'Golfplätze')}</a> gespeichert.</p>
+  <div class="card" style="margin-top:14px"><h3>Zähler</h3><ul>
+    <li><strong>${d.counts.users}</strong> aktive Nutzer (bestätigt, nicht gesperrt)</li>
+    <li><strong>${d.counts.organisers}</strong> aktive Organisatoren (mit mindestens einem eigenen Turnier oder Einzelmatch)</li>
+    <li><strong>${d.counts.tournaments}</strong> Turniere angelegt</li>
+    <li><strong>${d.counts.singles}</strong> Einzelmatches angelegt</li>
+    <li><strong>${d.counts.started}</strong> davon bereits gestartet</li>
+  </ul></div>
   <div id="reports"></div><h2>Offene Turniere</h2><div id="open">${live()}</div>
   <h2>Ansichten der Rollen</h2><p>Öffne ein Turnier so, wie es der Organisator, ein Spieler oder ein Zuschauer sieht. In der Vorschau wird nichts gespeichert, oben steht ein Hinweis mit „Vorschau beenden“.</p><div id="views"></div>
   <h2>Organisatoren</h2><div id="users">${users()}</div><p style="margin-top:12px"><button class="sec" data-act="ads" data-wait>Werbe-Einwilligungen herunterladen</button></p><p class="mute">Enthält nur Organisatoren, die zugestimmt und ihre E-Mail-Adresse bestätigt haben, mit Zeitpunkt und Wortlaut. Lade die Liste vor jedem Versand neu, damit Widerrufe berücksichtigt sind.</p>
