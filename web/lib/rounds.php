@@ -798,15 +798,21 @@ function list_rounds(): array
     if ($me['role'] === 'org') foreach (rows('SELECT round_id,id FROM foremat_squad WHERE email=?', [$me['email']]) as $s) {
         foreach (["cohost:{$s['round_id']}", "cohost3:{$s['round_id']}"] as $k) if ((row('SELECT v FROM foremat_meta WHERE k=?', [$k])['v'] ?? null) === $s['id']) $co[] = $s['round_id'];
     }
-    $in = $co ? ' OR r.id IN (' . implode(',', array_fill(0, count($co), '?')) . ')' : '';
-    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND (r.owner=?$in) ORDER BY r.created DESC", [$me['id'], ...$co]);
-    return array_map(function ($r) use ($me) {
+    // Turniere, in denen die E-Mail-Adresse des Angemeldeten im Kader steht (auch wenn ein anderer sie angelegt hat)
+    $play = $me['role'] === 'org' ? array_column(rows('SELECT DISTINCT COALESCE(r.parent,r.id) AS id FROM foremat_squad s JOIN foremat_rounds r ON r.id=s.round_id WHERE LOWER(s.email)=?', [strtolower((string)$me['email'])]), 'id') : [];
+    $ids = array_values(array_unique(array_merge($co, $play)));
+    $in = $ids ? ' OR r.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')' : '';
+    $list = $me['role'] === 'admin' ? rows("$sql ORDER BY r.created DESC") : rows("$sql AND (r.owner=?$in) ORDER BY r.created DESC", [$me['id'], ...$ids]);
+    $out = array_map(function ($r) use ($me, $co) {
         $days = days($r['id']);
         $rd = $days[0]['rd'];
         $shown = pick_day($days, false);
+        // Einzelmatches, in denen man nur im Kader steht, zeigt das Konto unter „Meine Golfplätze“, nicht in der Turnierliste
+        if ($me['role'] !== 'admin' && $r['owner'] !== $me['id'] && !in_array((string)$r['id'], array_map('strval', $co), true) && !empty($rd['einzel'])) return null;
         return ['id' => count($days) > 1 ? pick_day($days, true)['id'] : $r['id'], 'code' => $shown['code'], 'days' => count($days), 'until' => end($days)['rd']['date'], 'name' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd),
-            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner'], 'coHost' => co_host($r['id'])['name'] ?? null, 'coHost3' => co_host($r['id'], 3)['name'] ?? null] : ['mine' => $r['owner'] === $me['id']]);
+            'state' => state_all($days), 'logo' => $rd['logo'] ?? null, 'players' => (int)$r['n'], 'owner' => $r['owner_name'] ?? 'Admin'] + ($me['role'] === 'admin' ? ['ownerId' => $r['owner'], 'coHost' => co_host($r['id'])['name'] ?? null, 'coHost3' => co_host($r['id'], 3)['name'] ?? null] : ['mine' => $r['owner'] === $me['id'], 'player' => $r['owner'] !== $me['id'] && !in_array((string)$r['id'], array_map('strval', $co), true)]);
     }, $list);
+    return array_values(array_filter($out, fn($x) => $x !== null));
 }
 
 function show_round(string $id): array
@@ -1743,7 +1749,7 @@ function my_einzel(string $email): array
         $st = stat_rows([$unit], load_stats($s['round_id']))[0];
         $g = ranking($rd, [$unit], $scores, false, true)[0] ?? ['points' => 0, 'thru' => 0];
         $n = ranking($rd, [$unit], $scores, true, true)[0] ?? ['points' => 0];
-        $out[] = ['round' => $rd['name'], 'date' => $rd['date'], 'course' => ['id' => $rd['course']['id'], 'name' => $rd['course']['name'], 'country' => $rd['course']['country'] ?? ''],
+        $out[] = ['id' => $s['round_id'], 'round' => $rd['name'], 'date' => $rd['date'], 'course' => ['id' => $rd['course']['id'], 'name' => $rd['course']['name'], 'country' => $rd['course']['country'] ?? ''],
             'nine' => count(played_holes($rd)) <= 9, 'holes' => $g['thru'], 'brutto' => $g['points'], 'netto' => $n['points'],
             'putts' => $st['putts'], 'bunker' => $st['bunker'], 'pen' => $st['pen'], 'statHoles' => $st['holes']];
     }
@@ -1755,6 +1761,34 @@ function einzel_me(): never
 {
     $me = need_user();
     out(['rounds' => my_einzel($me['email'])]);
+}
+
+/* Scorekarte eines Einzelmatches für den angemeldeten Spieler: Loch für Loch */
+function einzel_card(string $id): never
+{
+    $me = need_user();
+    $s = row('SELECT id FROM foremat_squad WHERE round_id=? AND LOWER(email)=?', [$id, strtolower((string)$me['email'])]) ?? fail(404, 'Dieses Einzelmatch findest du nicht.');
+    $r = get_round($id);
+    $rd = $r['rd'];
+    if (empty($rd['einzel']) || !$rd['started']) fail(404, 'Dieses Einzelmatch findest du nicht.');
+    $units = build_units($rd);
+    $unit = current(array_filter($units, fn($u) => in_array($s['id'], $u['ids'], true))) ?: fail(404, 'Dieses Einzelmatch findest du nicht.');
+    $scores = load_scores($id);
+    $stats = load_stats($id)[$unit['id']] ?? [];
+    $holes = [];
+    $tot = ['strokes' => 0, 'brutto' => 0, 'netto' => 0, 'par' => 0, 'shots' => 0];
+    foreach (played_holes($rd) as $i => $h) {
+        $hole = $rd['course']['holes'][$h];
+        $strokes = $scores[$unit['id']][$h] ?? null;
+        $shots = (int)($unit['shots'][$i] ?? 0);
+        $brutto = $strokes ? max(0, $hole['par'] + 2 - $strokes) : 0;
+        $netto = $strokes ? max(0, $hole['par'] + 2 - ($strokes - $shots)) : 0;
+        $st = $stats[$h] ?? [];
+        $holes[] = ['hole' => $h + 1, 'par' => (int)$hole['par'], 'si' => (int)$hole['si'], 'shots' => $shots, 'strokes' => $strokes, 'brutto' => $brutto, 'netto' => $netto,
+            'putts' => $st['putts'] ?? null, 'bunker' => $st['bunker'] ?? null, 'pen' => $st['pen'] ?? null];
+        $tot['strokes'] += (int)$strokes; $tot['brutto'] += $brutto; $tot['netto'] += $netto; $tot['par'] += (int)$hole['par']; $tot['shots'] += $shots;
+    }
+    out(['round' => $rd['name'], 'date' => $rd['date'], 'course' => $rd['course']['name'], 'format' => format_name($rd), 'name' => $unit['name'], 'holes' => $holes, 'total' => $tot]);
 }
 
 /* do: save, confirm, override (Organisator bestätigt), reopen */

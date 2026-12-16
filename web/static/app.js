@@ -245,7 +245,7 @@ function nav() {
 }
 // offen für alle / nur angemeldet / nur Admin
 const OPEN = { '': home, anmelden: signIn, registrieren: register, bestaetigen: confirmAccount, melden: report, 'passwort-vergessen': forgot, passwort: newPassword, einladung: invitation, admin };
-const USER = { turniere: rounds, archiv: archive, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), kopie: (pg, id) => roundForm(pg, id, false, true), konto: account, startliste: startList, kaderliste: squadList, druck: printView };
+const USER = { turniere: rounds, archiv: archive, neu: roundForm, turnier: roundView, bearbeiten: roundForm, tag: (pg, id) => roundForm(pg, id, true), kopie: (pg, id) => roundForm(pg, id, false, true), konto: account, einzelkarte: einzelCard, startliste: startList, kaderliste: squadList, druck: printView };
 const ADMIN = { plaetze: courses, platz: courseForm, spielformen: formatsPage, anlage: facilityForm };
 async function route() {
   clearInterval(timer);

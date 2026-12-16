@@ -64,6 +64,33 @@ function newPassword(_, token) {
   draw(`<h1>Neues Passwort</h1><form data-submit="go" class="card narrow">${passField('Neues Passwort (mindestens 8 Zeichen)', 'password', true)}<button>Passwort speichern</button></form>`);
   acts.go = submit(async f => { await post('reset', { token, password: f.password.value }); toast('Passwort gespeichert. Bitte melde dich an.'); go('#/anmelden'); });
 }
+// Scorekarte eines Einzelmatches aus dem Konto: Löcher als Spalten, wie bei der Turnier-Scorekarte
+async function einzelCard(pg, id) {
+  const d = await api('einzel/' + id);
+  if (pg !== page) return;
+  const H = d.holes, n = H.length, split = n > 9 ? 9 : 0; // ab 10 Löchern: Out nach dem 9. Loch
+  const sum = (hs, f) => hs.reduce((s, h) => s + (+f(h) || 0), 0);
+  const has = (hs, k) => hs.some(h => h[k] !== null);
+  const mark = (v, par) => v === 0 ? 'str' : v <= par - 2 ? 'eagle' : v < par ? 'birdie' : v === par ? 'par' : v === par + 1 ? 'bogey' : 'double';
+  const ticks = k => k ? `<span class="ticks">${'<span class="tk"></span>'.repeat(k)}</span>` : '';
+  const cells = (cell, sumOf) => H.slice(0, split || n).map(h => `<td class="n">${cell(h)}</td>`).join('')
+    + (split ? `<td class="n out"><strong>${sumOf(H.slice(0, split))}</strong></td>` + H.slice(split).map(h => `<td class="n">${cell(h)}</td>`).join('') : '')
+    + `<td class="n${split ? ' in' : ''}"><strong>${sumOf(H)}</strong></td>`;
+  const head = `<tr><th>Spieler</th>${H.slice(0, split || n).map(h => `<th class="n">${h.hole}</th>`).join('')}${split ? `<th class="n out">Out</th>${H.slice(split).map(h => `<th class="n">${h.hole}</th>`).join('')}` : ''}<th class="n${split ? ' in' : ''}">${split ? 'In' : 'Summe'}</th></tr>`;
+  const stat = (k, label) => has(H, k) ? `<tr class="putts"><td>${label}</td>${cells(h => h[k] ?? '', hs => has(hs, k) ? sum(hs, h => h[k]) : '')}</tr>` : '';
+  draw(`<h1>Scorekarte</h1><p><a class="btn sec" href="#/konto">Zurück zum Konto</a></p>
+    <div class="card"><h3>${esc(d.round)}</h3><p class="mute">${fdate(d.date)}, ${esc(d.course)}, ${esc(d.format)}</p>
+    <div class="scroll"><table class="scard">${head}
+    <tr class="parrow"><td>Par</td>${cells(h => h.par, hs => sum(hs, h => h.par))}</tr>
+    <tr class="sirow"><td>Index</td>${cells(h => h.si, () => '')}</tr>
+    <tr class="vg"><td>Vorgabe</td>${cells(h => ticks(h.shots), hs => sum(hs, h => h.shots) || '')}</tr>
+    <tr><td>${esc(d.name)}</td>${cells(h => h.strokes === null ? '' : `<span class="sc ${mark(h.strokes, h.par)}">${h.strokes === 0 ? 'Str.' : h.strokes}</span>`, hs => sum(hs, h => h.strokes))}</tr>
+    <tr class="pts"><td>Brutto</td>${cells(h => h.strokes ? h.brutto : '', hs => sum(hs, h => h.brutto))}</tr>
+    <tr class="pts"><td>Netto</td>${cells(h => h.strokes ? h.netto : '', hs => sum(hs, h => h.netto))}</tr>
+    ${stat('putts', 'Putts')}${stat('bunker', 'Bunker')}${stat('pen', 'Straf')}
+    </table></div></div>`);
+}
+
 // Einzelmatch-Ergebnisse aus allen Turnieren, bei denen die E-Mail-Adresse im Kader steht
 const EICON = { platz: '📍', r18: '🏌️', r9: '🌗', brutto: '🎯', netto: '🏅', putts: '⛳', bunker: '🏖️', straf: '⚠️' };
 // Einzelmatch-Ergebnisse, gruppiert nach Golfplatz: Anzahl 18- und 9-Loch-Runden, je Runde Brutto, Netto, Putts, Bunker, Strafen
@@ -76,8 +103,8 @@ const einzelAccount = rows => {
     const stat = (r, k) => r.statHoles ? r[k] : '–';
     return `<div class="card"><h3>${EICON.platz} ${esc(c.name)}${c.country ? ` <small class="mute">${esc(c.country)}</small>` : ''}</h3>
       <p>${EICON.r18} ${n18} × 18 Loch &nbsp; ${EICON.r9} ${n9} × 9 Loch</p><div class="scroll"><table class="rank">
-      <tr><th>Datum</th><th>Turnier</th><th class="n">Loch</th><th class="n">${EICON.brutto} Brutto</th><th class="n">${EICON.netto} Netto</th><th class="n">${EICON.putts} Putts</th><th class="n">${EICON.bunker} Bunker</th><th class="n">${EICON.straf} Straf</th></tr>
-      ${c.rounds.map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.round)}</td><td class="n">${r.nine ? EICON.r9 + ' 9' : EICON.r18 + ' 18'}</td><td class="n">${r.brutto}</td><td class="n">${r.netto}</td><td class="n">${stat(r, 'putts')}</td><td class="n">${stat(r, 'bunker')}</td><td class="n">${stat(r, 'pen')}</td></tr>`).join('')}
+      <tr><th>Datum</th><th>Turnier</th><th class="n">Loch</th><th class="n">${EICON.brutto} Brutto</th><th class="n">${EICON.netto} Netto</th><th class="n">${EICON.putts} Putts</th><th class="n">${EICON.bunker} Bunker</th><th class="n">${EICON.straf} Straf</th><th></th></tr>
+      ${c.rounds.map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.round)}</td><td class="n">${r.nine ? EICON.r9 + ' 9' : EICON.r18 + ' 18'}</td><td class="n">${r.brutto}</td><td class="n">${r.netto}</td><td class="n">${stat(r, 'putts')}</td><td class="n">${stat(r, 'bunker')}</td><td class="n">${stat(r, 'pen')}</td><td><a class="btn sec" href="#/einzelkarte/${r.id}">Scorekarte</a></td></tr>`).join('')}
       <tr><th colspan="3">Summe</th><th class="n">${sum(c.rounds, 'brutto')}</th><th class="n">${sum(c.rounds, 'netto')}</th><th class="n">${sum(c.rounds, 'putts')}</th><th class="n">${sum(c.rounds, 'bunker')}</th><th class="n">${sum(c.rounds, 'pen')}</th></tr></table></div></div>`;
   };
   return `<h2>Meine Golfplätze</h2><p class="mute">Einzelmatch-Ergebnisse, bleiben gespeichert, solange das Turnier besteht. Brutto und Netto in Stableford-Punkten.</p>${[...courses.values()].map(block).join('')}`;

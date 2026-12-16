@@ -48,7 +48,7 @@ function copy(text, done = 'Link kopiert.') {
   if (!navigator.clipboard) prompt('Zum Kopieren markieren und kopieren:', text);
 }
 const badge = r => r.state === 'live' ? liveButton(r.code) : `<span class="state">${STATE[r.state]}</span>`;
-const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${r.days > 1 ? `${r.days} Tage, ${fdate(r.date)} bis ${fdate(r.until)}` : `${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}`}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}${r.coHost ? `, 2. Organisator: ${esc(r.coHost)}` : ''}${r.coHost3 ? `, 3. Organisator: ${esc(r.coHost3)}` : ''}` : r.mine === false ? ', du bist 2. Organisator' : ''}</span></div></div><div class="row">${badge(r)}<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a></div></div>`;
+const roundCard = r => `<div class="card row between"><div class="withlogo">${logoImg(r.logo, 'small')}<div><h3>${esc(r.name)}</h3><span class="mute">${r.days > 1 ? `${r.days} Tage, ${fdate(r.date)} bis ${fdate(r.until)}` : `${fdate(r.date)}, ${esc(r.course)}, ${esc(r.format)}`}, ${r.players} Spieler${me.role === 'admin' ? `, Organisator: ${esc(r.owner)}${r.coHost ? `, 2. Organisator: ${esc(r.coHost)}` : ''}${r.coHost3 ? `, 3. Organisator: ${esc(r.coHost3)}` : ''}` : r.player ? ', du bist im Kader' : r.mine === false ? ', du bist 2. Organisator' : ''}</span></div></div><div class="row">${badge(r)}${r.player ? `<a class="btn sec" href="#/live/${r.code}">Rangliste</a>` : `<a class="btn sec" href="#/turnier/${r.id}">Verwalten</a>`}</div></div>`;
 
 const cardText = c => !c ? '<span class="mute">Ergebnis noch nicht gespeichert</span>' : c.ok_name === null ? `<span class="off-air">Gespeichert von ${esc(c.by_name)}, Bestätigung fehlt</span>` : `<span class="on-air">✓ Bestätigt von ${esc(c.ok_name)}${+c.ok_org & 2 ? ', vom Organisator korrigiert' : ''}</span>`;
 
@@ -64,7 +64,7 @@ async function rounds(pg) {
 async function archive(pg) {
   const list = (await api('rounds')).filter(r => r.state === 'done');
   if (pg !== page) return;
-  draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(r => `${roundCard(r)}<p style="margin:-8px 0 16px"><a class="btn sec" href="#/kopie/${r.id}">Als neues Turnier kopieren</a></p>`).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
+  draw(`<h1>${me.role === 'admin' ? 'Allgemeines Archiv' : 'Mein Archiv'}</h1><p class="mute">Abgeschlossene Turniere.</p><p><a class="btn sec" href="#/turniere">Zurück zu den Turnieren</a></p>${list.map(r => `${roundCard(r)}${r.player ? '' : `<p style="margin:-8px 0 16px"><a class="btn sec" href="#/kopie/${r.id}">Als neues Turnier kopieren</a></p>`}`).join('') || '<p>Noch kein abgeschlossenes Turnier.</p>'}`);
 }
 
 // Macht aus dem gewählten Bild ein kleines PNG und liest die Farben aus. Helle Logos mit durchsichtigem Grund bekommen einen dunklen Hintergrund.
