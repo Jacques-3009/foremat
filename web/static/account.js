@@ -100,7 +100,9 @@ const einzelAccount = (rows, q = '', year = '', desc = true) => {
   const term = q.trim().toLowerCase();
   const list = rows.filter(r => (!year || r.date.slice(0, 4) === year) && (!term || `${r.course.name} ${r.round} ${r.date} ${fdate(r.date)}`.toLowerCase().includes(term)))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (desc ? -1 : 1));
+  const shown = desc ? list.slice(0, 3) : list; // „Neueste zuerst“: nur die 3 neuesten
   const courses = new Map();
+  const visible = new Set(shown); // nur diese Zeilen erscheinen in der Tabelle; Summen und Zählungen beziehen alle Matches ein
   list.forEach(r => { const k = r.course.id; if (!courses.has(k)) courses.set(k, { ...r.course, rounds: [] }); courses.get(k).rounds.push(r); });
   const sum = (list, k) => list.reduce((a, r) => a + (r[k] || 0), 0);
   const block = c => {
@@ -109,10 +111,11 @@ const einzelAccount = (rows, q = '', year = '', desc = true) => {
     return `<div class="card"><div class="row between"><h3>${EICON.platz} ${esc(c.name)}${c.country ? ` <small class="mute">${esc(c.country)}</small>` : ''}</h3><div class="row">${c.rounds.map(r => `<a class="btn sec" href="#/einzelkarte/${r.id}">Scorekarte${c.rounds.length > 1 ? ` ${fdate(r.date)}` : ''}</a> <button class="del" data-act="einzelHide" data-id="${r.id}" data-date="${fdate(r.date)}">Löschen</button>`).join('')}</div></div>
       <p>${EICON.r18} ${n18} × 18 Loch &nbsp; ${EICON.r9} ${n9} × 9 Loch</p><div class="scroll"><table class="rank">
       <tr><th>Datum</th><th>Runde</th><th class="n">Loch</th><th class="n">${EICON.brutto} Brutto</th><th class="n">${EICON.netto} Netto</th><th class="n">${EICON.putts} Putts</th><th class="n">${EICON.bunker} Bunker</th><th class="n">${EICON.straf} Straf</th></tr>
-      ${c.rounds.map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.round)}<br><small class="mute">Einzelmatch, ${esc(r.format)}</small></td><td class="n">${r.nine ? EICON.r9 + ' 9' : EICON.r18 + ' 18'}</td><td class="n">${r.brutto}</td><td class="n">${r.netto}</td><td class="n">${stat(r, 'putts')}</td><td class="n">${stat(r, 'bunker')}</td><td class="n">${stat(r, 'pen')}</td></tr>`).join('')}
+      ${c.rounds.filter(r => visible.has(r)).map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.round)}<br><small class="mute">Einzelmatch, ${esc(r.format)}</small></td><td class="n">${r.nine ? EICON.r9 + ' 9' : EICON.r18 + ' 18'}</td><td class="n">${r.brutto}</td><td class="n">${r.netto}</td><td class="n">${stat(r, 'putts')}</td><td class="n">${stat(r, 'bunker')}</td><td class="n">${stat(r, 'pen')}</td></tr>`).join('')}
       <tr><th colspan="3">Summe</th><th class="n">${sum(c.rounds, 'brutto')}</th><th class="n">${sum(c.rounds, 'netto')}</th><th class="n">${sum(c.rounds, 'putts')}</th><th class="n">${sum(c.rounds, 'bunker')}</th><th class="n">${sum(c.rounds, 'pen')}</th></tr></table></div></div>`;
   };
-  return [...courses.values()].map(block).join('') || '<p>Keine Treffer.</p>';
+  const more = list.length > shown.length ? `<p class="mute">Es werden die 3 neuesten Matches angezeigt (${list.length} insgesamt). Mit „Älteste zuerst“ siehst du alle.</p>` : '';
+  return [...courses.values()].map(block).join('') + more || '<p>Keine Treffer.</p>';
 };
 // Kopf der Liste mit Suche, Jahr und Sortierung
 const einzelBox = rows => {
