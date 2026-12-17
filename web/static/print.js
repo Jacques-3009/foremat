@@ -28,19 +28,19 @@ async function printView(pg, id) {
       if (!b[key]) return '';
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
       return classes(title, skins ? b[key].rows : b[key], key === 'netto' && st.groups,
-        [['Pl.'], ['Name'], ['Flight', 1], ...(key === 'netto' || st.string ? [['Vorgabe', 1]] : []), ['Löcher', 1], ...(stroke ? [['zu Par', 1]] : []), [b.label || (stroke ? 'Schläge' : skins ? 'Skins' : 'Punkte'), 1]],
-        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medal}`, r.flight, ...(key === 'netto' || st.string ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.show !== undefined ? esc(r.show) : r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`], !st.single ? undefined : key === 'netto' ? medals : gold);
+        [['Pl.'], ['Name'], ['Flight', 1], ...(key === 'netto' || st.string ? [['Vorgabe', 1]] : []), ['Löcher', 1], ...(stroke ? [['zu Par', 1]] : []), [b.label || (stroke ? 'Schläge' : skins ? 'Skins' : 'Punkte'), 1], ...(stroke && key === 'brutto' ? [['Gesamt', 1]] : [])],
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, st.cupNames)} ${medal}`, r.flight, ...(key === 'netto' || st.string ? [esc(r.ph)] : []), r.thru || '–', ...(stroke ? [r.thru && !r.nr ? parMark(r.toPar) : '–'] : []), `<strong>${r.show !== undefined ? esc(r.show) : r.nr ? 'gestr.' : !r.thru ? '–' : stroke ? r.total : r.points}</strong>`, ...(stroke && key === 'brutto' ? [`<strong>${r.nr || !r.thru ? '–' : r.points}</strong>`] : [])], !st.single ? undefined : key === 'netto' ? medals : gold);
     };
     const typeOf = k => (k === 'brutto' && b.grossType) || b.type;
     return (st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : '') + side('brutto', b.title || b.label ? b.title || 'Rangliste' : 'Brutto') + side('netto', b.title || (b.label ? 'Rangliste' : 'Netto')) + (b.note ? `<p class="mute">${esc(b.note)}</p>` : '') + partTables(b.parts, typeOf('netto') === 'stroke', st.cupNames, st.played.length / 2) + cupBoard(st.cup, st.finished) + cupBoard(st.flightCup, st.finished, 'Flight gegen Flight') + tieNote(st.tiebreak);
   }
   function totalBody() {
-    const sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0), r.sort), isStroke = k => total[k].type === 'stroke';
+    const sum = r => shots(Object.values(r.shots).reduce((a, b) => a + b, 0) - (r.dropped ? (r.shots[r.dropped] || 0) : 0), r.sort), isStroke = k => total[k].type === 'stroke';
     const side = (key, title) => {
       const b = total[key];
       if (!b) return '';
-      return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1]],
-        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, total.cupNames)} ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`], key === 'netto' ? medals : gold);
+      return classes(title, b.rows, key === 'netto' && total.groups, [['Pl.'], ['Name'], ...b.days.map(n => ['Tag ' + n, 1]), ['Gesamt', 1], ...(key === 'brutto' && isStroke(key) ? [['Brutto-Punkte', 1]] : [])],
+        (r, medal) => [place(r), `<strong>${esc(r.name)}</strong> ${tags(r, total.cupNames)} ${medal}`, ...b.days.map(n => r.days[n] === undefined ? '–' : r.days[n] === null ? 'gestr.' : r.dropped === n ? `<s>${isStroke(key) ? r.shots[n] : r.days[n]}</s>` : isStroke(key) ? r.shots[n] : r.days[n]), `<strong>${!r.thru || r.nr ? '–' : isStroke(key) ? sum(r) : r.sort}</strong>`, ...(key === 'brutto' && isStroke(key) ? [`<strong>${!r.thru || r.nr ? '–' : r.gpts}</strong>`] : [])], key === 'netto' ? medals : gold);
     };
     return eclecticTable(total.eclectic, true) + holeTotal(total.holes, total.cupNames) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + cupBoard(total.flightCup, total.state === 'done', 'Flight gegen Flight gesamt') + tieNote(total.tiebreak);
   }
@@ -105,7 +105,7 @@ async function squadList(pg, id) {
   const how = !classes ? 'Ohne Nettoklassen: alle Spieler in einer Liste.' : r.netLimits ? `Feste HCPI-Grenzen: Netto A bis ${one(r.netLimits[0])}${r.netLimits[1] !== undefined ? `, Netto B bis ${one(r.netLimits[1])}` : ''}, wer genau auf der Grenze liegt, gehört zur besseren Klasse.`
     : (r.netCount || 3) === 1 ? 'Eine Nettoklasse: alle Spieler spielen in Netto A.' : `Automatisch: ${(r.netCount || 3) === 2 ? 'zwei' : 'drei'} etwa gleich große Gruppen nach HCPI, gleicher HCPI immer in derselben Klasse.`;
   let nr = 0;
-  const row = p => `<tr><td class="n">${++nr}</td><td><strong>${esc(byLast(p))}</strong>${p.host ? ' <small class="mute">Organisator</small>' : ''}</td><td class="n">${p.pending ? '–' : one(p.hi)}</td><td>${p.pending ? '–' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${classes ? `<td>${classTag(d.groups.map[p.id]) || '–'}</td>` : ''}${d.cup ? `<td>${cupTag(d.cup.map[p.id], d.cup.names) || '–'}</td>` : ''}</tr>`;
+  const row = p => `<tr><td class="n">${++nr}</td><td><strong>${tIcon(p)}${esc(byLast(p))}</strong>${p.host ? ' <small class="mute">Organisator</small>' : ''}</td><td class="n">${p.pending ? '–' : one(p.hi)}</td><td>${p.pending ? '–' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${classes ? `<td>${classTag(d.groups.map[p.id]) || '–'}</td>` : ''}${d.cup ? `<td>${cupTag(d.cup.map[p.id], d.cup.names) || '–'}</td>` : ''}</tr>`;
   const cols = 4 + !!classes + !!d.cup;
   const head = `<tr><th class="n">Nr.</th><th>Name</th><th class="n">HCPI</th><th>Wertung</th>${classes ? '<th>Klasse</th>' : ''}${d.cup ? '<th>Team</th>' : ''}</tr>`;
   Theme.apply(r.theme);
@@ -131,12 +131,12 @@ async function startList(pg, id) {
     const mates = x.players.filter(q => q.team === p.team), nr = [...new Set(x.players.map(q => q.team))].indexOf(p.team);
     return mates[0] === p ? `<td class="n" rowspan="${mates.length}">${x.units[nr] ? hcp(x.units[nr].ph) : '–'}</td>` : '';
   };
-  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td>${classes && d.groups.map[p.id] ? classTag(d.groups.map[p.id]) + ' ' : ''}<strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong></td>${d.cup ? `<td>${marks(p) || '–'}</td>` : ''}${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
+  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td>${tIcon(d.squad.find(q => q.id === p.id) || {})}${classes && d.groups.map[p.id] ? classTag(d.groups.map[p.id]) + ' ' : ''}<strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong></td>${d.cup ? `<td>${marks(p) || '–'}</td>` : ''}${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
   // Nettoklasse und Team der Teamwertung, mit Erklärung über der Liste
   const classes = r.netClasses && d.groups, marks = p => d.cup ? cupTag(d.cup.map[p.id], d.cup.names) : '';
   const legend = () => classes || d.cup ? `<p class="marks">${classes ? Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([k, t]) => `<span class="m">${classTag(k)} ${esc(t)}</span>`).join(' ') : ''}${classes && d.cup ? '<br>' : ''}${d.cup ? `Teamwertung: ${d.cup.names.map((n, i) => cupTag(i, d.cup.names)).join(' ')}` : ''}</p>` : '';
   // Startliste als Text für die WhatsApp-Gruppe: Namen, Flights und Startzeiten, wie auf dem Ausdruck ohne Vorgaben
-  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return waPre(p) + [q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
+  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return tIcon(d.squad.find(x => x.id === p.id) || {}) + waPre(p) +[q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
   // Kennzeichen im WhatsApp-Text: 🔵 A  Anna Müller · Team Gelb, dann ein Spieler je Zeile
   const DOT = { A: '🔵', B: '🟢', C: '🟠' }, waLines = !!(classes || d.cup);
   const waPre = p => { const k = classes && d.groups.map[p.id]; return k ? `${DOT[k.slice(-1)] || ''} ${k.slice(-1)}  ` : ''; };

@@ -6,7 +6,7 @@
 declare(strict_types=1);
 
 /* Zählspiel: so viele Schläge zählt ein gestrichenes Loch, mehr zählt kein Loch. Auch in static/live.js eintragen. */
-const MAX_SCORE = 8;
+const MAX_SCORE = 10;
 
 // ---------- Laden und Speichern ----------
 
@@ -241,6 +241,7 @@ function settings(array $d, ?array $old = null): array
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     if (isset($fmt['full']) && (count($course['holes']) !== 18 || $rd['holes'] !== 'all')) fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
+    $rd['strike'] = $rd['counts'] && (bool)($d['strike'] ?? $old['strike'] ?? false); // Streicher: dieser Tag darf für die Gesamtwertung das schlechteste Ergebnis streichen
     $rd['time'] = clock($d['time'] ?? $old['time'] ?? '') ?? ''; // Tee Time des ersten Flights
     $rd['gap'] = choice($d['gap'] ?? $old['gap'] ?? 10, [0, 6, 7, 8, 9, 10, 11, 12, 15, 20], 'Abstand der Flights');
     $rd['startTee'] = choice($d['startTee'] ?? $old['startTee'] ?? 1, [1, 10], 'Start ab Tee');
@@ -592,13 +593,28 @@ function squad(string $id): array
     $host = host_mail($id);
     $adminHost = $host === null ? (row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$id"])['v'] ?? null) : null; // Admin-Turnier: Kader-Eintrag des Admins
     $sent = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["invited:$id:%"]), 'v', 'k'); // Einladung verschickt, je Kader-Eintrag
-    $list = array_map(function ($p) use ($host, $adminHost, $sent, $id) {
+    $transport = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["transport:$id:%"]), 'v', 'k'); // Hund, Cart oder Läufer, je Kader-Eintrag
+    $list = array_map(function ($p) use ($host, $adminHost, $sent, $transport, $id) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
         $at = $sent["invited:$id:{$p['id']}"] ?? null;
-        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at] + $p;
+        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at, 'transport' => $transport["transport:$id:{$p['id']}"] ?? ''] + $p;
     }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created,opened FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
+}
+
+/* Hund, Cart oder Läufer für einen Kader-Eintrag. Nur der Organisator. Gespeichert als Meta transport:<Turnier>:<Spieler>, leer = entfernen. */
+function set_transport(string $id, array $d): never
+{
+    $r = my_round($id);
+    $root = root_id($r);
+    $pid = ident($d['id'] ?? null) ?? fail(422, 'Spieler fehlt.');
+    row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Dieser Spieler ist nicht im Kader.');
+    $v = choice($d['value'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Hund, Cart oder Läufer');
+    $k = "transport:$root:$pid";
+    if ($v === '') run('DELETE FROM foremat_meta WHERE k=?', [$k]);
+    else put('foremat_meta', ['k' => $k], ['v' => $v]);
+    out(['ok' => true]);
 }
 
 function player_fields(array $d): array
@@ -759,6 +775,9 @@ function save_flights(string $id, array $d): never
                 'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
                 + (isset(FORMATS[$rd['format']]['agreed']) ? give_of($f, $known, $players, count(played_holes($rd))) : []);
         }
+        // Flights mit weniger Spielern starten zuerst (3er vor 4er, 2er vor 3er). Gleich große bleiben in ihrer Reihenfolge.
+        // Nach dem Start bleibt die Reihenfolge, sonst würden laufende Startzeiten springen. Eigene Startzeiten wandern mit dem Flight.
+        if (!$rd['started']) usort($flights, fn($a, $b) => count($a['players']) <=> count($b['players']));
         if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights);
         save_round($id, ['flights' => $flights] + $rd);
     });
@@ -1446,6 +1465,8 @@ function live_state(string $id, ?string $flight, int $known = 0): array
         $out['noDouble'] = true;
         $board['netto'] = skip_gross_winners(ranking($rd, $units, $scores, true, true), ranking($rd, $units, $scores, false, true));
     }
+    // Tagessieg-Limit: nur die Tagesansicht, die Gesamtwertung bleibt unberührt
+    if (count($days) > 1 && isset($board['netto']) && ($capped = day_cap_rows($days, array_search($id, array_column($days, 'id'), true))) !== null) $board['netto'] = $capped;
     return ['board' => $board, 'cards' => array_map(fn($c) => card_status($c), $cards)] + $out;
 }
 
@@ -1527,6 +1548,7 @@ function totals(array $days): array
                     if (!$r['thru']) continue;
                     $v = $stroke ? $r['toPar'] : $r['points'];
                     $rows[$id]['days'][$k + 1] = $stroke && $r['nr'] ? null : $v;
+                    $rows[$id]['gp'][$k + 1] = $r['points']; // Bruttopunkte des Tages (für die Spalte Gesamt im Zählspiel)
                     $rows[$id]['sort'] += $v;
                     // Stechen der Gesamtwertung: zuerst das Ergebnis des letzten Tages, dann dessen Scorekarte, dann die Tage davor
                     if (isset($r['tie'])) $rows[$id]['ties'][$k] = [$stroke ? $v : -$v, ...$r['tie']];
@@ -1536,7 +1558,15 @@ function totals(array $days): array
                 }
             }
         }
+        // Streicher: markierte Tage (außer dem letzten Turniertag) streichen je Spieler das schlechteste Ergebnis
+        $last = array_key_last($days);
+        $eligible = [];
+        foreach ($list as $k => $d) if (!empty($d['rd']['strike']) && $k !== $last) $eligible[] = $k + 1;
+        $rows = apply_strike(array_values($rows), $eligible, $stroke);
         foreach ($rows as &$r) {
+            // Bruttopunkte über alle Tage ohne den gestrichenen Tag
+            $r['gpts'] = array_sum($r['gp'] ?? []) - (isset($r['dropped']) ? ($r['gp'][$r['dropped']] ?? 0) : 0);
+            unset($r['gp']);
             if (count($r['ties'] ?? []) === count($list)) $r['tie'] = array_merge(...array_reverse($r['ties']));
             unset($r['ties']);
             // im Zählspiel muss jeder beendete Tag gespielt sein
@@ -1581,6 +1611,54 @@ function totals(array $days): array
     if ($out['netto']) $out['netto']['rows'] = skip_gross_winners($out['netto']['rows'], $out['noDouble'] && $out['brutto'] ? $out['brutto']['rows'] : []);
     if ($out['brutto']) $out['brutto']['rows'] = skip_gross_winners($out['brutto']['rows'], []);
     return $out;
+}
+
+/* Tagessieg-Limit (nur Netto, nur Einzelformen): Wer schon zwei Tagessiege hat, gewinnt keinen dritten. Dann rückt der nächste Platz
+   der Klasse nach, bei Gleichstand gewinnt der andere. Gezählt wird je Spieler und Netto-Klasse in Tagesreihenfolge.
+   Nur für die Tagesansicht. Gewinner-Schlüssel: 'key' (Spieler). $wins zählt die Tagessiege je Spieler. */
+function day_grosswinners(array $rd, array $units, array $scores): array
+{
+    if (empty($rd['noDouble'])) return [];
+    return array_column(array_filter(ranking($rd, $units, $scores, false, true), fn($r) => $r['pos'] === 1), 'key');
+}
+
+function day_win_pass(array $rows, array &$wins): array
+{
+    foreach (array_values(array_unique(array_map(fn($r) => $r['class'] ?? null, $rows), SORT_REGULAR)) as $c) {
+        $free = [];
+        foreach ($rows as $i => $r) if (($r['class'] ?? null) === $c && empty($r['skip']) && $r['pos'] !== null) $free[] = $i;
+        $gold = null;
+        foreach ($free as $i) if (($wins[$rows[$i]['key']] ?? 0) < 2) { $gold = $rows[$i]['pos']; break; }
+        if ($gold === null) continue; // alle Spieler der Klasse am Limit: keine Kappung
+        foreach ($free as $i) {
+            if ($rows[$i]['pos'] > $gold) continue;
+            $key = $rows[$i]['key'];
+            if (($wins[$key] ?? 0) >= 2) $rows[$i]['skip'] = true; // am Limit: kein Tagessieg mehr
+            elseif ($rows[$i]['pos'] === $gold) $wins[$key] = ($wins[$key] ?? 0) + 1;
+        }
+    }
+    return $rows;
+}
+
+/* Netto-Zeilen des Tages $k mit Tagessieg-Limit. null, wenn die Regel hier nicht gilt (Teamformen, Brutto-Formen). */
+function day_cap_rows(array $days, int $k): ?array
+{
+    if (kind_of($days[$k]['rd']) !== 'single' || isset(FORMATS[$days[$k]['rd']['format']]['gross']) || !$days[$k]['rd']['started']) return null;
+    $map = net_groups($days)['map'] ?? null;
+    $wins = [];
+    $run = function (int $j) use ($days, $map, &$wins) {
+        $rd = $days[$j]['rd'];
+        if ($map !== null) $rd['groups'] = $map;
+        $units = build_units($rd);
+        $scores = load_scores($days[$j]['id']);
+        $rows = ranking($rd, $units, $scores, true, true);
+        foreach ($rows as &$r) if (in_array($r['key'], day_grosswinners($rd, $units, $scores), true)) $r['skip'] = true;
+        unset($r);
+        return day_win_pass($rows, $wins);
+    };
+    for ($j = 0; $j < $k; $j++) if ($days[$j]['rd']['started'] && kind_of($days[$j]['rd']) === 'single' && !isset(FORMATS[$days[$j]['rd']['format']]['gross'])) $run($j);
+    $rows = $run($k);
+    return array_map(function ($r) { unset($r['ids'], $r['tie'], $r['key']); return $r; }, $rows);
 }
 
 /* Darf der Angemeldete dieses Turnier verwalten? Dann bekommt er dessen Id für den HOME-Knopf */

@@ -151,6 +151,9 @@ const half = v => v % 1 ? `${Math.floor(v) || ''}½` : String(v);
 const HOLESNOTE = n => `Lochspiel: Wer ein Loch gewinnt, geht 1UP, AS heißt all square (Gleichstand). Eine Partie ist beendet, sobald der Rückstand nicht mehr aufzuholen ist, zum Beispiel 3&1. ${n === 2 ? 'Je Loch zählen zwei Vergleiche: bester Ball und Summe beider Bälle. ' : n === 'duel' ? 'Jeder Flight ist ein Team; bei mehr als zwei Flights spielt jeder gegen jeden. ' : ''}In der Rangliste bringt eine gewonnene Partie 1 Punkt, eine geteilte ½.`;
 // Farben im Lochspiel: Flight gegen Flight je Flight eine Farbe, sonst Blau gegen Rot, im Ryder Cup die Teamfarben
 const SIDECOLORS = ['blau', 'rot', 'gruen', 'orange', 'lila', 'tuerkis', 'pink', 'schwarz'];
+// Hilfe im Flight je Kader-Eintrag: Symbol vor dem Namen
+const TRANSPORT = { hund: ['🐕', 'Hund im Flight'], cart: ['🛺', 'Cart'], laeufer: ['🚶', 'Läufer'] };
+const tIcon = p => TRANSPORT[p.transport] ? TRANSPORT[p.transport][0] + ' ' : '';
 const flightColor = nr => SIDECOLORS[(nr - 1) % SIDECOLORS.length];
 const sideColors = m => m.flight2 ? [flightColor(m.flight), flightColor(m.flight2)] : m.colors || ['blau', 'rot'];
 const sideDot = color => `<span class="sdot sd-${esc(color)}"></span>`;

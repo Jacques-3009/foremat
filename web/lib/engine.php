@@ -346,6 +346,28 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
     return $rows;
 }
 
+/* Streicher der Gesamtwertung: jeder Spieler streicht sein schlechtestes Tagesergebnis unter den markierten Tagen ($eligible = Tagesnummern).
+   Nur ein Tag wird gestrichen, und nur, wenn der Spieler dort ein Ergebnis hat. Zählspiel: der höchste Wert fällt weg, Stableford: der niedrigste.
+   Setzt $row['dropped'] auf die Tagesnummer und zieht den Wert aus $row['sort'] ab. $row['days'] ist nach Tagesnummer indiziert. */
+function apply_strike(array $rows, array $eligible, bool $stroke): array
+{
+    if (!$eligible) return $rows;
+    foreach ($rows as &$r) {
+        $drop = null;
+        foreach ($eligible as $n) {
+            $v = $r['days'][$n] ?? null;
+            if ($v === null) continue;
+            if ($drop === null || ($stroke ? $v > $r['days'][$drop] : $v < $r['days'][$drop])) $drop = $n;
+        }
+        if ($drop !== null) {
+            $r['sort'] -= $r['days'][$drop];
+            $r['dropped'] = $drop;
+        }
+    }
+    unset($r);
+    return $rows;
+}
+
 /* Gewertete Bälle eines Lochs aus den sortierten Ergebnissen des Teams (bester zuerst): [gewertete Werte, nötige Anzahl].
    Fehlen Bälle (gestrichen), zählt im Stableford, was da ist; im Zählspiel ist das Loch dann ohne Ergebnis. */
 function counted_balls(array $rd, int $h, int $n, array $pool): array
