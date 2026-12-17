@@ -315,6 +315,20 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
                 if ($s) $valid[] = ($max ? min($s, $max) : $s) - $x;
                 elseif ($max && !$stb) $capped[] = $max - $x;
             }
+            if ($blind && $stb && count($us) === 3) { // Dreierteam: Durchschnitt der Netto-Stableford-Punkte der drei Spieler
+                $pts = 0; $nets = [];
+                foreach ($us as $u) {
+                    $s = $scores[$u['id']][$h];
+                    $x = $net ? $u['shots'][$i] : 0;
+                    if ($s) { $v = ($max ? min($s, $max) : $s) - $x; $nets[] = $v; $pts += max(0, $par + 2 - $v); }
+                }
+                $thru++;
+                $pts /= 3;
+                $total += array_sum($nets) / 3;
+                $points += $pts;
+                $each[$i] = -$pts;
+                continue;
+            }
             $thru++;
             sort($valid);
             sort($capped);
@@ -334,7 +348,7 @@ function ranking(array $rd, array $units, array $scores, bool $net, bool $ids = 
         $tie = !empty($rd['tiebreak']) && $thru === count($each) ? ['tie' => tie_values($rd['tiebreak'], $each, $sis)] : [];
         $secret = $blind && empty($rd['finished']); // Blind-Partner: Teams erst nach der Runde aufdecken
         $rows[] = $tie + ['key' => $us[0]['key']] + ['name' => $secret ? 'Geheimes Team ' . $us[0]['pair'] : implode(' / ', array_column($us, 'name')), 'flight' => $us[0]['flight'] + 1, 'thru' => $thru,
-            'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => $points,
+            'ph' => implode(' / ', array_map(fn($u) => fmt_hcp($u['ph']), $us)), 'total' => $total, 'toPar' => $toPar, 'points' => round($points, 1),
             'nr' => $nr && !$stb, 'sort' => $stb ? $points : $toPar]
             + (isset(FORMATS[$rd['format']]['classes'], $us[0]['gender']) ? ['class' => $net && isset($rd['groups'][$us[0]['id']]) ? $rd['groups'][$us[0]['id']] : (!$net && !empty($rd['grossJoint']) ? 'N' : $us[0]['gender'])] : [])
             + (isset($rd['groups']) ? ['nc' => $rd['groups'][$us[0]['ids'][0]] ?? null] : []) // Nettoklasse für die Farbe am Namen

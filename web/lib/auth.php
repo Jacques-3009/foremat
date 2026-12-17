@@ -217,6 +217,28 @@ function profile_of(string $id): array
     return ['terms' => (int)$u['terms'] >= TERMS_SINCE, 'ads' => (bool)(ads_of($id)['granted'] ?? false), 'hi' => $u['hi'] === null ? null : (float)$u['hi']] + $u;
 }
 
+/* Eigener WhatsApp-Einladungstext: gespeichert in foremat_meta unter 'wa:<Id>' (Admin: 'wa:admin'). Leer = Standardtext. */
+function invite_text_key(array $me): string
+{
+    return 'wa:' . ($me['id'] ?? 'admin');
+}
+
+function invite_text_of(?array $me): ?string
+{
+    if (!$me) return null;
+    return row('SELECT v FROM foremat_meta WHERE k=?', [invite_text_key($me)])['v'] ?? null;
+}
+
+function save_invite_text(array $d): never
+{
+    $me = need_user();
+    $t = is_string($d['waText'] ?? null) ? trim($d['waText']) : '';
+    if (mb_strlen($t) > 3000) fail(422, 'Der Einladungstext ist zu lang (höchstens 3000 Zeichen).');
+    if ($t === '') run('DELETE FROM foremat_meta WHERE k=?', [invite_text_key($me)]);
+    else put('foremat_meta', ['k' => invite_text_key($me)], ['v' => $t]);
+    out(['ok' => true, 'waText' => $t === '' ? null : $t]);
+}
+
 /* Freiwillige Angaben im Konto */
 function save_profile(array $d): never
 {

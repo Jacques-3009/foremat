@@ -451,9 +451,9 @@ function check_ready(array $rd): void
     $open = rows('SELECT name FROM foremat_squad WHERE pending=1 AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids);
     if ($open) fail(422, 'Bei ' . implode(', ', array_column($open, 'name')) . ' fehlen noch HCPI und Wertung. Sie ergänzen das bei der Anmeldung über den Einladungslink, oder du trägst es unter „Ändern“ selbst ein.');
     $fmt = FORMATS[$rd['format']];
-    if (!empty($fmt['blind'])) { // Blind-Partner: jedes Zufallsteam aus genau zwei Spielern, über alle Flights
+    if (!empty($fmt['blind'])) { // Blind-Partner: jedes Zufallsteam aus zwei Spielern, bei ungerader Zahl ein Dreierteam, über alle Flights
         $pairs = array_count_values(array_column(array_merge(...array_column($rd['flights'], 'players')), 'pair'));
-        if (array_filter($pairs, fn($n) => $n !== 2)) fail(422, 'Jedes Zufallsteam braucht genau 2 Spieler. Bitte mische die Teams neu oder tausche Spieler.');
+        if (!blind_groups_ok($pairs, array_sum($pairs))) fail(422, 'Jedes Zufallsteam braucht 2 Spieler, bei ungerader Zahl genau ein Dreierteam. Bitte mische die Teams neu oder tausche Spieler.');
     }
     foreach ($rd['flights'] as $i => $f) {
         $nr = 'Flight ' . ($i + 1);
@@ -761,6 +761,14 @@ function remove_player(string $id, array $d): never
 /* Speichert die Einteilung: [{id?, time?, start?, players: [{id, tee?, team?}]}]. time und start nur, wenn der Flight vom Plan des Tages abweicht */
 /* Blind-Partner: Zweierteams über alle Flights des Turniertags. Foremat lost die Spieler neu aus, sobald sich der Kreis der
    Teilnehmer ändert. Bleibt der Kreis gleich, bleiben die Paare erhalten, auch wenn Spieler den Flight wechseln. */
+/* Zweierteams, bei ungerader Spielerzahl genau ein Dreierteam. $counts: Team-Nummer => Anzahl Spieler */
+function blind_groups_ok(array $counts, int $n): bool
+{
+    $sizes = array_values($counts);
+    if (array_filter($sizes, fn($k) => !in_array($k, [2, 3], true))) return false;
+    return count(array_filter($sizes, fn($k) => $k === 3)) === $n % 2;
+}
+
 function blind_pairs(array $rd, array $flights): array
 {
     $ids = $given = [];
@@ -768,8 +776,8 @@ function blind_pairs(array $rd, array $flights): array
         $ids[] = $p['id'];
         if (isset($p['pair'])) $given[$p['id']] = $p['pair']; // vom Entwurf: Mischen und Tauschen werden erst mit Speichern übernommen
     }
-    if (count($ids) % 2) fail(422, 'Blind-Partner: Am Turniertag braucht es eine gerade Anzahl Spieler, damit jeder einen Partner bekommt.');
-    $complete = count($given) === count($ids) && !array_diff($ids, array_keys($given)) && !array_filter(array_count_values($given), fn($n) => $n !== 2);
+    if (count($ids) < 2) fail(422, 'Blind-Partner: Am Turniertag braucht es mindestens zwei Spieler.');
+    $complete = count($given) === count($ids) && !array_diff($ids, array_keys($given)) && blind_groups_ok(array_count_values($given), count($ids));
     if (!$complete) {
         $old = [];
         foreach ($rd['flights'] as $f) foreach ($f['players'] as $p) if (isset($p['pair'])) $old[$p['id']] = $p['pair'];
@@ -777,7 +785,9 @@ function blind_pairs(array $rd, array $flights): array
         else { // neue Spieler oder fehlende Paare: Foremat lost den ganzen Tag neu aus
             shuffle($ids);
             $given = [];
-            foreach ($ids as $k => $id) $given[$id] = intdiv($k, 2) + 1;
+            $n = count($ids);
+            $last = $n % 2 ? $n - 3 : PHP_INT_MAX; // bei ungerader Zahl bilden die letzten drei ein Dreierteam
+            foreach ($ids as $k => $id) $given[$id] = intdiv(min($k, $last), 2) + 1;
         }
     }
     foreach ($flights as &$f) foreach ($f['players'] as &$p) { $p['pair'] = $given[$p['id']]; $p['team'] = 1; }
@@ -1363,7 +1373,7 @@ function join_round(string $code, array $d): never
     // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
     if (!$merged && $new['email'] && mail_on()) {
         $name = $r['rd']['name'] ?? 'dein Turnier';
-        send_mail($new['email'], "Anmeldung: $name", "Hallo {$p['first']},\n\ndu bist für das Turnier \"$name\" angemeldet.\n\nZum Anmelden brauchst du:\n- deine E-Mail-Adresse: {$new['email']}\n- den Turniercode: {$r['rd']['loginCode']}\n\nDie Einladung öffnest du hier: " . app_link('einladung/' . $r['invite']) . "\n\nTipp: Lege dir die Seite auf den Homescreen deines Handys.");
+        send_mail($new['email'], "Anmeldung: $name", "Hallo {$p['first']},\n\ndu bist für das Turnier \"$name\" angemeldet.\n\nZum Anmelden brauchst du:\n- deine E-Mail-Adresse: {$new['email']}\n- den Turniercode: {$r['rd']['loginCode']}\n\nDie Einladung öffnest du hier: " . app_link('einladung/' . $r['invite']) . "\n\nTipps:\n- Homescreen: Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.\n- Benachrichtigungen: Schalte sie auf der Einladungsseite nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.");
     }
     out(['secret' => $new['secret'], 'merged' => $merged]); // merged: ein Eintrag des Organisators wurde übernommen
 }

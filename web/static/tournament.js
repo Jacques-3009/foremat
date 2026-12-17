@@ -6,36 +6,52 @@ const extrasOpts = cur => opt('', 'keine', cur) + Object.entries(TRANSPORT).map(
 const shareLink = (kind, code) => kind === 'e' ? `${baseUrl()}e/${code}` : `${baseUrl()}go/?${kind}=${code}`; // Einladung: foremat.de/e/CODE, das Home-Bildschirm-Symbol behält diese Adresse // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
 const personalLink = (invite, pid) => `${baseUrl()}e/${invite}#/einladung/${invite}/${pid}`; // persönlicher Link aus der Kaderliste: nur Anmeldung mit E-Mail und Turniercode
 // Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
-const inviteBlock = d => {
-  const many = d.days.length > 1;
-  const waText = url => `⛳ *Einladung zum Golfturnier*
+// WhatsApp-Einladungstext. Platzhalter: {turnier}, {termin}, {link}, {name}. Jeder Benutzer mit Anmeldung kann ihn ändern (me.waText, Admin und Organisatoren).
+// Nur der Anfang ist änderbar (WA_INTRO). Alles ab dem Turniernamen ist fest (WA_FIXED).
+const WA_INTRO = `⛳ *Einladung zum Golfturnier*
 
 Hallo zusammen,
 
-ich lade euch herzlich ein zum Turnier
-*${d.round.name}*
+ich lade euch herzlich ein zum Turnier`;
+const WA_FIXED = `*{turnier}*
 
-${many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.days[0]?.format || d.round.formatName || ''}`}
+{termin}
 
-Meldet euch bitte hier mit E-Mail und aktuellem HCPI an. Den Turniercode bekommt ihr per E-Mail-Bestätigung:
-${url}
+Anmeldung mit E-Mail und HCPI: {link}
+Den Turniercode bekommt ihr per E-Mail. Dort findet ihr auch Hinweise zum Homescreen und zu Benachrichtigungen.
 
-Dort tragt ihr am Spieltag auch eure Scores ein und seht die Rangliste live.
-
-📲 *Tipp: Das Turnier auf den Homebildschirm legen*
-So habt ihr das Turnier jederzeit griffbereit, ganz ohne App Store. Wichtig: Das Symbol immer von diesem Einladungslink aus anlegen, nicht von der Foremat-Startseite:
-1. Diesen Einladungslink in Safari (iPhone) oder Chrome (Android) öffnen
-2. iPhone: Teilen-Symbol, dann „Zum Home-Bildschirm“
-    Android: Menü ⋮, dann „Zum Startbildschirm hinzufügen“
-3. Das neue Symbol öffnet direkt das Turnier. Dort meldet ihr euch einmal mit E-Mail und Turniercode an, danach seid ihr drin.
-
-🔔 *Benachrichtigungen einschalten*
-Tippt nach dem Anmelden bei „Benachrichtigungen“ auf „Einschalten“. Dann erinnert euch Foremat eine Stunde und 15 Minuten vor eurem Start. Mit „Test-Benachrichtigung senden“ prüft ihr vorher, ob es auf eurem Gerät klappt. Wer eine E-Mail-Adresse angegeben hat, bekommt außerdem 24 Stunden vor der ersten Tee Time eine E-Mail mit Flighteinteilung und Turnierformat.
-
-Ich freue mich auf euch und wünsche schönes Spiel!${me.role === 'org' ? `\n${me.profile.first || me.name}` : ''}`;
-  const url = shareLink('e', d.invite), text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und aktuellem HCPI an: ${url} Den Turniercode bekommst du danach per E-Mail. Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
+Ich freue mich auf euch und wünsche schönes Spiel!
+{name}`;
+const waFill = (tpl, v) => tpl.replace(/\{(turnier|termin|link|name)\}/g, (_, k) => v[k] ?? '').replace(/\s+$/, '');
+// Hinweise für Homescreen und Benachrichtigungen stehen in der Bestätigungs-Mail und auf der Anmeldeseite, nicht in der WhatsApp-Nachricht.
+const APP_TIPS = `<div class="card sand" style="margin-top:20px"><h3>Hinweise</h3><p><strong>Homescreen:</strong> Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.</p><p><strong>Benachrichtigungen:</strong> Schalte sie nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.</p></div>`;
+const waVars = d => {
+  const many = d.days.length > 1;
+  return { turnier: d.round.name, link: shareLink('e', d.invite), name: me.role === 'org' ? (me.profile?.first || me.name) : '',
+    termin: many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.days[0]?.format || d.round.formatName || ''}` };
+};
+// Vorschau und Bearbeitung: der Text wird beim Verlassen des Feldes aktualisiert
+const waFull = intro => `${intro.trim()}\n${WA_FIXED}`;
+const waPreview = el => { el.closest('.watext').querySelector('[data-wa-out]').textContent = waFill(waFull(el.value), JSON.parse(el.dataset.vars)); };
+const waCopy = b => copy(b.closest('.watext').querySelector('[data-wa-out]').textContent, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.');
+async function waSave(b) {
+  const el = b.closest('.watext-edit').querySelector('textarea');
+  const r = await api('invite-text', { method: 'POST', body: { waText: el.value } });
+  me.waText = r.waText; toast(r.waText ? 'Einladungstext gespeichert.' : 'Standardtext verwendet.');
+}
+async function waReset(b) {
+  const el = b.closest('.watext-edit').querySelector('textarea');
+  await api('invite-text', { method: 'POST', body: { waText: '' } });
+  me.waText = null; el.value = WA_INTRO; waPreview(el); toast('Standardtext wiederhergestellt.');
+}
+const inviteBlock = d => {
+  const many = d.days.length > 1, url = shareLink('e', d.invite), v = waVars(d), tpl = me.waText || WA_INTRO;
+  const text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und aktuellem HCPI an: ${url} Den Turniercode bekommst du danach per E-Mail. Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
   return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler, die noch nicht im Kader stehen. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader. Die Bestätigung mit dem Turniercode kommt automatisch per E-Mail. Spieler, die du schon eingetragen hast, lädst du mit „Einladen“ in der Kaderliste ein.</p><p class="mute">Tipp: Danach den Link auf den Homescreen legen, dann öffnet sich das Turnier direkt.</p><p class="url">${esc(url)}</p>
-    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p>${esc(waText(url))}</p><button data-act="copyWa" data-t="${esc(waText(url))}">Text kopieren</button></details></div>`;
+    <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p data-wa-out>${esc(waFill(waFull(tpl), v))}</p><div class="row"><button data-act="copyWa">Text kopieren</button></div>
+    <details class="watext-edit"><summary>Text bearbeiten</summary><label>Mein Einladungstext<textarea rows="14" data-change="waPreview" data-vars="${esc(JSON.stringify(v))}">${esc(tpl)}</textarea></label>
+    <p class="mute">Du kannst nur den oberen Teil ändern. Turniername, Termin, Link, Hinweise und Schluss bleiben fest und werden automatisch ergänzt.</p>
+    <div class="row"><button data-act="waSave" data-wait>Speichern</button>${me.waText ? '<button class="sec" data-act="waReset">Standardtext verwenden</button>' : ''}</div></details></details></div>`;
 
 };
 function copy(text, done = 'Link kopiert.') {
@@ -236,7 +252,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     docUp: async el => { const f = el.files[0]; if (!f) return; if (f.size > 4 * 1024 * 1024 || !/\.pdf$/i.test(f.name)) return toast('Bitte eine PDF-Datei mit höchstens 4 MB wählen.'); const pdf = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(f); }); if (pg !== page) return; docPick[el.dataset.k] = { name: f.name, pdf }; show(); },
     docDel: el => { docPick[el.dataset.k] = null; show(); },
     copy: b => copy(b.dataset.t), // Einladungslink und -text (Spielpartner einladen)
-    copyWa: b => copy(b.dataset.t, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.'),
+    copyWa: waCopy, waSave, waReset, waPreview,
     logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l.data; theme = l.theme; recolor = true; show(); } } catch (e) { toast(e.message); } },
     noLogo: () => { logo = null; show(); },
     color: el => { theme = { ...theme, [el.dataset.k]: el.value }; recolor = true; show(); },
@@ -388,7 +404,7 @@ async function roundView(pg, id) {
     if (all.some(x => !x.pair)) return `<div class="card">${head}<p class="mute">Neue Spieler im Entwurf bekommen ihren Partner beim Speichern oder beim Klick auf Mischen. Nur Spieler in einem Flight zählen, Spieler im Kader ohne Flight bleiben außen vor.</p></div>`;
     const cell = x => `${esc(byLast(person(x.id)))} <span class="mute">(Flight ${flights.findIndex(f => f.players.some(y => y.id === x.id)) + 1})</span> <button class="sec" data-act="swapPick" data-p="${x.id}">${swapPick === x.id ? 'Ausgewählt' : 'Tauschen'}</button>`;
     const groups = [...new Set(all.map(x => x.pair))].sort((a, b) => a - b).map(n => all.filter(x => x.pair === n));
-    return `<div class="card">${head}<p class="mute">Bleiben bis Rundenende geheim. Die Teams gehen über alle Flights.${swapPick ? ' Jetzt den zweiten Spieler wählen, mit dem getauscht werden soll.' : ' Für den Notfall: auf „Tauschen“ bei zwei Spielern aus verschiedenen Teams klicken.'}</p><ul>${groups.map((g, i) => `<li><strong>Team ${i + 1}:</strong> ${g.map(cell).join(' / ')}</li>`).join('')}</ul></div>`;
+    return `<div class="card">${head}<p class="mute">Bleiben bis Rundenende geheim. Die Teams gehen über alle Flights.${swapPick ? ' Jetzt den zweiten Spieler wählen, mit dem getauscht werden soll.' : ' Ist die Zahl ungerade, bildet das letzte Team drei Spieler, und die Auswertung nimmt dann den Durchschnitt der drei. Für den Notfall: auf „Tauschen“ bei zwei Spielern aus verschiedenen Teams klicken.'}</p><ul>${groups.map((g, i) => `<li><strong>Team ${i + 1}:</strong> ${g.map(cell).join(' / ')}</li>`).join('')}</ul></div>`;
   };
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
@@ -438,7 +454,7 @@ async function roundView(pg, id) {
   const step = (what, question) => async () => { if (question && !confirm(question)) return; await post(`rounds/${id}/${what}`); await load(true); scrollTo(0, 0); };
   Object.assign(acts, {
     copy: b => copy(b.dataset.t),
-    copyWa: b => copy(b.dataset.t, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.'),
+    copyWa: waCopy, waSave, waReset, waPreview,
     start: async () => {
       const n = free().length;
       if (confirm(`${dayName()} jetzt starten? Danach können die Flights Scores eintragen.${n ? ` ${n} Spieler aus dem Kader ${n === 1 ? 'ist' : 'sind'} noch keinem Flight zugeteilt.` : ''}`)) await step('start')();
@@ -507,9 +523,10 @@ async function roundView(pg, id) {
     teamsToggle: () => { teamsOpen = !teamsOpen; show(); },
     mixPairs: () => {
       const all = flights.flatMap(f => f.players);
-      if (all.length % 2) throw new Error('Für Zufallsteams braucht es eine gerade Anzahl Spieler in den Flights.');
+      if (all.length < 2) throw new Error('Für Zufallsteams braucht es mindestens zwei Spieler in den Flights.');
       for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-      all.forEach((x, k) => { x.pair = Math.floor(k / 2) + 1; });
+      const n = all.length, last = n % 2 ? n - 3 : Infinity; // bei ungerader Zahl bilden die letzten drei ein Dreierteam
+      all.forEach((x, k) => { x.pair = Math.floor(Math.min(k, last) / 2) + 1; });
       dirty = true; swapPick = null; show(); toast('Zufallsteams gemischt. Bitte speichern.');
     },
     resort: async () => {
@@ -629,7 +646,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const form = () => `${d.state === 'draft' ? '' : `<div class="note">Das Turnier ${d.state === 'done' ? 'ist beendet' : 'läuft schon'}. Bist du bereits angemeldet, kommst du mit E-Mail und HCPI wieder hinein.</div>`}
     <h2>${d.state === 'draft' ? 'Jetzt anmelden' : 'Anmelden'}</h2><form data-submit="login" class="card sand" style="margin-top:20px"><p>Du bist schon im Kader? Melde dich mit deiner E-Mail-Adresse und dem Turniercode an.</p><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required data-change="pwcheck"></label><label>Turniercode<input name="code" autocapitalize="characters" autocomplete="off" required></label><label class="pwfield" style="${needPw ? '' : 'display:none'}">Passwort (nur Organisatoren 2 und 3, dein Foremat-Konto)<input name="password" type="password" autocomplete="current-password"></label><button>Mit Turniercode anmelden</button></form>
     ${personalOnly() ? '' : joinBlock()}
-    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}`;
+    ${d.state === 'draft' ? '<p class="mute">Schon angemeldet, aber auf einem anderen Gerät? Dann melde dich mit E-Mail und Turniercode an.</p>' : ''}${APP_TIPS}`;
   // mehrtägig: Flight und Ergebnis je Tag
   const plan = () => d.days.map(x => `<div class="card"><div class="row between"><div><h3>Tag ${x.nr}, ${fdate(x.date)}</h3><span class="mute">${esc(x.course)}, ${esc(x.format)}</span></div>${x.scorer && x.state === 'live' ? `<a class="btn" href="#/f/${x.scorer}">Scores eintragen</a>` : `<span class="state">${STATE[x.state]}</span>`}</div>
     <p style="margin:8px 0 0">${x.flight ? `${startText(x.start) ? `<strong>Dein Start: ${startText(x.start)}</strong><br>` : ''}Flight ${x.flight} mit ${esc(x.mates.join(' / ') || 'noch niemandem')}${x.card?.state === 'confirmed' ? ' <span class="okmark">✓ bestätigt</span>' : ''}` : 'Noch keinem Flight zugeteilt'}</p></div>`).join('');
