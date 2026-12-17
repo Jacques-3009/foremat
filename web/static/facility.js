@@ -86,7 +86,7 @@ async function facilityForm(pg, group) {
   <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Par, Stroke Index je Kombination und Längen der drei Schleifen.</p><label>${me.claude ? 'PDF oder Foto wählen' : 'PDF wählen'}<input type="file" data-change="fScore" accept="${accept}"></label>${fileState('score')}</div>
   <div class="card sand"><h3>2. Spielvorgaben</h3><p>Alle PDFs auf einmal, je Runde eine (A+B, A+C, B+C, A, B, C). Die Runde erkennt Foremat am Text oder am Dateinamen.</p><label>${me.claude ? 'PDFs oder Fotos wählen' : 'PDFs wählen'}<input type="file" multiple data-change="fHcp" accept="${accept}"></label>
     ${Object.keys(S.files).filter(k => k !== 'score').map(k => fileState(k) + (S.pending[k] ? `<label>Zu welcher Runde gehört diese Datei?<select data-change="fAssign" data-k="${esc(k)}">${opt('', 'Bitte wählen', '')}${COMBOS.map(c => opt(c, comboLabel(c), '')).join('')}</select></label>` : '')).join('')}</div></div>
-  <p class="mute">${me.claude ? 'Scans und Fotos werden zum Auslesen an Claude (Anthropic) übertragen. PDFs, in denen sich der Text markieren lässt, liest Foremat direkt.' : 'Gelesen werden PDFs, in denen sich der Text markieren lässt. Scans trägst du unten von Hand ein.'}</p>
+  <p class="mute">${me.claude ? 'Scans, Fotos und PDFs ohne markierbaren Text werden zum Auslesen an Claude (Anthropic) übertragen. PDFs, in denen sich der Text markieren lässt, liest Foremat direkt.' : 'Gelesen werden PDFs, in denen sich der Text markieren lässt. Scans trägst du unten von Hand ein.'}</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   <h2>Anlage</h2><div class="grid"><label>Name der Anlage<input data-b="name" value="${esc(S.name)}" placeholder="z. B. Golfpark Biblis-Wattenheim"></label>
   <label>Land<select data-b="country" data-change="fRegions">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
@@ -121,7 +121,9 @@ async function facilityForm(pg, group) {
       S.files.score = { name: file.name, state: 'wait' };
       show();
       try {
-        const d = isImage(file) ? fromClaude(await askClaude('facility', file)) : Importer.loops(await Importer.lines(file));
+        const lines = isImage(file) ? [] : await Importer.lines(file);
+        if (!lines.length && !me.claude) throw new Error('Diese Datei enthält keinen lesbaren Text. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
+        const d = lines.length ? Importer.loops(lines) : fromClaude(await askClaude('facility', file));
         if (!d.par) throw new Error('Auf dieser Scorekarte wurden keine drei Schleifen mit je 9 Löchern erkannt. Bitte trage Par und Stroke Index von Hand ein.');
         S.par = { A: [...d.par.A], B: [...d.par.B], C: [...d.par.C] };
         for (const k of ['AB', 'AC', 'BC']) if (d.si[k]) S.si[k] = { ...S.si[k], ...d.si[k] };
@@ -140,8 +142,9 @@ async function facilityForm(pg, group) {
       show();
       for (const f of files) {
         try {
-          const img = isImage(f), lines = img ? [] : await Importer.lines(f);
-          const d = img ? await askClaude('handicap', f) : Importer.handicap(lines), k = Importer.combo(lines, f.name);
+          const lines = isImage(f) ? [] : await Importer.lines(f);
+          if (!lines.length && !me.claude) throw new Error('Diese Datei enthält keinen lesbaren Text. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
+          const d = lines.length ? Importer.handicap(lines) : await askClaude('handicap', f), k = Importer.combo(lines, f.name);
           S.name ||= (d.name || '').replace(/[\s,]*(?:platz|course|parcours|loop)\s*:?\s*[ABC](?:\s*\+\s*[ABC])?\s*$/i, '').trim(); // ohne „Platz A+B“
           fixed.push(...(d.fixed || []).map(x => `${k ? `Runde ${comboLabel(k)}, ` : ''}${x}`));
           if (k) { apply(k, d); S.files[f.name] = { name: f.name, state: 'ok', text: `Runde ${comboLabel(k)}: ${describe(d)}` }; delete S.pending[f.name]; }

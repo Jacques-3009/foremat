@@ -302,7 +302,58 @@ const Importer = (() => {
   const check = (kind, d, tees, n) => ({ ...d, notes: kind === 'scorecard' ? checkScorecard(d) : checkHandicap(d, tees, n) });
 
   // ask(file) schickt die Datei an Claude; null, wenn kein Zugang eingerichtet ist
+  // CSV für Spielvorgaben, eine Zeile je Tabellenzeile (Spalten siehe handicapCsv)
+  async function handicapCsv(text) {
+    const num = v => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' ? null : Number(s); };
+    const rows = text.replace(/^﻿/, '').split(/\r?\n/).map((t, i) => ({ i: i + 1, t: t.trim() })).filter(x => x.t && !x.t.startsWith('#'));
+    if (!rows.length || !/^abschlag;/i.test(rows[0].t)) throw new Error('Die CSV-Datei braucht die Kopfzeile: abschlag;geschlecht;cr;slope;par;index_von;index_bis;course_handicap');
+    const tables = new Map();
+    for (const { i, t } of rows.slice(1)) {
+      const [name, g = '', cr, slope, par, from, to, ch, ...rest] = t.split(';').map(x => x.trim());
+      if (!name || from === undefined || to === undefined || ch === undefined) throw new Error(`CSV Zeile ${i}: Es fehlen Angaben (8 Spalten erwartet).`);
+      const row = { hi_from: num(from), hi_to: num(to), ch: num(ch) };
+      if ([row.hi_from, row.hi_to, row.ch].some(v => v === null || Number.isNaN(v))) throw new Error(`CSV Zeile ${i}: Index und Course Handicap müssen Zahlen sein.`);
+      const gender = /^m/i.test(g) ? 'M' : /^[wf]/i.test(g) ? 'W' : '', key = name.toLowerCase() + '|' + gender;
+      if (!tables.has(key)) tables.set(key, { name, gender, cr: num(cr), slope: num(slope), par: num(par), rows: [] });
+      tables.get(key).rows.push(row);
+    }
+    return { tables: [...tables.values()], fixed: [] };
+  }
+
+  // CSV für die Scorekarte: Kopfangaben (name, land, einheit, abschlag, geschlecht, cr, optional slope und par),
+  // dann die Lochzeilen mit der Kopfzeile loch;par;si;<Abschläge>. Ohne Zahlen bleibt das Feld leer.
+  async function scorecardCsv(text) {
+    const num = v => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' ? null : Number(s); };
+    const rows = text.replace(/^﻿/, '').split(/\r?\n/).map((t, i) => ({ i: i + 1, c: t.trim().split(';').map(x => x.trim()) })).filter(x => x.c[0] && !x.c[0].startsWith('#'));
+    const meta = {}; let head = null; const holes = [];
+    for (const { i, c } of rows) {
+      const key = c[0].toLowerCase();
+      if (key === 'loch') { head = c; continue; }
+      if (!head) { meta[key] = c.slice(1); continue; }
+      const h = { loch: num(c[0]), par: num(c[1]), si: num(c[2]), len: c.slice(3).map(num) };
+      if (h.loch === null || h.par === null) throw new Error(`CSV Zeile ${i}: Loch und Par müssen Zahlen sein.`);
+      holes.push(h);
+    }
+    if (!head) throw new Error('Die CSV-Datei braucht die Kopfzeile: loch;par;si;<Abschläge>.');
+    const names = head.slice(3), abschl = meta.abschlag || [];
+    if (!names.length || names.some((x, k) => x !== abschl[k])) throw new Error('In der CSV stimmen die Abschläge in Kopfzeile und Zeile „abschlag“ nicht überein.');
+    const gender = meta.geschlecht || [], cr = meta.cr || [], slope = meta.slope || [], par = meta.par || [];
+    const tees = names.map((name, k) => {
+      const lengths = holes.map(h => h.len[k]);
+      const full = lengths.length && lengths.every(v => v !== null && !Number.isNaN(v));
+      return { name, gender: /^m/i.test(gender[k] || '') ? 'M' : /^[wf]/i.test(gender[k] || '') ? 'W' : null,
+        cr: num(cr[k]), slope: num(slope[k]), par: num(par[k]) ?? holes.reduce((s, h) => s + (h.par || 0), 0), lengths: full ? lengths : [] };
+    });
+    const unit = /^yd/i.test((meta.einheit || [''])[0]) ? 'yd' : 'm';
+    return { name: (meta.name || [''])[0] || null, country: (meta.land || [''])[0] || null, unit,
+      holes: holes.map(h => ({ par: h.par, si: h.si })), tees };
+  }
+
   async function run(kind, file, tees, n, ask, gender) {
+    if (/\.csv$/i.test(file.name) || file.type === 'text/csv') {
+      if (kind === 'scorecard') return check(kind, await scorecardCsv(await file.text()), tees, n);
+      return check(kind, withGender(await handicapCsv(await file.text()), gender), tees, n);
+    }
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     let local = null, why = null, lines = [];
     if (pdf) {
@@ -356,5 +407,5 @@ const Importer = (() => {
     return out;
   }
 
-  return { run, lines: pdfLines, handicap, combo, loops };
+  return { run, lines: pdfLines, handicap, handicapCsv, scorecardCsv, combo, loops };
 })();
