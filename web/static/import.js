@@ -324,7 +324,7 @@ const Importer = (() => {
     if (two && two[1].toUpperCase() !== two[2].toUpperCase()) return [two[1], two[2]].map(x => x.toUpperCase()).sort().join('');
     const one = text.match(/(?:platz|course|parcours|loop)\s*:?\s*([ABC])(?![\p{L}+\/&])/iu);
     if (one) return one[1].toUpperCase();
-    const f = file.match(/[-_ .]([ABC])\+?([ABC])?\.pdf$/i);
+    const f = file.match(/[-_ .]([ABC])\+?([ABC])?\.(?:pdf|jpe?g|png|webp)$/i);
     return f ? [f[1], f[2]].filter(Boolean).map(x => x.toUpperCase()).sort().join('') : null;
   }
   // Scorekarte mit drei Schleifen nebeneinander: Par, Stroke Index je Kombination und Längen je Abschlag

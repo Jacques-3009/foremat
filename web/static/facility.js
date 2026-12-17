@@ -4,11 +4,24 @@
 // Die Wertung bleibt dadurch unverändert: Ein Turnier spielt immer genau eine dieser Runden.
 const COMBOS = ['AB', 'AC', 'BC', 'A', 'B', 'C'];
 const comboLabel = k => k.length === 2 ? `${k[0]}+${k[1]}` : k;
+// Fotos und Scans gehen an Claude (nur mit Zugang), PDFs werden im Browser gelesen
+const isImage = f => f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name);
+const askClaude = (kind, file) => { const f = new FormData(); f.append('file', file); return api('import/' + kind, { method: 'POST', body: f }); };
+// Claude-Antwort in die Form von Importer.loops bringen: nur vollständige Schleifen und Zeilen
+const fromClaude = d => {
+  const full = a => Array.isArray(a) && a.length === 9 && a.every(v => num(v) !== null);
+  const par = ['A', 'B', 'C'].every(L => full(d.par?.[L])) ? { A: d.par.A, B: d.par.B, C: d.par.C } : null;
+  const si = {};
+  for (const k of ['AB', 'AC', 'BC']) { const o = Object.fromEntries([...k].filter(L => full(d.si?.[k]?.[L])).map(L => [L, d.si[k][L]])); if (Object.keys(o).length) si[k] = o; }
+  const lengths = (d.lengths || []).filter(r => ['A', 'B', 'C'].every(L => full(r[L]))).map(r => ({ name: r.name || 'Abschlag', A: r.A, B: r.B, C: r.C }));
+  return { par, si, lengths };
+};
 
 async function facilityForm(pg, group) {
   const isNew = group === 'neu', name = isNew ? '' : decodeURIComponent(group || '');
   const all = await api('courses');
   if (pg !== page) return;
+  const accept = me.claude ? 'application/pdf,image/*' : 'application/pdf';
   const mine = isNew ? [] : all.filter(c => c.group === name);
   if (!isNew && !mine.length) throw new Error('Anlage nicht gefunden.');
   const nine = () => Array(9).fill('');
@@ -70,10 +83,10 @@ async function facilityForm(pg, group) {
 
   const show = () => draw(`<h1>${isNew ? '3 × 9-Loch-Anlage anlegen' : esc(S.name)}</h1>
   <p>Für Anlagen mit drei Schleifen A, B und C. Foremat legt daraus die Runden A+B, A+C und B+C sowie die einzelnen Schleifen als eigene Golfplätze an, jeweils mit eigenem Stroke Index, Course Rating, Slope und Spielvorgaben. Im Turnier wählst du dann die gespielte Runde wie einen normalen Golfplatz.</p>
-  <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Par, Stroke Index je Kombination und Längen der drei Schleifen.</p><label>PDF wählen<input type="file" data-change="fScore" accept="application/pdf"></label>${fileState('score')}</div>
-  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Alle PDFs auf einmal, je Runde eine (A+B, A+C, B+C, A, B, C). Die Runde erkennt Foremat am Text oder am Dateinamen.</p><label>PDFs wählen<input type="file" multiple data-change="fHcp" accept="application/pdf"></label>
+  <div class="grid"><div class="card sand"><h3>1. Scorekarte</h3><p>Par, Stroke Index je Kombination und Längen der drei Schleifen.</p><label>${me.claude ? 'PDF oder Foto wählen' : 'PDF wählen'}<input type="file" data-change="fScore" accept="${accept}"></label>${fileState('score')}</div>
+  <div class="card sand"><h3>2. Spielvorgaben</h3><p>Alle PDFs auf einmal, je Runde eine (A+B, A+C, B+C, A, B, C). Die Runde erkennt Foremat am Text oder am Dateinamen.</p><label>${me.claude ? 'PDFs oder Fotos wählen' : 'PDFs wählen'}<input type="file" multiple data-change="fHcp" accept="${accept}"></label>
     ${Object.keys(S.files).filter(k => k !== 'score').map(k => fileState(k) + (S.pending[k] ? `<label>Zu welcher Runde gehört diese Datei?<select data-change="fAssign" data-k="${esc(k)}">${opt('', 'Bitte wählen', '')}${COMBOS.map(c => opt(c, comboLabel(c), '')).join('')}</select></label>` : '')).join('')}</div></div>
-  <p class="mute">Gelesen werden PDFs, in denen sich der Text markieren lässt. Scans trägst du unten von Hand ein.</p>
+  <p class="mute">${me.claude ? 'Scans und Fotos werden zum Auslesen an Claude (Anthropic) übertragen. PDFs, in denen sich der Text markieren lässt, liest Foremat direkt.' : 'Gelesen werden PDFs, in denen sich der Text markieren lässt. Scans trägst du unten von Hand ein.'}</p>
   ${S.notes ? `<div class="note" id="notes" role="status"><strong>${esc(S.notes.title)}</strong>${S.notes.list.length ? `<ul>${S.notes.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   <h2>Anlage</h2><div class="grid"><label>Name der Anlage<input data-b="name" value="${esc(S.name)}" placeholder="z. B. Golfpark Biblis-Wattenheim"></label>
   <label>Land<select data-b="country" data-change="fRegions">${COUNTRIES.map(c => opt(c, country(c), S.country)).join('')}</select></label>
@@ -108,7 +121,8 @@ async function facilityForm(pg, group) {
       S.files.score = { name: file.name, state: 'wait' };
       show();
       try {
-        const d = Importer.loops(await Importer.lines(file));
+        const d = isImage(file) ? fromClaude(await askClaude('facility', file)) : Importer.loops(await Importer.lines(file));
+        if (!d.par) throw new Error('Auf dieser Scorekarte wurden keine drei Schleifen mit je 9 Löchern erkannt. Bitte trage Par und Stroke Index von Hand ein.');
         S.par = { A: [...d.par.A], B: [...d.par.B], C: [...d.par.C] };
         for (const k of ['AB', 'AC', 'BC']) if (d.si[k]) S.si[k] = { ...S.si[k], ...d.si[k] };
         fill();
@@ -126,7 +140,8 @@ async function facilityForm(pg, group) {
       show();
       for (const f of files) {
         try {
-          const lines = await Importer.lines(f), d = Importer.handicap(lines), k = Importer.combo(lines, f.name);
+          const img = isImage(f), lines = img ? [] : await Importer.lines(f);
+          const d = img ? await askClaude('handicap', f) : Importer.handicap(lines), k = Importer.combo(lines, f.name);
           S.name ||= (d.name || '').replace(/[\s,]*(?:platz|course|parcours|loop)\s*:?\s*[ABC](?:\s*\+\s*[ABC])?\s*$/i, '').trim(); // ohne „Platz A+B“
           fixed.push(...(d.fixed || []).map(x => `${k ? `Runde ${comboLabel(k)}, ` : ''}${x}`));
           if (k) { apply(k, d); S.files[f.name] = { name: f.name, state: 'ok', text: `Runde ${comboLabel(k)}: ${describe(d)}` }; delete S.pending[f.name]; }
