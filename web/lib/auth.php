@@ -229,14 +229,30 @@ function invite_text_of(?array $me): ?string
     return row('SELECT v FROM foremat_meta WHERE k=?', [invite_text_key($me)])['v'] ?? null;
 }
 
+/* Persönliche Signatur (Abbinder) unter dem Einladungstext: gespeichert unter 'wasig:<Id>'. Leer = Vorname wie bisher. */
+function invite_sig_key(array $me): string
+{
+    return 'wasig:' . ($me['id'] ?? 'admin');
+}
+
+function invite_sig_of(?array $me): ?string
+{
+    if (!$me) return null;
+    return row('SELECT v FROM foremat_meta WHERE k=?', [invite_sig_key($me)])['v'] ?? null;
+}
+
 function save_invite_text(array $d): never
 {
     $me = need_user();
     $t = is_string($d['waText'] ?? null) ? trim($d['waText']) : '';
+    $s = is_string($d['waSig'] ?? null) ? trim($d['waSig']) : '';
     if (mb_strlen($t) > 3000) fail(422, 'Der Einladungstext ist zu lang (höchstens 3000 Zeichen).');
+    if (mb_strlen($s) > 500) fail(422, 'Die Signatur ist zu lang (höchstens 500 Zeichen).');
     if ($t === '') run('DELETE FROM foremat_meta WHERE k=?', [invite_text_key($me)]);
     else put('foremat_meta', ['k' => invite_text_key($me)], ['v' => $t]);
-    out(['ok' => true, 'waText' => $t === '' ? null : $t]);
+    if ($s === '') run('DELETE FROM foremat_meta WHERE k=?', [invite_sig_key($me)]);
+    else put('foremat_meta', ['k' => invite_sig_key($me)], ['v' => $s]);
+    out(['ok' => true, 'waText' => $t === '' ? null : $t, 'waSig' => $s === '' ? null : $s]);
 }
 
 /* Freiwillige Angaben im Konto */

@@ -13,36 +13,47 @@ const WA_INTRO = `⛳ *Einladung zum Golfturnier*
 Hallo zusammen,
 
 ich lade euch herzlich ein zum Turnier`;
+// Startgeld-Hinweis (PayPal), für WhatsApp, Einladungs-Mail und Einladungsseite. Leer, wenn das Turnier kein Startgeld hat.
+// Startgeld fürs Speichern. Der unveränderte Vorgabe-Link ohne Namen zählt als kein Link.
+const payBody = s => { const link = (s.payLink || '').trim().replace(/^https:\/\/paypal\.me\/?$/i, ''), amount = (s.payAmount || '').trim(); return link || amount ? { link, amount } : null; };
+const payNote = pay => !pay ? '' : `\n💶 Startgeld${pay.amount ? `: ${pay.amount}` : ''}${pay.link ? `. Bezahlen per PayPal: ${pay.link} (Verwendungszweck: dein Name)` : ''}`;
 const WA_FIXED = `*{turnier}*
 
-{termin}
+{termin}{zahlung}
 
 Anmeldung mit E-Mail und HCPI: {link}
 Den Turniercode bekommt ihr per E-Mail. Dort findet ihr auch Hinweise zum Homescreen und zu Benachrichtigungen.
 
 Ich freue mich auf euch und wünsche schönes Spiel!
-{name}`;
-const waFill = (tpl, v) => tpl.replace(/\{(turnier|termin|link|name)\}/g, (_, k) => v[k] ?? '').replace(/\s+$/, '');
+
+{signatur}`;
+const waFill = (tpl, v) => tpl.replace(/\{(turnier|termin|link|signatur|zahlung)\}/g, (_, k) => v[k] ?? '').replace(/\s+$/, '');
 // Hinweise für Homescreen und Benachrichtigungen stehen in der Bestätigungs-Mail und auf der Anmeldeseite, nicht in der WhatsApp-Nachricht.
 const APP_TIPS = `<div class="card sand" style="margin-top:20px"><h3>Hinweise</h3><p><strong>Homescreen:</strong> Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.</p><p><strong>Benachrichtigungen:</strong> Schalte sie nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.</p></div>`;
 const waVars = d => {
   const many = d.days.length > 1;
-  return { turnier: d.round.name, link: shareLink('e', d.invite), name: me.role === 'org' ? (me.profile?.first || me.name) : '',
+  return { turnier: d.round.name, link: shareLink('e', d.invite), name: me.role === 'org' ? (me.profile?.first || me.name) : '', signatur: (me.waSig || '').trim() || (me.role === 'org' ? (me.profile?.first || me.name) : ''), zahlung: payNote(d.round.pay),
     termin: many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.days[0]?.format || d.round.formatName || ''}` };
 };
 // Vorschau und Bearbeitung: der Text wird beim Verlassen des Feldes aktualisiert
-const waFull = intro => `${intro.trim()}\n${WA_FIXED}`;
-const waPreview = el => { el.closest('.watext').querySelector('[data-wa-out]').textContent = waFill(waFull(el.value), JSON.parse(el.dataset.vars)); };
+const waFull = intro => `${intro.trim()}\n\n${WA_FIXED}`;
+// Im Bearbeitungsbereich: oberes Feld = Einladungstext, unteres Feld (data-wa-sig) = Signatur. Leer = Vorname.
+const waIntro = box => box.querySelector('textarea:not([data-wa-sig])');
+const waPreview = el => {
+  const box = el.closest('.watext-edit'), intro = waIntro(box), v = JSON.parse(intro.dataset.vars);
+  v.signatur = box.querySelector('[data-wa-sig]').value.trim() || v.name || '';
+  el.closest('.watext').querySelector('[data-wa-out]').textContent = waFill(waFull(intro.value), v);
+};
 const waCopy = b => copy(b.closest('.watext').querySelector('[data-wa-out]').textContent, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.');
 async function waSave(b) {
-  const el = b.closest('.watext-edit').querySelector('textarea');
-  const r = await api('invite-text', { method: 'POST', body: { waText: el.value } });
-  me.waText = r.waText; toast(r.waText ? 'Einladungstext gespeichert.' : 'Standardtext verwendet.');
+  const box = b.closest('.watext-edit');
+  const r = await api('invite-text', { method: 'POST', body: { waText: waIntro(box).value, waSig: box.querySelector('[data-wa-sig]').value } });
+  me.waText = r.waText; me.waSig = r.waSig; toast(r.waText || r.waSig ? 'Einladungstext gespeichert.' : 'Standardtext verwendet.');
 }
 async function waReset(b) {
-  const el = b.closest('.watext-edit').querySelector('textarea');
-  await api('invite-text', { method: 'POST', body: { waText: '' } });
-  me.waText = null; el.value = WA_INTRO; waPreview(el); toast('Standardtext wiederhergestellt.');
+  const box = b.closest('.watext-edit');
+  await api('invite-text', { method: 'POST', body: { waText: '', waSig: '' } });
+  me.waText = null; me.waSig = null; waIntro(box).value = WA_INTRO; box.querySelector('[data-wa-sig]').value = ''; waPreview(waIntro(box)); toast('Standardtext wiederhergestellt.');
 }
 const inviteBlock = d => {
   const many = d.days.length > 1, url = shareLink('e', d.invite), v = waVars(d), tpl = me.waText || WA_INTRO;
@@ -50,8 +61,9 @@ const inviteBlock = d => {
   return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler, die noch nicht im Kader stehen. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader. Die Bestätigung mit dem Turniercode kommt automatisch per E-Mail. Spieler, die du schon eingetragen hast, lädst du mit „Einladen“ in der Kaderliste ein.</p><p class="mute">Tipp: Danach den Link auf den Homescreen legen, dann öffnet sich das Turnier direkt.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p data-wa-out>${esc(waFill(waFull(tpl), v))}</p><div class="row"><button data-act="copyWa">Text kopieren</button></div>
     <details class="watext-edit"><summary>Text bearbeiten</summary><label>Mein Einladungstext<textarea rows="14" data-change="waPreview" data-vars="${esc(JSON.stringify(v))}">${esc(tpl)}</textarea></label>
-    <p class="mute">Du kannst nur den oberen Teil ändern. Turniername, Termin, Link, Hinweise und Schluss bleiben fest und werden automatisch ergänzt.</p>
-    <div class="row"><button data-act="waSave" data-wait>Speichern</button>${me.waText ? '<button class="sec" data-act="waReset">Standardtext verwenden</button>' : ''}</div></details></details></div>`;
+    <label>Signatur (ganz unten, z. B. dein Name und deine Telefonnummer)<textarea rows="3" data-wa-sig data-change="waPreview" placeholder="Viele Grüße&#10;Jacques">${esc(me.waSig || '')}</textarea></label>
+    <p class="mute">Oben schreibst du frei, unten steht deine Signatur. Turniername, Termin, Link und Hinweise bleiben fest. Ohne Signatur steht dort dein Vorname.</p>
+    <div class="row"><button data-act="waSave" data-wait>Speichern</button>${me.waText || me.waSig ? '<button class="sec" data-act="waReset">Standardtext verwenden</button>' : ''}</div></details></details></div>`;
 
 };
 function copy(text, done = 'Link kopiert.') {
@@ -154,6 +166,8 @@ async function roundForm(pg, id, add = false, dup = false) {
     S = { name: '', netClasses: false, einzel: false, netJoint: false, netCount: 3, netLimits: null, teamCup: 0, flightCup: false, teamScore: 'avg', teamColors: ['blau', 'rot', 'gruen'], grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', choice: 'both', scoring: 'mixed', teamSize: null, allowance: 100, holes: 'all', counts: true, time: '', gap: 10, startTee: 1 }] };
   }
   S.description ??= old?.round.description || '';
+  S.payLink ??= old?.round.pay?.link || 'https://paypal.me/'; // Vorgabe: nur noch den PayPal-Namen anhängen
+  S.payAmount ??= old?.round.pay?.amount || '';
   S.loginCode ??= dup ? '' : old?.round.loginCode || ''; // Turniercode für die Anmeldung mit E-Mail
   const asHost = fresh && me.role === 'org'; // der Organisator ist immer der erste Spieler im Kader
   if (asHost) Object.assign(S, { plays: true, hi: hcp(me.profile.hi), gender: me.profile.gender || '' });
@@ -218,6 +232,8 @@ async function roundForm(pg, id, add = false, dup = false) {
     ${theme ? `<div class="themebox" style="--navy:${Theme.readable(theme.main)};--sand:${Theme.tint(theme.soft, .89)}"><b>${esc(S.name || 'Dein Turnier')}</b><span>So sehen die Farben aus</span></div>` : ''}` : ''}</div>
     <h2>Beschreibung und Dokumente</h2><div class="card sand"><p>Die Beschreibung und die Dokumente sehen die Teilnehmer in der Live-Ansicht ihres Turniers. Jedes Dokument öffnet sich in einem neuen Tab. Nur PDF, höchstens 4 MB.</p>
     <label>Turnierbeschreibung<textarea data-b="description" rows="4" maxlength="3000" placeholder="z. B. Start ab 9 Uhr, Greenfee inklusive, Anmeldung bis …">${esc(S.description || '')}</textarea></label>
+    <h2>Startgeld per PayPal (optional)</h2><div class="card sand"><p>Die Teilnehmer bekommen den Link in ihrer Einladung. Du gibst den Zahlungseingang im Kader selbst frei. Lässt du beides leer, gibt es kein Startgeld.</p>
+    <div class="grid"><label>PayPal-Link<input data-b="payLink" inputmode="url" placeholder="https://paypal.me/Name" value="${esc(S.payLink || '')}"></label><label>Betrag<input data-b="payAmount" placeholder="z. B. 30 €" value="${esc(S.payAmount || '')}"></label></div></div>
     ${docRow('ausschreibung', 'Ausschreibung')}${docRow('regeln', 'Regeln')}</div>
     <h2>Wertung</h2><div class="grid">${gross ? joint('grossJoint', 'Brutto') : ''}${net ? joint('netJoint', 'Netto') : ''}<label>Bei Gleichstand<select data-b="tiebreak">${opt('hard', 'Stechen: schwerste Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('last', 'Stechen: letzte Löcher (9, 6, 3, 1)', S.tiebreak)}${opt('', 'kein Stechen, Platz wird geteilt', S.tiebreak)}</select></label></div>${net ? `<label class="check" style="margin-top:12px"><input type="checkbox" data-change="net"${S.netClasses ? ' checked' : ''}><span>In <strong>Nettoklassen</strong> aufteilen. Foremat teilt die Spieler nach ihrem gemeldeten HCPI ein${S.netJoint ? ', Damen und Herren gemeinsam' : ', für Damen und Herren jeweils einzeln'}. Das gilt nur für die Auswertung${multi() ? ', für jeden Tag und die Gesamtwertung gleich' : ''}.</span></label>${S.netClasses ? netBox() : ''}` : ''}${net && gross ? `<label class="check"><input type="checkbox" data-change="noDouble"${S.noDouble ? ' checked' : ''}><span><strong>Brutto vor Netto:</strong> Wer Brutto gewinnt, bekommt keinen Nettopreis. In der Siegerübersicht rückt der Nächste nach.</span></label>` : ''}${cupBox()}`}
     ${S.days.map(dayFields).join('')}
@@ -289,7 +305,7 @@ async function roundForm(pg, id, add = false, dup = false) {
         return { date: d.date, course: d.course, format: d.choice || d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts, strike: !!d.strike, time: d.time, gap: +d.gap, startTee: +d.startTee };
       });
       if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
-      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, description: S.description ?? '', loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, description: S.description ?? '', loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0], allDays: !!(edit && allDays) } }))).id;
+      const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, description: S.description ?? '', pay: payBody(S), loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, description: S.description ?? '', pay: payBody(S), loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0], allDays: !!(edit && allDays) } }))).id;
       if (dup && old.squad) for (const p of old.squad.filter(p => !p.host)) await post(`rounds/${rid}/squad`, { first: p.first, last: p.last, hi: p.pending ? '' : p.hi, gender: p.gender || 'M', email: p.email || undefined }).catch(e => toast(`${p.first} ${p.last}: ${e.message}`));
       for (const k of Object.keys(docPick)) await post(`rounds/${rid}/doc`, { kind: k, name: docPick[k]?.name, pdf: docPick[k]?.pdf ?? null }).catch(e => toast(`Dokument nicht gespeichert: ${e.message}`));
       if (logo !== undefined ? logo || S.logo : recolor && S.logo) await post(`rounds/${rid}/logo`, { ...(logo === undefined ? {} : { png: logo && logo.split(',')[1], icon: logo ? await makeIcon(logo, theme?.main).catch(() => null) : null }), theme }).catch(e => toast(`Das Turnier ist gespeichert, aber das Logo nicht: ${e.message}`));
@@ -367,9 +383,15 @@ async function roundView(pg, id) {
   const tplText = kind => localStorage.getItem('foremat:tpl:' + kind) ?? TPL_DEFAULT[kind];
   const inviteText = (p, full, kind) => {
     const code = full ? d.round.loginCode : '••••••••';
-    const login = p.email ? `E-Mail-Adresse: ${p.email}\nTurniercode: ${code}` : `Deine E-Mail-Adresse fehlt noch. Schick sie mir, dann kannst du dich anmelden.\nTurniercode: ${code}`;
+    const login = (p.email ? `E-Mail-Adresse: ${p.email}\nTurniercode: ${code}` : `Deine E-Mail-Adresse fehlt noch. Schick sie mir, dann kannst du dich anmelden.\nTurniercode: ${code}`) + payNote(d.round.pay).replace('\n💶', '\n\n💶');
     const vars = { name: p.first || p.last || p.name, turnier: d.round.name, datum: (d.round.date || '').split('-').reverse().join('.'), ort: d.round.course.name, link: personalLink(d.invite, p.id), orga: me.role === 'org' ? (me.profile?.first || me.name) : 'Dein Organisator', login, email: p.email || '', web: baseUrl().replace(/\/$/, '') };
     return tplText(kind).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  };
+  // Kassen-Link: nur bei Turnieren mit Startgeld. Der Kassenwart braucht kein Konto, nur den Link.
+  const kasseBlock = () => {
+    if (!d.kasse) return '<div class="card"><h3>Kassen-Link</h3><p>Gib deinem Kassenwart einen Link, mit dem er ohne Anmeldung die Zahlungen markieren kann.</p><button class="sec" data-act="kasseOn" data-wait>Kassen-Link erstellen</button></div>';
+    const url = `${baseUrl()}#/kasse/${d.kasse}`;
+    return `<div class="card sand"><h3>Kassen-Link</h3><p>Der Kassenwart öffnet diesen Link und setzt dort die Haken „bezahlt“. Er sieht nur Namen und Zahlungsstand, keine Flights und keine Scores.</p><p style="word-break:break-all"><code>${esc(url)}</code></p><div class="row"><button class="sec" data-act="copy" data-t="${esc(url)}">Link kopieren</button><button class="sec" data-act="kasseOff" data-wait>Link widerrufen</button></div></div>`;
   };
   const invitePanel = () => {
     const p = inviting && person(inviting);
@@ -384,7 +406,7 @@ async function roundView(pg, id) {
       ${p.email ? block('mail', 'E-Mail', 'Text kopieren') : ''}${block('wa', 'WhatsApp', 'Text kopieren')}<div class="card"><h4>Organisator ohne Konto</h4><p class="mute">Für Organisatoren 2 und 3 braucht die Person ein eigenes Foremat-Konto mit genau dieser E-Mail-Adresse.</p>${p.email ? `<p style="white-space:pre-wrap">${esc(inviteText(p, false, 'konto'))}</p><button data-act="copy" data-t="${esc(inviteText(p, false, 'konto'))}">Konto-Text kopieren</button>` : '<p><strong>Ohne E-Mail-Adresse</strong> kann kein Konto zugeordnet werden. Trag die Adresse zuerst ein.</p>'}</div>
       <details><summary>Vorlagen bearbeiten</summary><label>E-Mail-Vorlage<textarea id="tplMail" rows="10">${esc(tplText('mail'))}</textarea></label><label>WhatsApp-Vorlage<textarea id="tplWa" rows="5">${esc(tplText('wa'))}</textarea></label><label>Konto-Vorlage<textarea id="tplKonto" rows="6">${esc(tplText('konto'))}</textarea></label><p class="mute">Platzhalter: {name}, {turnier}, {datum}, {ort}, {link}, {orga}, {login}, {email}, {web}</p><div class="row"><button data-act="tplSave">Vorlagen speichern</button><button class="sec" data-act="tplReset">Standard</button></div></details></div>`;
   };
-  const squad = () => `<div class="row between"><h2>Kader (${d.squad.length})</h2>${d.squad.length ? '<button class="sec" data-act="squadList">Kaderliste drucken</button>' : ''}</div>${d.organizer ? `<p class="mute" style="margin:0 0 8px">Hauptorganisator: <strong>${esc(d.organizer.name)}</strong></p>` : ''}${d.organizer?.admin ? adminHostForm() : needHost()}${hostCheck()}${hostPush()}${invitePanel()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>Sonstiges</th><th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${tIcon(p)}${esc(byLast(p))}</strong> ${pTags(p)}${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}${p.pending || p.host ? '' : p.opened ? `<br><small class="mute">Einladung geöffnet ${new Date(p.opened * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : '<br><small class="mute">Einladung noch nicht geöffnet</small>'}${p.invited ? `<br><small class="mute">Einladung verschickt ${new Date(p.invited * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}${[['2', 'coHost'], ['3', 'coHost3']].filter(([, k]) => d[k]?.id === p.id).map(([n, k]) => `<br><small><strong>${n}. Organisator</strong>${me.role === 'admin' && !d[k].account ? ' <span class="mute">(hat noch kein Foremat-Konto mit dieser E-Mail-Adresse)</span>' : ''}</small>`).join('')}</td><td class="n">${out(p) ? '–' : p.pending ? '<span class="mute">fehlt</span>' : hcp(p.hi)}</td><td>${out(p) ? '' : p.pending ? '<small class="mute">meldet sich per Link an</small>' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${classTag(d.groups?.map[p.id]) || '–'}</td>` : ''}<td><select data-change="transport" data-p="${p.id}" aria-label="Sonstiges für ${esc(p.name)}">${opt('', 'keine', p.transport)}${Object.entries(TRANSPORT).map(([k, [e, t]]) => opt(k, `${e} ${t}`, p.transport)).join('')}</select></td><td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="invitePerson" data-p="${p.id}">Einladen</button>${out(p) ? '' : ` <button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}${me.role !== 'admin' || p.host ? '' : [['2', 'coHost', 'coHost3'], ['3', 'coHost3', 'coHost']].map(([n, k, other]) => d[k]?.id === p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="">${n}. Organisator zurücknehmen</button>` : p.email && d[other]?.id !== p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="${p.id}">Als ${n}. Organisator benennen</button>` : '').join('')}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
+  const squad = () => `<div class="row between"><h2>Kader (${d.squad.length})</h2>${d.squad.length ? '<button class="sec" data-act="squadList">Kaderliste drucken</button>' : ''}</div>${d.organizer ? `<p class="mute" style="margin:0 0 8px">Hauptorganisator: <strong>${esc(d.organizer.name)}</strong></p>` : ''}${d.organizer?.admin ? adminHostForm() : needHost()}${hostCheck()}${hostPush()}${d.round.pay ? kasseBlock() : ''}${invitePanel()}${d.squad.length ? `<div class="scroll"><table><tr><th>Name</th><th class="n">HCPI</th><th></th>${d.round.netClasses ? '<th>Netto</th>' : ''}<th>Sonstiges</th><th>E-Mail</th><th></th></tr>${d.squad.map(p => `<tr><td><strong>${d.round.pay && p.paid ? '💶 ' : ''}${tIcon(p)}${esc(byLast(p))}</strong> ${pTags(p)}${d.round.pay && !out(p) ? `<br><label class="check"><input type="checkbox" data-change="paid" data-p="${p.id}"${p.paid ? ' checked' : ''}> Startgeld bezahlt</label>` : ''}${p.host ? '<br><small class="mute">Organisator' + (out(p) ? ', spielt nicht mit' : '') + '</small>' : ''}${p.pending || p.host ? '' : p.opened ? `<br><small class="mute">Einladung geöffnet ${new Date(p.opened * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : '<br><small class="mute">Einladung noch nicht geöffnet</small>'}${p.invited ? `<br><small class="mute">Einladung verschickt ${new Date(p.invited * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}${[['2', 'coHost'], ['3', 'coHost3']].filter(([, k]) => d[k]?.id === p.id).map(([n, k]) => `<br><small><strong>${n}. Organisator</strong>${me.role === 'admin' && !d[k].account ? ' <span class="mute">(hat noch kein Foremat-Konto mit dieser E-Mail-Adresse)</span>' : ''}</small>`).join('')}</td><td class="n">${out(p) ? '–' : p.pending ? '<span class="mute">fehlt</span>' : hcp(p.hi)}</td><td>${out(p) ? '' : p.pending ? '<small class="mute">meldet sich per Link an</small>' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${d.round.netClasses ? `<td>${classTag(d.groups?.map[p.id]) || '–'}</td>` : ''}<td><select data-change="transport" data-p="${p.id}" aria-label="Sonstiges für ${esc(p.name)}">${opt('', 'keine', p.transport)}${Object.entries(TRANSPORT).map(([k, [e, t]]) => opt(k, `${e} ${t}`, p.transport)).join('')}</select></td><td>${esc(p.email || '–')}</td><td class="n"><button class="link" data-act="invitePerson" data-p="${p.id}">Einladen</button>${out(p) ? '' : ` <button class="link" data-act="edit" data-p="${p.id}">Ändern</button>`}${p.host ? '' : ` <button class="link red" data-act="drop" data-p="${p.id}">Entfernen</button>`}${me.role !== 'admin' || p.host ? '' : [['2', 'coHost', 'coHost3'], ['3', 'coHost3', 'coHost']].map(([n, k, other]) => d[k]?.id === p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="">${n}. Organisator zurücknehmen</button>` : p.email && d[other]?.id !== p.id ? `<br><button class="link" data-act="coHost" data-slot="${n}" data-p="${p.id}">Als ${n}. Organisator benennen</button>` : '').join('')}</td></tr>`).join('')}</table></div>${d.round.netClasses && d.groups ? `<p class="mute" style="margin-top:8px">${Object.values(d.groups.labels).map(esc).join(', ')}</p>` : ''}` : '<p>Noch hat sich niemand angemeldet.</p>'}
     <details id="person"${edit ? ' open' : ''}><summary>${edit ? `${esc(edit.name)} ändern` : 'Spieler selbst eintragen'}</summary><form data-submit="person" class="card"><div class="grid small"><label>Nachname<input name="last" maxlength="40" autocomplete="off" value="${esc(edit?.last)}" required></label><label>Vorname<input name="first" maxlength="40" autocomplete="off" value="${esc(edit?.first)}" required></label><label>HCPI${edit?.host ? '' : ' (freiwillig)'}<input name="hi" placeholder="18,4" value="${edit?.pending ? '' : hcp(edit?.hi)}"${edit?.host ? ' required' : ''}></label><label>Wertung<select name="gender">${opt('M', 'Herren', edit?.pending ? '' : edit?.gender)}${opt('W', 'Damen', edit?.gender)}</select></label><label>E-Mail${edit?.host ? '' : ' (freiwillig)'}<input name="email" type="email" value="${esc(edit?.email)}"${edit?.host ? ' readonly' : ''}></label></div>${edit?.host ? '' : '<p class="mute" style="margin-top:8px">Nur Vor- und Nachname reichen. Meldet sich der Spieler später über den Einladungslink mit genau diesem Namen an, ergänzt er HCPI, Wertung und E-Mail in seinem Eintrag. Flight und Abschlag bleiben erhalten.</p>'}<div class="row" style="margin-top:12px"><button>${edit ? 'Speichern' : 'In den Kader'}</button>${edit ? '<button type="button" class="sec" data-act="cancel">Abbrechen</button>' : ''}</div></form></details>`;
   // Matchplay mit Vorgabe: vereinbarte Schläge je Partie (1. gegen 2., 3. gegen 4. Spieler), auch später in der Live-Eingabe änderbar
   const holesPlayed = () => d.round.holes === 'all' ? d.round.course.holes.length : 9;
@@ -409,7 +431,7 @@ async function roundView(pg, id) {
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
     return `${blindTeams()}<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}${d.round.flights.length && d.state === 'draft' ? '<button class="sec" data-act="resort" title="Sortiert die Flights nach Spielerzahl, Carts und Läufern neu">Flights aktualisieren</button><button class="sec" data-act="resetFlights">Flights zurücksetzen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
-    ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
+    ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}${d.round.pay && !p.paid ? ' <span class="mute">noch nicht bezahlt</span>' : ''}</span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
     ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${tIcon(p)}${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
       <select aria-label="Abschlag für ${esc(p.name)}" data-change="tee" data-i="${i}" data-j="${j}">${tees.map(t => opt(t.id, teeEmoji(t.name) + teeTitle(t), x.tee)).join('')}</select>
       ${teams() && d.round.format !== 'blindpartner' ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}${giveFields(f, i)}</div>`).join('')}
@@ -483,7 +505,7 @@ async function roundView(pg, id) {
       show();
     },
     auto: () => {
-      const rest = free().map(p => p.id), slots = flights.map(f => 4 - f.players.length);
+      const rest = free().filter(p => !d.round.pay || p.paid).map(p => p.id), slots = flights.map(f => 4 - f.players.length);
       // neue Flights: Teams zu zweit füllen Viererflights, sonst möglichst gleich groß (13 Spieler: 4, 3, 3, 3 statt 4, 4, 4, 1)
       const n = rest.length - slots.reduce((a, b) => a + b, 0), k = Math.ceil(n / 4);
       if (teams()) for (let m = n; m > 0; m -= 4) slots.push(Math.min(4, m));
@@ -536,6 +558,14 @@ async function roundView(pg, id) {
       await load(true);
     },
     resetFlights: async () => { if (!confirm('Alle Flights dieses Turniertags zurücksetzen?\n\nDie Spieler bleiben im Kader, sind danach aber nicht mehr eingeteilt. Nicht gespeicherte Änderungen gehen verloren.')) return; await post(`rounds/${id}/flights`, { flights: [] }); toast('Flights zurückgesetzt. Du kannst jetzt neu einteilen.'); await load(true); },
+    kasseOn: async () => { const r = await post(`rounds/${id}/treasurer`, { on: true }); d.kasse = r.code; show(); },
+    kasseOff: async () => { if (!confirm('Kassen-Link widerrufen? Wer ihn hat, kommt danach nicht mehr hinein.')) return; await post(`rounds/${id}/treasurer`, { on: false }); d.kasse = null; show(); },
+    paid: async el => {
+      await post(`rounds/${id}/paid`, { id: el.dataset.p, value: el.checked });
+      const p = person(el.dataset.p);
+      if (p) p.paid = el.checked;
+      show();
+    },
     transport: async el => {
       await post(`rounds/${id}/transport`, { id: el.dataset.p, value: el.value });
       const p = person(el.dataset.p);
@@ -632,6 +662,28 @@ function totalView(pg, code) {
 }
 
 // ---------- Einladung (Spieler) ----------
+// Kassenseite #/kasse/CODE: ohne Anmeldung. Der Kassenwart sieht nur Namen und Zahlungsstand und setzt die Haken „bezahlt“.
+async function treasurerPage(pg, code) {
+  let d;
+  try { d = await api('kasse/' + code); } catch (e) { if (pg === page) app.innerHTML = `<h1>Kassen-Link</h1><div class="note">${esc(e.message)}</div>`; return; }
+  if (pg !== page) return;
+  const render = () => {
+    const paid = d.players.filter(p => p.paid).length;
+    app.innerHTML = `<h1>Kasse: ${esc(d.name)}</h1>
+      <p>${d.pay ? `Startgeld${d.pay.amount ? `: <strong>${esc(d.pay.amount)}</strong>` : ''}` : 'Dieses Turnier hat kein Startgeld eingetragen.'}</p>
+      <p class="mute">${paid} von ${d.players.length} bezahlt. Hake an, sobald das Geld auf dem PayPal-Konto eingegangen ist.</p>
+      <div class="card">${d.players.map(p => `<label class="check"><input type="checkbox" data-change="kasse" data-id="${esc(p.id)}"${p.paid ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>`;
+  };
+  render();
+  Object.assign(acts, { kasse: async el => {
+    const v = el.checked;
+    try { await post(`kasse/${code}/paid`, { id: el.dataset.id, value: v }); } catch (e) { el.checked = !v; throw e; }
+    const p = d.players.find(x => x.id === el.dataset.id);
+    if (p) p.paid = v;
+    render();
+  } });
+}
+
 async function invitation(pg, code, part) { // part 'push': gleich zu den Benachrichtigungen
   code = code.toUpperCase();
   const K = 'player:' + code, get = () => api('join/' + code, { player: load(K, '') });
@@ -679,6 +731,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     if (pg === page) show();
   };
   // Beschreibung und Dokumente gehören zur Einladung: jeder sieht sie vor der Anmeldung
+  const payBox = () => !d.pay ? '' : `<div class="card sand" style="margin-top:20px"><h3>Startgeld${d.pay.amount ? `: ${esc(d.pay.amount)}` : ''}</h3>${d.pay.link ? `<p>Bitte zahle das Startgeld über PayPal. Gib im Verwendungszweck deinen Namen an.</p><p><a class="btn" href="${esc(d.pay.link)}" target="_blank" rel="noopener">Mit PayPal bezahlen</a></p>` : ''}${d.me ? `<p>${d.me.paid ? '<span class="okmark">✓</span> Dein Startgeld ist eingegangen.' : 'Dein Startgeld ist noch nicht eingegangen. Der Organisator gibt dich frei, sobald die Zahlung da ist.'}</p>` : ''}</div>`;
   const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `${descLong(d.description)}` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
   // Persönlicher Link (aus der Kaderliste): nur die Anmeldung mit E-Mail und Turniercode, sonst die normale Anmeldung
   const personalOnly = () => location.hash.split('/')[3] !== undefined && !d.me;
@@ -703,7 +756,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
   // Oben auf der Seite: wer hier angemeldet ist, und Abmelden auf diesem Gerät. Der Eintrag im Kader bleibt erhalten.
   const deviceOut = () => `<div class="row between" style="margin:8px 0"><span class="mute">${d.account ? '' : `Hallo ${esc(d.me.first || d.me.name)}, du bist als Spieler angemeldet.`}</span><button class="sec" data-act="deviceOut">Auf diesem Gerät abmelden</button></div>`;
-  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? deviceOut() + checkBlock() + pushBox() : '') + info() + (d.me ? mine() : form()) + reportLink(code)); };
+  const show = () => { Theme.apply(d.theme); homeIcon(d.icon, d.name); draw(head() + (d.me ? deviceOut() + checkBlock() + pushBox() : '') + info() + payBox() + (d.me ? mine() : form()) + reportLink(code)); };
   const reload = async () => { const x = await get(); if (pg !== page) return; d = x; show(); };
   Object.assign(acts, {
     pwcheck: async el => { // sobald die E-Mail feststeht: Passwortfeld zeigen, wenn es ein Organisator 2/3 ist

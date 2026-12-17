@@ -11,8 +11,8 @@ foreach (['engine', 'store', 'input', 'auth', 'courses', 'formats', 'rounds', 'p
 /* Wer darf was: offen für alle, für Admin und Organisatoren (eigene Turniere), alles Übrige nur für den Admin */
 const OPEN = ['GET me', 'POST setup', 'POST login', 'POST register', 'POST verify', 'POST login-user', 'POST forgot', 'POST reset', 'POST logout',
     'GET join/*', 'POST join/*', 'POST join/*/login', 'POST join/*/pwcheck', 'POST join/*/me', 'GET live/*', 'POST live/*/scores', 'POST live/*/stats', 'POST live/*/card', 'POST live/*/give', 'GET logo/*', 'GET doc/*', 'GET total/*',
-    'POST join/*/push', 'POST join/*/pushtest', 'POST report/*', 'GET tick', 'GET manifest/*'];
-const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/invited', 'POST rounds/*/unsquad', 'POST rounds/*/transport', 'POST rounds/*/resort','POST rounds/*/host', 'POST rounds/*/cohost', 'GET einzel', 'GET einzel/*', 'DELETE einzel/*',
+    'POST join/*/push', 'POST join/*/pushtest', 'POST report/*', 'GET tick', 'GET manifest/*', 'GET kasse/*', 'POST kasse/*/paid'];
+const USERS = ['GET courses', 'GET rounds', 'POST rounds', 'GET rounds/*', 'PUT rounds/*', 'DELETE rounds/*', 'POST rounds/*/squad', 'POST rounds/*/invited', 'POST rounds/*/unsquad', 'POST rounds/*/transport', 'POST rounds/*/paid', 'POST rounds/*/treasurer', 'POST rounds/*/resort','POST rounds/*/host', 'POST rounds/*/cohost', 'GET einzel', 'GET einzel/*', 'DELETE einzel/*',
     'POST rounds/*/flights', 'POST rounds/*/start', 'POST rounds/*/finish', 'POST rounds/*/reopen', 'POST rounds/*/reset', 'POST rounds/*/logo', 'POST rounds/*/doc', 'POST rounds/*/day', 'POST pdf/*', 'POST account', 'POST photo', 'POST profile', 'POST invite-text', 'POST golf', 'POST terms'];
 
 function share_url(): string
@@ -33,7 +33,7 @@ function handle(string $method, string $a, string $b, string $c): never
             $set = !empty(config()['pin']) || pin_hash_stored();
             $me = who();
             out(['role' => $me['role'] ?? null, 'name' => $me['name'] ?? null, 'email' => $me['email'] ?? null, 'photo' => photo_of($me['id'] ?? null), 'pinSet' => (bool)$set, 'canSetup' => !$set && is_local(), 'shareUrl' => share_url(),
-                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'waText' => invite_text_of($me), 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS, 'formatList' => format_list(), 'formatCats' => FORMAT_CATS, 'reasons' => REASONS]);
+                'claude' => has_claude(), 'mail' => mail_on(), 'adsText' => ads_text(), 'profile' => ($me['role'] ?? '') === 'org' ? profile_of($me['id']) : null, 'waText' => invite_text_of($me), 'waSig' => invite_sig_of($me), 'adminMail' => config()['admin_mail'] ?? 'anfrage@foremat.de', 'formats' => FORMATS, 'formatList' => format_list(), 'formatCats' => FORMAT_CATS, 'reasons' => REASONS]);
 
         // Anmeldung
         case 'POST setup':
@@ -156,6 +156,14 @@ function handle(string $method, string $a, string $b, string $c): never
             resort_flights($b);
         case 'POST rounds/*/transport':
             set_transport($b, body());
+        case 'POST rounds/*/paid':
+            set_paid($b, body());
+        case 'POST rounds/*/treasurer':
+            set_treasurer($b, body());
+        case 'GET kasse/*':
+            treasurer_view($b);
+        case 'POST kasse/*/paid':
+            treasurer_paid($b, body());
         case 'POST rounds/*/flights':
             save_flights($b, body());
         case 'POST rounds/*/start':

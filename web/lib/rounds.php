@@ -237,6 +237,7 @@ function settings(array $d, ?array $old = null): array
     $rd['noDouble'] = (bool)($d['noDouble'] ?? $old['noDouble'] ?? false); // Brutto vor Netto: kein Nettopreis für Bruttosieger
     $rd['tiebreak'] = !empty(FORMATS[$rd['format']]['blind']) ? 'last' : choice($d['tiebreak'] ?? $old['tiebreak'] ?? '', ['', 'hard', 'last'], 'Stechen'); // Blind-Partner: Countback immer über die letzten Löcher
     $rd['description'] = is_string($d['description'] ?? null) ? mb_substr(trim($d['description']), 0, 3000) : (string)($old['description'] ?? ''); // Turnierbeschreibung für die Teilnehmer
+    $rd['pay'] = pay_of($d, $old); // Startgeld per PayPal: Link und Betrag, null = kein Startgeld
     $rd['docs'] = $old['docs'] ?? null; // Ausschreibung und Regeln als PDF, nur über save_doc()
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     if (isset($fmt['full']) && (count($course['holes']) !== 18 || $rd['holes'] !== 'all')) fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
@@ -303,7 +304,7 @@ function add_day(string $id, array $d): never
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
         $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
-        $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null, 'description' => $root['rd']['description'] ?? '', 'docs' => $root['rd']['docs'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
+        $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null, 'description' => $root['rd']['description'] ?? '', 'pay' => $root['rd']['pay'] ?? null, 'docs' => $root['rd']['docs'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
 }
@@ -594,13 +595,103 @@ function squad(string $id): array
     $adminHost = $host === null ? (row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$id"])['v'] ?? null) : null; // Admin-Turnier: Kader-Eintrag des Admins
     $sent = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["invited:$id:%"]), 'v', 'k'); // Einladung verschickt, je Kader-Eintrag
     $transport = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["transport:$id:%"]), 'v', 'k'); // Hund, Cart oder Läufer, je Kader-Eintrag
-    $list = array_map(function ($p) use ($host, $adminHost, $sent, $transport, $id) {
+    $paid = paid_ids($id);
+    $list = array_map(function ($p) use ($host, $adminHost, $sent, $transport, $paid, $id) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
         $at = $sent["invited:$id:{$p['id']}"] ?? null;
-        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at, 'transport' => $transport["transport:$id:{$p['id']}"] ?? ''] + $p;
+        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at, 'transport' => $transport["transport:$id:{$p['id']}"] ?? '', 'paid' => isset($paid[$p['id']])] + $p;
     }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created,opened FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
+}
+
+/* Startgeld per PayPal: Zahlungslink und Betrag. Leer = kein Startgeld, dann gibt es keine Zahlungsfreigabe. */
+function pay_of(array $d, ?array $old): ?array
+{
+    $raw = array_key_exists('pay', $d) ? $d['pay'] : ($old['pay'] ?? null);
+    if (!is_array($raw)) return null;
+    $link = trim((string)($raw['link'] ?? ''));
+    $amount = trim((string)($raw['amount'] ?? ''));
+    if ($link === '' && $amount === '') return null;
+    if ($link !== '' && !preg_match('#^https://#i', $link)) fail(422, 'Der Zahlungslink muss mit https:// beginnen, z. B. https://paypal.me/…');
+    if (mb_strlen($link) > 300 || mb_strlen($amount) > 40) fail(422, 'Zahlungslink oder Betrag sind zu lang.');
+    return ['link' => $link, 'amount' => $amount];
+}
+
+/* Kader-Einträge, die bezahlt haben (Meta paid:<Turnier>:<Spieler>). Schlüssel = Spieler-ID */
+function paid_ids(string $root): array
+{
+    return array_flip(array_map(fn($r) => substr($r['k'], strlen("paid:$root:")), rows('SELECT k FROM foremat_meta WHERE k LIKE ?', ["paid:$root:%"])));
+}
+
+/* Zahlungseingang je Kader-Eintrag. Nur der Organisator. Nur wirksam, wenn das Turnier Startgeld hat. */
+function set_paid(string $id, array $d): never
+{
+    $r = my_round($id);
+    $root = root_id($r);
+    $pid = ident($d['id'] ?? null) ?? fail(422, 'Spieler fehlt.');
+    row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Dieser Spieler ist nicht im Kader.');
+    store_paid($root, $pid, !empty($d['value']));
+    out(['ok' => true]);
+}
+
+function store_paid(string $root, string $pid, bool $paid): void
+{
+    $k = "paid:$root:$pid";
+    if (!$paid) run('DELETE FROM foremat_meta WHERE k=?', [$k]);
+    else put('foremat_meta', ['k' => $k], ['v' => '1']);
+}
+
+/* Kassen-Link: ein geheimer Code je Turnier. Wer den Link hat, sieht nur Namen und Zahlungsstand und setzt die Haken „bezahlt“. */
+function set_treasurer(string $id, array $d): never
+{
+    $r = my_round($id);
+    $root = root_id($r);
+    $old = row('SELECT v FROM foremat_meta WHERE k=?', ["kasse:$root"])['v'] ?? null;
+    if ($old !== null) run('DELETE FROM foremat_meta WHERE k=?', ["kassecode:$old"]);
+    if (empty($d['on'])) {
+        run('DELETE FROM foremat_meta WHERE k=?', ["kasse:$root"]);
+        out(['code' => null]);
+    }
+    $code = code(12);
+    put('foremat_meta', ['k' => "kasse:$root"], ['v' => $code]);
+    put('foremat_meta', ['k' => "kassecode:$code"], ['v' => $root]);
+    out(['code' => $code]);
+}
+
+/* Turnier zu einem Kassen-Code, sonst 404 */
+function treasurer_root(string $code): string
+{
+    $c = ident($code) ?? fail(404, 'Dieser Kassen-Link ist ungültig.');
+    return row('SELECT v FROM foremat_meta WHERE k=?', ["kassecode:$c"])['v'] ?? fail(404, 'Dieser Kassen-Link ist ungültig.');
+}
+
+function treasurer_view(string $code): never
+{
+    $root = treasurer_root($code);
+    $days = days($root);
+    $rd = pick_day($days, false)['rd'];
+    $paid = paid_ids($root);
+    $players = array_map(fn($p) => ['id' => (string)$p['id'], 'name' => $p['name'], 'paid' => isset($paid[(string)$p['id']])], squad($root));
+    usort($players, fn($a, $b) => strcmp(name_key($a), name_key($b)));
+    $pay = null;
+    foreach ($days as $x) if (!empty($x['rd']['pay'])) { $pay = $x['rd']['pay']; break; }
+    out(['name' => $rd['name'], 'pay' => $pay, 'players' => $players]);
+}
+
+function treasurer_paid(string $code, array $d): never
+{
+    $root = treasurer_root($code);
+    $pid = ident($d['id'] ?? null) ?? fail(422, 'Spieler fehlt.');
+    row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Dieser Spieler ist nicht im Kader.');
+    store_paid($root, $pid, !empty($d['value']));
+    out(['ok' => true]);
+}
+
+/* Kassen-Link für den Organisator: Code abrufen (null, wenn keiner aktiv ist) */
+function treasurer_of(string $root): ?string
+{
+    return row('SELECT v FROM foremat_meta WHERE k=?', ["kasse:$root"])['v'] ?? null;
 }
 
 /* Hund, Cart oder Läufer für einen Kader-Eintrag. Nur der Organisator. Gespeichert als Meta transport:<Turnier>:<Spieler>, leer = entfernen. */
@@ -805,6 +896,7 @@ function save_flights(string $id, array $d): never
         $people = array_column(squad(root_id($r)), null, 'id');
         $old = array_column($rd['flights'], null, 'id');
         $tees = array_column($rd['course']['tees'], 'id');
+        $paid = !empty($rd['pay']) ? paid_ids(root_id($r)) : null; // Startgeld: nur bezahlte Spieler in die Flights
         $used = $flights = [];
         foreach (items($d['flights'] ?? null, 0, 40, 'Flights') as $i => $f) {
             $fid = ident($f['id'] ?? null);
@@ -825,6 +917,10 @@ function save_flights(string $id, array $d): never
             $flights[] = ['id' => $known['id'] ?? code(6), 'code' => $known['code'] ?? code(12), 'players' => $players,
                 'time' => clock($f['time'] ?? null), 'start' => choice($f['start'] ?? null, [null, 1, 10], 'Start ab Tee')]
                 + (isset(FORMATS[$rd['format']]['agreed']) ? give_of($f, $known, $players, count(played_holes($rd))) : []);
+        }
+        if ($paid !== null && !$rd['started']) {
+            $unpaid = array_values(array_filter(array_keys($used), fn($pid) => !isset($paid[$pid])));
+            if ($unpaid) fail(422, 'Nur bezahlte Spieler können in einen Flight. Noch ohne Zahlungseingang: ' . implode(', ', array_map(fn($pid) => $people[$pid]['name'], $unpaid)) . '. Markiere die Zahlung im Kader oder nimm sie aus den Flights.');
         }
         // Flights mit weniger Spielern starten zuerst (3er vor 4er, 2er vor 3er). Gleich große bleiben in ihrer Reihenfolge.
         // Nach dem Start bleibt die Reihenfolge, sonst würden laufende Startzeiten springen. Eigene Startzeiten wandern mit dem Flight.
@@ -923,7 +1019,7 @@ function show_round(string $id): array
         'organizer' => ['name' => $r['owner'] ? (row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']])['name'] ?? 'Admin') : 'Admin', 'admin' => !$r['owner'], 'plays' => !empty(row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$root"])) && !($rd['hostOut'] ?? false)],
         'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']),
         'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'] || is_co_host($r, $me), 'coHost' => cohost_info($root), 'coHost3' => cohost_info($root, 3),
-        'code' => $r['code'], 'invite' => array_column($days, 'invite', 'id')[$root], 'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
+        'code' => $r['code'], 'kasse' => treasurer_of($root), 'invite' => array_column($days, 'invite', 'id')[$root],'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
 function admin_state(): array
@@ -1264,9 +1360,9 @@ function invite_state(array $root, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['account' => who()['role'] ?? null, 'name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
-        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'pay' => $rd['pay'] ?? null, 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'paid' => isset(paid_ids($root['id'])[(string)$p['id']]), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
@@ -1373,7 +1469,8 @@ function join_round(string $code, array $d): never
     // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
     if (!$merged && $new['email'] && mail_on()) {
         $name = $r['rd']['name'] ?? 'dein Turnier';
-        send_mail($new['email'], "Anmeldung: $name", "Hallo {$p['first']},\n\ndu bist für das Turnier \"$name\" angemeldet.\n\nZum Anmelden brauchst du:\n- deine E-Mail-Adresse: {$new['email']}\n- den Turniercode: {$r['rd']['loginCode']}\n\nDie Einladung öffnest du hier: " . app_link('einladung/' . $r['invite']) . "\n\nTipps:\n- Homescreen: Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.\n- Benachrichtigungen: Schalte sie auf der Einladungsseite nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.");
+        $pay = $r['rd']['pay'] ?? null ? "\n\nStartgeld: " . ($r['rd']['pay']['amount'] ?: 'siehe Einladung') . ($r['rd']['pay']['link'] ? "\nBezahlen per PayPal: {$r['rd']['pay']['link']} (Verwendungszweck: dein Name). Der Organisator gibt dich nach Zahlungseingang frei." : '') : '';
+        send_mail($new['email'], "Anmeldung: $name", "Hallo {$p['first']},\n\ndu bist für das Turnier \"$name\" angemeldet.\n\nZum Anmelden brauchst du:\n- deine E-Mail-Adresse: {$new['email']}\n- den Turniercode: {$r['rd']['loginCode']}\n\nDie Einladung öffnest du hier: " . app_link('einladung/' . $r['invite']) . $pay . "\n\nTipps:\n- Homescreen: Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.\n- Benachrichtigungen: Schalte sie auf der Einladungsseite nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.");
     }
     out(['secret' => $new['secret'], 'merged' => $merged]); // merged: ein Eintrag des Organisators wurde übernommen
 }
