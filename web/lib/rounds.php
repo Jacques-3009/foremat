@@ -604,17 +604,58 @@ function squad(string $id): array
 }
 
 /* Hund, Cart oder Läufer für einen Kader-Eintrag. Nur der Organisator. Gespeichert als Meta transport:<Turnier>:<Spieler>, leer = entfernen. */
+/* Startreihenfolge der Flights vor dem Start: erst weniger Spieler, bei gleicher Größe mehr Carts (zwei markierte Spieler = ein Cart),
+   dann weniger Läufer. Gleiche Werte bleiben in ihrer Reihenfolge. $people: Kader nach Id. */
+function flight_order(array $flights, array $people): array
+{
+    $help = fn($f) => array_count_values(array_map(fn($p) => $people[$p['id']]['transport'] ?? '', $f['players']));
+    $carts = fn($h) => intdiv(($h['cart'] ?? 0) + 1, 2);
+    usort($flights, function ($a, $b) use ($help, $carts) {
+        $x = $help($a);
+        $y = $help($b);
+        return [count($a['players']), -$carts($x), $x['laeufer'] ?? 0] <=> [count($b['players']), -$carts($y), $y['laeufer'] ?? 0];
+    });
+    return $flights;
+}
+
+/* "Flights aktualisieren": Reihenfolge nach Kader-Angaben neu setzen, z. B. wenn Carts oder Sonstiges kurz vor dem Start ergänzt wurden. Nur vor dem Start. */
+function resort_flights(string $id): never
+{
+    tx(function () use ($id) {
+        $r = my_round($id, true);
+        $rd = $r['rd'];
+        if ($rd['finished']) fail(409, 'Dieser Turniertag ist beendet.');
+        if ($rd['started']) fail(409, 'Das Turnier läuft schon. Die Reihenfolge der Flights bleibt jetzt fest.');
+        $people = array_column(squad(root_id($r)), null, 'id');
+        $flights = flight_order($rd['flights'], $people);
+        if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights);
+        save_round($id, ['flights' => $flights] + $rd);
+    });
+    out(['ok' => true]);
+}
+
 function set_transport(string $id, array $d): never
 {
     $r = my_round($id);
     $root = root_id($r);
     $pid = ident($d['id'] ?? null) ?? fail(422, 'Spieler fehlt.');
     row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Dieser Spieler ist nicht im Kader.');
-    $v = choice($d['value'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Hund, Cart oder Läufer');
+    store_transport($root, $pid, choice($d['value'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Hund, Cart oder Läufer'));
+    out(['ok' => true]);
+}
+
+/* Sonstiges je Kader-Eintrag speichern ('' entfernt die Angabe). Wert schon geprüft. */
+function store_transport(string $root, string $pid, string $v): void
+{
     $k = "transport:$root:$pid";
     if ($v === '') run('DELETE FROM foremat_meta WHERE k=?', [$k]);
     else put('foremat_meta', ['k' => $k], ['v' => $v]);
-    out(['ok' => true]);
+}
+
+/* Sonstiges eines Spielers, '' wenn keine Angabe */
+function transport_of(string $root, string $pid): string
+{
+    return row('SELECT v FROM foremat_meta WHERE k=?', ["transport:$root:$pid"])['v'] ?? '';
 }
 
 function player_fields(array $d): array
@@ -777,7 +818,7 @@ function save_flights(string $id, array $d): never
         }
         // Flights mit weniger Spielern starten zuerst (3er vor 4er, 2er vor 3er). Gleich große bleiben in ihrer Reihenfolge.
         // Nach dem Start bleibt die Reihenfolge, sonst würden laufende Startzeiten springen. Eigene Startzeiten wandern mit dem Flight.
-        if (!$rd['started']) usort($flights, fn($a, $b) => count($a['players']) <=> count($b['players']));
+        if (!$rd['started']) $flights = flight_order($flights, $people);
         if (!empty(FORMATS[$rd['format']]['blind'])) $flights = blind_pairs($rd, $flights);
         save_round($id, ['flights' => $flights] + $rd);
     });
@@ -1215,7 +1256,7 @@ function invite_state(array $root, ?array $p): array
     $out = ['account' => who()['role'] ?? null, 'name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
@@ -1290,6 +1331,7 @@ function join_round(string $code, array $d): never
     $r = invited($code);
     $mail = email($d['email'] ?? null);
     $hi = hcpi($d['hi'] ?? null);
+    $extras = array_key_exists('extras', $d) ? choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges') : null; // Hund, Cart oder Läufer, schon bei der Anmeldung
     $try = throttle("join:{$r['id']}:$mail", 8, 900);
     $old = row('SELECT * FROM foremat_squad WHERE round_id=? AND email=?', [$r['id'], $mail]);
     if ($old && !$old['pending']) {
@@ -1317,6 +1359,7 @@ function join_round(string $code, array $d): never
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, terms=?, pending=0 WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, time(), $new['id']]);
         sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
+    if ($extras !== null) store_transport($r['id'], (string)$new['id'], $extras);
     // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
     if (!$merged && $new['email'] && mail_on()) {
         $name = $r['rd']['name'] ?? 'dein Turnier';
@@ -1360,6 +1403,10 @@ function update_self(string $code, array $d): never
             sync_days($id, fn($rd) => drop_player($rd, $p['id']));
             return;
         }
+        if (array_key_exists('extras', $d) && ($d['details'] ?? false) !== true) { // nur Sonstiges ändern, vor dem Start
+            store_transport($id, $p['id'], choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges'));
+            return;
+        }
         if (($d['details'] ?? false) === true) { // Angaben prüfen: Name, E-Mail, HCPI und Wertung aktualisieren
             if (time() >= details_deadline($id)) fail(422, 'Die Angaben lassen sich nur bis 24 Uhr am Tag vor dem Turnierbeginn ändern.');
             $first = text($d['first'] ?? null, 40, 'Vorname');
@@ -1373,6 +1420,7 @@ function update_self(string $code, array $d): never
             if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $gender, $mail]);
             sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => $hi, 'gender' => $gender]));
             put('foremat_meta', ['k' => 'checked:' . root_id($r) . ':' . $p['id']], ['v' => (string)time()]); // Angaben bestätigt
+            if (array_key_exists('extras', $d)) store_transport($id, $p['id'], choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges'));
             return;
         }
         $hi = hcpi($d['hi'] ?? null);

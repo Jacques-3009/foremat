@@ -1,6 +1,8 @@
 'use strict';
 // Turniere: anlegen, einladen, Kader, Flights, Start. Dazu die Einladungsseite für Spieler. Nutzt die Helfer aus app.js.
 const baseUrl = () => me.shareUrl || location.origin + '/';
+// Sonstiges für Spieler: keine Angabe, Hund, Cart oder Läufer (Liste in app.js)
+const extrasOpts = cur => opt('', 'keine', cur) + Object.entries(TRANSPORT).map(([k, [e, t]]) => opt(k, `${e} ${t}`, cur)).join('');
 const shareLink = (kind, code) => kind === 'e' ? `${baseUrl()}e/${code}` : `${baseUrl()}go/?${kind}=${code}`; // Einladung: foremat.de/e/CODE, das Home-Bildschirm-Symbol behält diese Adresse // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
 const personalLink = (invite, pid) => `${baseUrl()}e/${invite}#/einladung/${invite}/${pid}`; // persönlicher Link aus der Kaderliste: nur Anmeldung mit E-Mail und Turniercode
 // Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
@@ -133,7 +135,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     if (add) S.days[0].date = plus(old.days.at(-1).date);
   } else {
     const c = list.find(c => !isDemo(c)) || list[0], now = new Date();
-    S = { name: '', netClasses: false, einzel: false, netJoint: false, netCount: 3, netLimits: null, teamCup: 0, flightCup: false, teamScore: 'avg', teamColors: ['blau', 'rot', 'gruen'], grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', choice: 'both', scoring: 'mixed', teamSize: null, allowance: 95, holes: 'all', counts: true, time: '', gap: 10, startTee: 1 }] };
+    S = { name: '', netClasses: false, einzel: false, netJoint: false, netCount: 3, netLimits: null, teamCup: 0, flightCup: false, teamScore: 'avg', teamColors: ['blau', 'rot', 'gruen'], grossJoint: false, noDouble: false, tiebreak: 'hard', days: [{ date: new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), country: c?.country || 'DE', course: c?.id || '', format: 'both', choice: 'both', scoring: 'mixed', teamSize: null, allowance: 100, holes: 'all', counts: true, time: '', gap: 10, startTee: 1 }] };
   }
   S.description ??= old?.round.description || '';
   S.loginCode ??= dup ? '' : old?.round.loginCode || ''; // Turniercode für die Anmeldung mit E-Mail
@@ -158,7 +160,7 @@ async function roundForm(pg, id, add = false, dup = false) {
   const apply = (d, e) => {
     const f = F[e.base], sc = e.scoring || f.scoring;
     Object.assign(d, { choice: e.key, format: e.base, formatName: undefined, formatInfo: undefined, scoring: Array.isArray(sc) ? sc[0] : 'stableford', teamSize: f.sizes ? e.teamSize || +Object.keys(f.sizes)[0] : null });
-    d.allowance = e.custom ? e.allowance : f.sizes ? f.sizes[d.teamSize] : f.allowance;
+    d.allowance = !id ? 100 : e.custom ? e.allowance : f.sizes ? f.sizes[d.teamSize] : f.allowance; // neues Turnier: immer 100 %, Änderung von Hand möglich
     d.counts = kind(d) === 'single';
   };
   const kind = d => d.scoring === 'match' ? 'match' : d.scoring === 'holes' ? 'aggregate' : F[d.format].kind, canCount = d => ['single', 'pair', 'oneball'].includes(kind(d));
@@ -233,6 +235,8 @@ async function roundForm(pg, id, add = false, dup = false) {
   Object.assign(acts, {
     docUp: async el => { const f = el.files[0]; if (!f) return; if (f.size > 4 * 1024 * 1024 || !/\.pdf$/i.test(f.name)) return toast('Bitte eine PDF-Datei mit höchstens 4 MB wählen.'); const pdf = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(f); }); if (pg !== page) return; docPick[el.dataset.k] = { name: f.name, pdf }; show(); },
     docDel: el => { docPick[el.dataset.k] = null; show(); },
+    copy: b => copy(b.dataset.t), // Einladungslink und -text (Spielpartner einladen)
+    copyWa: b => copy(b.dataset.t, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.'),
     logo: async el => { try { if (el.files[0]) { const l = await readLogo(el.files[0]); if (pg !== page) return; logo = l.data; theme = l.theme; recolor = true; show(); } } catch (e) { toast(e.message); } },
     noLogo: () => { logo = null; show(); },
     color: el => { theme = { ...theme, [el.dataset.k]: el.value }; recolor = true; show(); },
@@ -259,8 +263,8 @@ async function roundForm(pg, id, add = false, dup = false) {
     holes: on((d, v) => { d.holes = v; }),
     format: on((d, v) => { const e = L.find(x => x.key === v); if (e) { apply(d, e); if (S.einzel && e.base !== 'both') S.einzel = false; } }),
     cat: on((d, v) => { const e = L.find(x => x.cat === v && !x.off); if (e) apply(d, e); }),
-    size: on((d, v) => { d.teamSize = +v; d.allowance = F[d.format].sizes[v]; }),
-    scoring: on((d, v) => { const f = F[d.format]; d.scoring = v; if (f.matchAllowance) d.allowance = v === 'match' ? f.matchAllowance : f.allowance; }),
+    size: on((d, v) => { d.teamSize = +v; d.allowance = !id ? 100 : F[d.format].sizes[v]; }),
+    scoring: on((d, v) => { const f = F[d.format]; d.scoring = v; if (f.matchAllowance && id) d.allowance = v === 'match' ? f.matchAllowance : f.allowance; }),
     save: async () => {
       const name = S.name.trim() || courseOf(S.days[0])?.name || '';
       const days = S.days.map((d, i) => {
@@ -388,9 +392,9 @@ async function roundView(pg, id) {
   };
   const lineup = () => {
     const rest = free(), tees = d.round.course.tees;
-    return `${blindTeams()}<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}${d.round.flights.length && d.state === 'draft' ? '<button class="sec" data-act="resetFlights">Flights zurücksetzen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
+    return `${blindTeams()}<div class="row between"><h2>Flights${many() ? ` für Tag ${d.nr}` : ''}</h2>${d.round.flights.length ? '<button class="sec" data-act="startList">Startliste drucken oder teilen</button>' : ''}${d.round.flights.length && d.state === 'draft' ? '<button class="sec" data-act="resort" title="Sortiert die Flights nach Spielerzahl, Carts und Läufern neu">Flights aktualisieren</button><button class="sec" data-act="resetFlights">Flights zurücksetzen</button>' : ''}</div>${!flights.length && d.prev.length ? `<p><button class="sec" data-act="takePrev">Einteilung von Tag ${d.nr - 1} übernehmen</button></p>` : ''}${d.squad.length ? '' : '<p>Sobald Spieler im Kader sind, teilst du sie hier ein.</p>'}
     ${rest.length ? `<div class="card sand"><div class="row between"><h3>Noch nicht eingeteilt (${rest.length})</h3><button class="sec" data-act="auto">Automatisch verteilen</button></div>${d.met?.length ? '<p class="mute">Foremat mischt die Flights so, dass möglichst niemand noch einmal mit denselben Partnern spielt wie an den anderen Tagen.</p>' : ''}${rest.map(p => `<div class="assign"><span>${esc(byLast(p))} <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>${move(p.id, `Flight für ${esc(p.name)}`, -1)}</div>`).join('')}</div>` : ''}
-    ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
+    ${flights.map((f, i) => `<div class="card"><div class="tee"><h3>Flight ${i + 1}</h3><label>Tee Time<input type="time" data-change="time" data-i="${i}" value="${esc(f.time || plan(i).time)}"></label>${both() ? `<label>Start ab<select data-change="from" data-i="${i}">${opt(1, 'Tee 1', f.start || plan(i).tee)}${opt(10, 'Tee 10', f.start || plan(i).tee)}</select></label>` : ''}</div>${f.players.map((x, j) => { const p = person(x.id); return `<div class="assign${teams() ? ' four' : ' three'}"><span><strong>${tIcon(p)}${esc(byLast(p))}</strong> <span class="mute">${p.pending ? 'HCPI fehlt' : hcp(p.hi)}</span> ${pTags(p)}</span>
       <select aria-label="Abschlag für ${esc(p.name)}" data-change="tee" data-i="${i}" data-j="${j}">${tees.map(t => opt(t.id, teeEmoji(t.name) + teeTitle(t), x.tee)).join('')}</select>
       ${teams() && d.round.format !== 'blindpartner' ? `<select aria-label="Team für ${esc(p.name)}" data-change="team" data-i="${i}" data-j="${j}">${opt(1, 'Team 1', x.team)}${opt(2, 'Team 2', x.team)}</select>` : ''}${move(p.id, `Flight für ${esc(p.name)}`, i)}</div>`; }).join('')}${giveFields(f, i)}</div>`).join('')}
     <div class="savebar"${dirty ? '' : ' hidden'}><span>Einteilung noch nicht gespeichert</span><button data-act="saveFlights" data-wait>Speichern</button><button class="sec" data-act="undo">Verwerfen</button></div>`;
@@ -507,6 +511,12 @@ async function roundView(pg, id) {
       for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
       all.forEach((x, k) => { x.pair = Math.floor(k / 2) + 1; });
       dirty = true; swapPick = null; show(); toast('Zufallsteams gemischt. Bitte speichern.');
+    },
+    resort: async () => {
+      if (dirty) throw new Error('Bitte zuerst die Einteilung speichern oder verwerfen.');
+      await post(`rounds/${id}/resort`, {});
+      toast('Flights neu sortiert.');
+      await load(true);
     },
     resetFlights: async () => { if (!confirm('Alle Flights dieses Turniertags zurücksetzen?\n\nDie Spieler bleiben im Kader, sind danach aber nicht mehr eingeteilt. Nicht gespeicherte Änderungen gehen verloren.')) return; await post(`rounds/${id}/flights`, { flights: [] }); toast('Flights zurückgesetzt. Du kannst jetzt neu einteilen.'); await load(true); },
     transport: async el => {
@@ -656,7 +666,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   // Persönlicher Link (aus der Kaderliste): nur die Anmeldung mit E-Mail und Turniercode, sonst die normale Anmeldung
   const personalOnly = () => location.hash.split('/')[3] !== undefined && !d.me;
   const joinBlock = () => `<form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
-    ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label>
+    ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label><label>Sonstiges<select name="extras">${extrasOpts('')}</select></label>
     <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>`;
   // Nach dem Login: hinterlegte Angaben prüfen, fehlende Angaben ergänzen und speichern (nur vor dem Start)
   const checkBlock = () => {
@@ -670,7 +680,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px"><div><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
       <label>Nachname<input name="last" autocomplete="family-name" maxlength="40" required value="${esc(pm.last || '')}"></label>
       <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label></div><div><label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
-      <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label></div></div>
+      <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label><label>Sonstiges<select name="extras">${extrasOpts(pm.transport)}</select></label></div></div>
       <button>Angaben speichern</button></form>`;
   };
   // Abmelden auf diesem Gerät: entfernt nur den gespeicherten Spielerzugang hier, der Eintrag im Kader bleibt
@@ -701,13 +711,13 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     deviceOut: async () => { if (confirm('Auf diesem Gerät abmelden?')) { localStorage.removeItem(K); toast('Auf diesem Gerät abgemeldet.'); await reload(); } },
     details: submit(async f => {
       const e = f.elements;
-      await api(`join/${code}/me`, { method: 'POST', body: { details: true, email: e.email.value, hi: num(e.hi.value), first: e.first.value, last: e.last.value, gender: e.gender.value }, player: load(K, '') });
+      await api(`join/${code}/me`, { method: 'POST', body: { details: true, email: e.email.value, hi: num(e.hi.value), first: e.first.value, last: e.last.value, gender: e.gender.value, extras: e.extras?.value }, player: load(K, '') });
       toast('Angaben gespeichert.');
       await reload();
     }),
     join: submit(async f => {
       const e = f.elements;
-      const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, terms: e.terms?.checked, consent: e.consent?.checked });
+      const r = await post('join/' + code, { email: e.email.value, hi: num(e.hi.value), last: e.last?.value || '', first: e.first?.value || '', gender: e.gender?.value, terms: e.terms?.checked, consent: e.consent?.checked, extras: e.extras?.value });
       save(K, r.secret);
       if (r.merged) toast('Dein Eintrag vom Organisator wurde übernommen. Deine Flight-Einteilung siehst du unten.');
       await reload();
