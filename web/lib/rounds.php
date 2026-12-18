@@ -595,11 +595,12 @@ function squad(string $id): array
     $adminHost = $host === null ? (row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$id"])['v'] ?? null) : null; // Admin-Turnier: Kader-Eintrag des Admins
     $sent = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["invited:$id:%"]), 'v', 'k'); // Einladung verschickt, je Kader-Eintrag
     $transport = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["transport:$id:%"]), 'v', 'k'); // Hund, Cart oder Läufer, je Kader-Eintrag
+    $dogs = array_column(rows('SELECT k,v FROM foremat_meta WHERE k LIKE ?', ["dog:$id:%"]), 'v', 'k'); // Name des Hundes
     $paid = paid_ids($id);
-    $list = array_map(function ($p) use ($host, $adminHost, $sent, $transport, $paid, $id) {
+    $list = array_map(function ($p) use ($host, $adminHost, $sent, $transport, $dogs, $paid, $id) {
         if ((string)$p['last'] === '') [$p['first'], $p['last']] = split_name($p['name']);
         $at = $sent["invited:$id:{$p['id']}"] ?? null;
-        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at, 'transport' => $transport["transport:$id:{$p['id']}"] ?? '', 'paid' => isset($paid[$p['id']])] + $p;
+        return ['hi' => (float)$p['hi'], 'pending' => (bool)$p['pending'], 'host' => $host !== null && $p['email'] === $host || $adminHost !== null && $p['id'] === $adminHost, 'invited' => $at === null ? null : (int)$at, 'transport' => $transport["transport:$id:{$p['id']}"] ?? '', 'dog' => $dogs["dog:$id:{$p['id']}"] ?? '', 'paid' => isset($paid[$p['id']])] + $p;
     }, rows('SELECT id,name,first_name AS first,last_name AS last,email,hi,gender,pending,created,opened FROM foremat_squad WHERE round_id=?', [$id]));
     usort($list, fn($a, $b) => [!$a['host'], name_key($a)] <=> [!$b['host'], name_key($b)]);
     return $list;
@@ -732,12 +733,40 @@ function set_transport(string $id, array $d): never
     $pid = ident($d['id'] ?? null) ?? fail(422, 'Spieler fehlt.');
     row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $pid]) ?? fail(404, 'Dieser Spieler ist nicht im Kader.');
     store_transport($root, $pid, choice($d['value'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Hund, Cart oder Läufer'));
+    if (array_key_exists('dog', $d)) store_dog($root, $pid, $d['value'] === 'hund' ? dog_text($d['dog']) : '');
     out(['ok' => true]);
 }
 
-/* Sonstiges je Kader-Eintrag speichern ('' entfernt die Angabe). Wert schon geprüft. */
+/* Name des Hundes (nur bei Sonstiges = Hund). Meta dog:<Turnier>:<Spieler>, '' entfernt die Angabe. */
+function dog_text(mixed $v): string
+{
+    $s = is_string($v) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $v) ?? '') : '';
+    return mb_substr($s, 0, 30);
+}
+
+function store_dog(string $root, string $pid, string $name): void
+{
+    $k = "dog:$root:$pid";
+    if ($name === '') run('DELETE FROM foremat_meta WHERE k=?', [$k]);
+    else put('foremat_meta', ['k' => $k], ['v' => $name]);
+}
+
+function dog_of(string $root, string $pid): string
+{
+    return row('SELECT v FROM foremat_meta WHERE k=?', ["dog:$root:$pid"])['v'] ?? '';
+}
+
+/* Mitspieler für die Anzeige: „Name (Bello) spielt mit“, wenn ein Hund mit Namen dabei ist */
+function mate_label(string $root, array $x): string
+{
+    $dog = dog_of($root, (string)$x['id']);
+    return display_name($x) . ($dog !== '' ? " ($dog) spielt mit" : '');
+}
+
+/* Sonstiges je Kader-Eintrag speichern ('' entfernt die Angabe). Wert schon geprüft. Ohne Hund auch kein Hundename. */
 function store_transport(string $root, string $pid, string $v): void
 {
+    if ($v !== 'hund') store_dog($root, $pid, '');
     $k = "transport:$root:$pid";
     if ($v === '') run('DELETE FROM foremat_meta WHERE k=?', [$k]);
     else put('foremat_meta', ['k' => $k], ['v' => $v]);
@@ -1362,12 +1391,12 @@ function invite_state(array $root, ?array $p): array
     $out = ['account' => who()['role'] ?? null, 'name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
         'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'pay' => $rd['pay'] ?? null, 'me' => null];
     if (!$p) return $out;
-    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'paid' => isset(paid_ids($root['id'])[(string)$p['id']]), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
+    $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'dog' => dog_of($root['id'], (string)$p['id']), 'paid' => isset(paid_ids($root['id'])[(string)$p['id']]), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
         foreach ($x['rd']['flights'] as $i => $f) {
             if (!in_array($p['id'], array_column($f['players'], 'id'), true)) continue;
             $on = $x['rd']['started'];
-            $out['days'][$k] = ['start' => start_of($x['rd'], $i)] + $out['days'][$k] + ['flight' => $i + 1, 'mates' => array_values(array_map(display_name(...), array_filter($f['players'], fn($x) => $x['id'] !== $p['id']))), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
+            $out['days'][$k] = ['start' => start_of($x['rd'], $i)] + $out['days'][$k] + ['flight' => $i + 1, 'mates' => array_values(array_map(fn($x) => mate_label($root['id'], $x), array_filter($f['players'], fn($x) => $x['id'] !== $p['id']))), 'scorer' => $on ? $f['code'] : null, 'card' => $on ? card_view(cards($x)[$i], ['player' => $p, 'org' => false]) : null];
             if ($x['id'] === $r['id']) $out['me'] = array_intersect_key($out['days'][$k], ['start' => 1, 'flight' => 1, 'mates' => 1, 'scorer' => 1, 'card' => 1]) + $out['me'];
         }
     }
@@ -1466,6 +1495,7 @@ function join_round(string $code, array $d): never
         sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
     if ($extras !== null) store_transport($r['id'], (string)$new['id'], $extras);
+    if ($extras === 'hund') store_dog($r['id'], (string)$new['id'], dog_text($d['dog'] ?? null));
     // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
     if (!$merged && $new['email'] && mail_on()) {
         $name = $r['rd']['name'] ?? 'dein Turnier';
@@ -1511,7 +1541,9 @@ function update_self(string $code, array $d): never
             return;
         }
         if (array_key_exists('extras', $d) && ($d['details'] ?? false) !== true) { // nur Sonstiges ändern, vor dem Start
-            store_transport($id, $p['id'], choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges'));
+            $x = choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges');
+            store_transport($id, $p['id'], $x);
+            if ($x === 'hund' && array_key_exists('dog', $d)) store_dog($id, $p['id'], dog_text($d['dog']));
             return;
         }
         if (($d['details'] ?? false) === true) { // Angaben prüfen: Name, E-Mail, HCPI und Wertung aktualisieren
@@ -1527,7 +1559,11 @@ function update_self(string $code, array $d): never
             if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $gender, $mail]);
             sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => $hi, 'gender' => $gender]));
             put('foremat_meta', ['k' => 'checked:' . root_id($r) . ':' . $p['id']], ['v' => (string)time()]); // Angaben bestätigt
-            if (array_key_exists('extras', $d)) store_transport($id, $p['id'], choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges'));
+            if (array_key_exists('extras', $d)) {
+                $x = choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges');
+                store_transport($id, $p['id'], $x);
+                if ($x === 'hund' && array_key_exists('dog', $d)) store_dog($id, $p['id'], dog_text($d['dog']));
+            }
             return;
         }
         $hi = hcpi($d['hi'] ?? null);
