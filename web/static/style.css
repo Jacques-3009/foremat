@@ -258,6 +258,14 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
   .pos{min-width:19px;height:19px;font-size:10pt}
   .rank th{border-bottom-width:3px}
   .winners,.sheethead,.rank,.starts{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* Scorekarte: immer vollständig auf einer Seite, bei Bedarf kleiner */
+  .scroll{overflow:visible!important}
+  .cardsec{break-inside:avoid}
+  .sheet h2{break-after:avoid}
+  .card-table{width:100%;table-layout:fixed;font-size:9pt}
+  .card-table th,.card-table td{padding:2px 3px}
+  .card-table th:first-child{width:30%}
+  .card-table .sym{min-width:1.6em;height:1.6em;line-height:1.6em}
 }
 
 /* Eclectic-Karte */
@@ -327,3 +335,13 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 .card-table th:first-child{position:sticky;left:0;z-index:1}
 .card-table tr.par th,.card-table tr.stand th{background:var(--sand-l)}
 .card-table td.best.best{background:var(--sd);color:#fff;font-weight:700;border-radius:3px}
+.card-table tr.teamrow th{background:var(--sd);color:#fff}
+.card-table td.scr{background:repeating-linear-gradient(45deg,#fff,#fff 4px,#eee 4px,#eee 8px)}
+.card-table .sym{display:inline-block;min-width:1.9em;height:1.9em;line-height:1.9em;padding:0 2px;text-align:center;box-sizing:border-box;border:2px solid var(--c,var(--sd));color:inherit}
+.card-table .sym-birdie,.card-table .sym-eagle{border-radius:50%}
+.card-table .sym-eagle,.card-table .sym-double{outline:2px solid var(--c,var(--sd));outline-offset:2px}
+.card-table td.best .sym{--c:#fff;color:#fff}
+.card-table td.n,.card-table th.n{text-align:center}
+.card-table tr.par th,.card-table tr.par td,.card-table tr.stand th,.card-table tr.stand td{background:var(--sand);color:var(--navy);font-weight:700}
+.card-table tr.par td,.card-table tr.stand td{border-top:2px solid var(--navy)}
+.card-table tr:first-child th{font-size:1.02em;letter-spacing:.02em}

@@ -172,8 +172,23 @@ const holeTable = (b, names, title = 'Rangliste aller Teams') => {
 const matchCard = m => {
   if (!m.card?.length) return '';
   const [x, y] = sideColors(m), names = m.names || [[m.a], [m.b]], card = m.card, cols = card.length + 1;
-  const sideRow = (c, label) => `<tr class="sidehead"><th colspan="${cols}" class="sd-${esc(c)}">${esc(label)}</th></tr>`;
-  const players = s => names[s].map((nm, j) => `<tr><th class="sd-${esc(s ? y : x)}">${esc(nm)}</th>${card.map(r => { const c = r.cells[s][j] || {}; const hit = r.best[s] !== null && c.v === r.best[s]; return `<td class="n${hit ? ` best sd-${esc(s ? y : x)}` : ''}">${c.v ?? '–'}</td>`; }).join('')}</tr>`).join('');
+  // Team-Zeile: das Ergebnis, das am Loch zählt (bei Scramble der gemeinsame Ball)
+  const teamRow = (s, c, label) => `<tr class="teamrow"><th class="sd-${esc(c)}">${esc(label)}</th>${card.map(r => `<td class="n${r.best[s] !== null ? ` best sd-${esc(c)}` : ''}">${r.best[s] !== null ? scoreMark(r.best[s], r.par) : '–'}</td>`).join('')}</tr>`;
+  // Golf-Symbole zum Par: Birdie Kreis, Eagle Doppelkreis, Bogey Quadrat, Doppelbogey Doppelquadrat
+  const scoreMark = (v, par) => {
+    if (v === null || v === undefined || par === null || par === undefined) return v ?? '–';
+    const d = v - par;
+    const kind = d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : '';
+    return kind ? `<span class="sym sym-${kind}">${v}</span>` : v;
+  };
+  // Nur Scramble (ein Ball je Team): keine Einzelzeilen nötig
+  const teamOnly = s => names[s].length === 1 && card.every(r => r.mode === 'scr');
+  const players = (s, c) => teamOnly(s) ? '' : names[s].map((nm, j) => `<tr><th class="sd-${esc(c)}">${esc(nm)}</th>${card.map(r => {
+    if (r.mode === 'scr') return '<td class="n scr"></td>';
+    const cc = r.cells[s][j] || {};
+    const hit = r.best[s] !== null && cc.v === r.best[s];
+    return `<td class="n sd-${esc(c)}${hit ? ' best' : ''}">${scoreMark(cc.v, r.par)}</td>`;
+  }).join('')}</tr>`).join('');
   const head = `<tr><th>Loch</th>${card.map(r => `<th class="n${r.mode === 'scr' ? ' scr' : ''}" title="Loch ${r.h}${r.mode === 'scr' ? ', Scramble' : ''}">${r.h}${r.mode === 'scr' ? '<small class="mute"> S</small>' : ''}</th>`).join('')}</tr>`;
   const par = `<tr class="par"><th>Par</th>${card.map(r => `<td class="n">${r.par ?? '–'}</td>`).join('')}</tr>`;
   const standCell = (r, k) => {
@@ -182,7 +197,7 @@ const matchCard = m => {
     return `<td class="n"><strong class="${won ? `sd-${esc(won)}` : 'as'}">${esc(st)}</strong></td>`;
   };
   const stand = `<tr class="stand"><th>Stand</th>${card.map((r, k) => standCell(r, k)).join('')}</tr>`;
-  return `<h3>Scorekarte Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}</h3><p class="mute">Fett ist der beste Ball der Seite je Loch. S = Scramble, da spielt das Team einen gemeinsamen Ball.</p><div class="scroll"><table class="rank card-table">${head}${par}${sideRow(x, m.a)}${players(0)}${sideRow(y, m.b)}${players(1)}${stand}</table></div>`;
+  return `<section class="cardsec"><h3>Scorekarte Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}</h3><p class="mute">Fett ist das Ergebnis, das am Loch zählt. Bei Scramble (S) spielt das Team einen gemeinsamen Ball, die Einzelzeilen bleiben dann leer.</p><div class="scroll"><table class="rank card-table">${head}${par}${teamRow(0, x, m.a)}${players(0, x)}${teamRow(1, y, m.b)}${players(1, y)}${stand}</table></div></section>`;
 };
 const matchCards = b => { const withCard = (b.teams && b.matches || []).filter(m => m.card?.length); return withCard.length ? `<h2>Scorekarten</h2>${withCard.map(matchCard).join('')}` : ''; };
 const holeTotal = (h, names, title = 'Lochspiel gesamt') => !h?.rows.length ? '' : `<h2>${title}</h2><p class="mute">Jeder Spieler bekommt die Ergebnisse seines Teams. Eine gewonnene Partie bringt 1 Punkt, eine geteilte ½${h.days.length > 1 ? ', die Tage werden addiert' : ''}.</p><table class="rank"><tr><th>Pl.</th><th>Name</th>${h.days.map(n => `<th class="n">${h.days.length > 1 ? `Tag ${n}` : 'Stand'}</th>`).join('')}<th class="n">Punkte</th></tr>

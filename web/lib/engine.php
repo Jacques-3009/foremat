@@ -450,7 +450,7 @@ function matches(array $rd, array $units, array $scores): array
                 $best[] = $vals ? min($vals) : 99;
             }
             $thru++;
-            $counted[] = ['h' => $h + 1, 'par' => $rd['course']['holes'][$h]['par'] ?? null, 'mode' => combo_scramble($rd, $h) ? 'scr' : null, 'cells' => $cells, 'best' => $best];
+            $counted[] = ['h' => $h + 1, 'par' => $rd['course']['holes'][$h]['par'] ?? null, 'mode' => FORMATS[$rd['format']]['kind'] === 'oneball' || combo_scramble($rd, $h) ? 'scr' : null, 'cells' => $cells, 'best' => $best];
             $diff += $best[1] <=> $best[0];
             $left = $n - $thru;
             if (abs($diff) > $left) {
