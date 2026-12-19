@@ -29,7 +29,7 @@ function make_pdf(string $id, array $d): never
     $opt->setDefaultFont('DejaVu Sans');
     $opt->setFontDir($tmp); $opt->setFontCache($tmp); $opt->setTempDir($tmp);
     $dompdf = new Dompdf\Dompdf($opt);
-    $dompdf->setPaper('A4', 'portrait');
+    $dompdf->setPaper('A4', 'landscape'); // quer: Scorekarten sind breit, und quer liest sich auch auf dem Handy gut
     $dompdf->loadHtml($doc, 'UTF-8');
     $dompdf->render();
     $pdf = $dompdf->output();

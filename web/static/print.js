@@ -45,46 +45,91 @@ async function printView(pg, id) {
     return eclecticTable(total.eclectic, true) + holeTotal(total.holes, total.cupNames) + winners(total, total.groups, total.state === 'done', r => isStroke(total.brutto?.rows.includes(r) ? 'brutto' : 'netto') ? sum(r) : r.sort, total.noDouble) + side('brutto', 'Brutto gesamt') + side('netto', 'Netto gesamt') + cupBoard(total.cup, total.state === 'done', 'Teamwertung gesamt') + cupBoard(total.flightCup, total.state === 'done', 'Flight gegen Flight gesamt') + tieNote(total.tiebreak);
   }
 
-  // Das PDF wird schon beim Anzeigen erstellt. Beim Tippen ruft der Button nur noch Teilen auf:
-  // iPhone/Safari erlaubt das Teilen-Fenster nur direkt nach dem Tippen, nicht nach einem Server-Aufruf.
-  let pdfCache = null; // { html, file: Promise<File> }
-  const pdfTitle = () => `${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`;
-  const pdfHtml = () => [...app.querySelectorAll('.sheet')].map(e => e.outerHTML).join('');
-  function pdfFile(html) {
-    if (pdfCache?.html === html) return pdfCache.file;
-    const file = (async () => {
-      const r = await fetch(`api.php?p=pdf/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': load('token', '') }, body: JSON.stringify({ html, title: pdfTitle() }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Das PDF konnte nicht erstellt werden.');
-      return new File([await r.blob()], `${total.name}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), { type: 'application/pdf' });
-    })();
-    file.catch(() => { if (pdfCache?.file === file) pdfCache = null; });
-    pdfCache = { html, file };
-    return file;
+  // PDF = Druckvorschau des Browsers: Der Browser druckt sein eigenes Druckbild, also genau das, was du siehst.
+  // Auf dem Handy speicherst oder teilst du es dort (Safari: Teilen-Symbol, Chrome: „Als PDF speichern“).
+  const printTitle = () => `${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`;
+  // WhatsApp-Text aus den angezeigten Blättern: Überschriften, Gewinner und die Zeilen jeder Rangliste.
+  // Scorekarten bleiben draußen, sie sind zu breit für eine Nachricht (dafür gibt es die Druckvorschau).
+  const cellText = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
+  function sheetsText() {
+    return [...app.querySelectorAll('.sheet')].map(s => {
+      const head = [s.querySelector('h1'), s.querySelector('h2')].filter(Boolean).map(e => `*${cellText(e)}*`).join('\n');
+      const wins = [...s.querySelectorAll('.winners')].map(w => cellText(w)).filter(Boolean);
+      const tables = [...s.querySelectorAll('table.rank:not(.card-table)')].map(t => {
+        const title = cellText(t.closest('section')?.querySelector('h3'));
+        const rows = [...t.querySelectorAll('tr')].map(tr => [...tr.children].map(cellText).filter(Boolean).join(' · ')).filter(Boolean);
+        return (title ? `\n_${title}_` : '') + '\n' + rows.join('\n');
+      });
+      return [head, ...wins, ...tables].join('\n');
+    }).join('\n\n');
   }
+  // PDF aus dem Bild der angezeigten Blätter (html2canvas + jsPDF, nur bei Bedarf geladen).
+  // Jedes Blatt wird eine Seite. Die Bibliotheken liegen in static/, nichts wird von fremden Servern geladen.
+  const libs = {};
+  function loadLib(name, src) {
+    if (!libs[name]) libs[name] = new Promise((ok, no) => {
+      const s = Object.assign(document.createElement('script'), { src });
+      s.onload = ok;
+      s.onerror = () => { delete libs[name]; s.remove(); no(new Error('Die PDF-Bibliothek konnte nicht geladen werden. Bitte Seite neu laden.')); };
+      document.head.append(s);
+    });
+    return libs[name];
+  }
+  async function sheetsPdf() {
+    await loadLib('h2c', 'static/html2canvas.min.js');
+    await loadLib('jspdf', 'static/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const sheets = [...app.querySelectorAll('.sheet')];
+    if (!sheets.length) throw new Error('Bitte mindestens ein Blatt auswählen.');
+    let doc = null;
+    for (const s of sheets) {
+      // Kopie außerhalb des Bildschirms, ohne Scroll-Begrenzung: breite Scorekarten bleiben ganz sichtbar
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:absolute;left:-10000px;top:0;width:max-content;background:#fff;padding:16px';
+      const copy = s.cloneNode(true);
+      copy.querySelectorAll('.scroll').forEach(e => { e.style.overflow = 'visible'; });
+      wrap.append(copy);
+      document.body.append(wrap);
+      try {
+        const canvas = await window.html2canvas(copy, { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true });
+        const w = canvas.width / 2, h = canvas.height / 2; // Maße in CSS-Pixeln
+        const orient = w > h ? 'landscape' : 'portrait';
+        if (!doc) doc = new jsPDF({ unit: 'px', format: [w, h], orientation: orient, compress: true });
+        else doc.addPage([w, h], orient);
+        doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
+      } finally { wrap.remove(); }
+    }
+    return doc;
+  }
+  let waOpen = false;
+  const waBox = () => { const text = sheetsText(); return waOpen ? `<div class="watext card sand" style="margin-top:16px"><h3>Für WhatsApp</h3><p style="white-space:pre-wrap">${esc(text)}</p><div class="row">${navigator.share ? '<button data-act="waShare">Teilen …</button>' : ''}<button class="sec" data-act="waCopy">Text kopieren</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">In WhatsApp öffnen</a></div></div>` : ''; };
 
   function show() {
     const box = (id, t) => `<label class="check"><input type="checkbox" data-change="pick" data-id="${id}"${pick.has(id) ? ' checked' : ''}><span>${t}</span></label>`;
     draw(`<div class="noprint"><h1>PDF und Drucken</h1>${days.length ? `${many ? `<div class="card sand"><h3>Was soll enthalten sein?</h3>${days.map(d => box(d.id, `Tageswertung Tag ${d.nr}, ${fdate(d.date)}, ${esc(d.course)}`)).join('')}${total.netto || total.brutto || total.eclectic ? box('total', 'Gesamtwertung') : ''}</div>` : ''}
-      <div class="row"><button data-act="pdf"${pick.size ? '' : ' disabled'} data-wait>PDF erstellen und teilen</button><button class="sec" data-act="print"${pick.size ? '' : ' disabled'}>Drucken (Computer)</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
+      <div class="row"><button data-act="pdf"${pick.size ? '' : ' disabled'} data-wait>Als PDF teilen</button><button class="sec" data-act="wa"${pick.size ? '' : ' disabled'}>Per WhatsApp teilen</button><button class="sec" data-act="print"${pick.size ? '' : ' disabled'}>Drucken (Computer)</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div><div id="wa"></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
     ${pick.has('total') ? sheet('Gesamtwertung', `${fdate(total.days[0].date)} bis ${fdate(total.days.at(-1).date)}, ${total.days.length} Tage`, total.state === 'done', total.host, totalBody()) : ''}
     ${days.filter(d => pick.has(d.id)).map(d => sheet(many ? `Tageswertung Tag ${d.nr}` : 'Ergebnisse', `${fdate(d.date)}, ${esc(d.course)}, ${esc(d.st.format)}`, d.st.finished, d.st.host, dayBody(d.st))).join('')}`);
-    const html = pdfHtml();
-    if (html) pdfFile(html).catch(() => {}); // vorbereiten; Fehler zeigt erst der Button
+    if (waOpen) $('#wa').innerHTML = waBox(); // Text an die aktuelle Auswahl anpassen
   }
   Object.assign(acts, {
     pick: el => { pick[el.checked ? 'add' : 'delete'](el.dataset.id); show(); },
-    print: () => printPage(`${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`),
-    pdf: async () => { // PDF kommt vom Vorrat; Teilen-Fenster direkt nach dem Tippen
-      const html = pdfHtml();
-      if (!html) throw new Error('Bitte mindestens ein Blatt auswählen.');
-      const file = await pdfFile(html);
+    print: () => printPage(printTitle()),
+    wa: () => { waOpen = !waOpen; $('#wa').innerHTML = waBox(); if (waOpen) $('#wa').scrollIntoView({ block: 'nearest' }); },
+    waShare: () => navigator.share({ title: printTitle(), text: sheetsText() }).catch(e => { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt. Nutze „Text kopieren“.'); }),
+    waCopy: () => copy(sheetsText(), 'Text kopiert. Jetzt in WhatsApp einfügen.'),
+    pdf: async () => { // PDF aus dem Bild der angezeigten Blätter, damit es genauso aussieht wie auf dem Bildschirm
+      const doc = await sheetsPdf();
+      const name = printTitle().replace(/[\\/:*?"<>|]/g, ' ') + '.pdf';
+      const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
       if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: file.name }); }
+        try { await navigator.share({ files: [file], title: name }); }
         catch (e) { if (e.name !== 'AbortError') throw new Error('Das PDF konnte nicht geteilt werden. Bitte tippe noch einmal.'); }
         return;
       }
       const u = URL.createObjectURL(file);
-      if (!window.open(u, '_blank')) location.href = u;
+      const a = Object.assign(document.createElement('a'), { href: u, download: name });
+      document.body.append(a); a.click(); a.remove();
     },
   });
   show();

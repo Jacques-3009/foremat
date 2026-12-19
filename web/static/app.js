@@ -173,7 +173,8 @@ const matchCard = m => {
   if (!m.card?.length) return '';
   const [x, y] = sideColors(m), names = m.names || [[m.a], [m.b]], card = m.card, cols = card.length + 1;
   // Team-Zeile: das Ergebnis, das am Loch zählt (bei Scramble der gemeinsame Ball)
-  const teamRow = (s, c, label) => `<tr class="teamrow"><th class="sd-${esc(c)}">${esc(label)}</th>${card.map(r => `<td class="n${r.best[s] !== null ? ` best sd-${esc(c)}` : ''}">${r.best[s] !== null ? scoreMark(r.best[s], r.par) : '–'}</td>`).join('')}</tr>`;
+  // lange Teamnamen („A / B / C“) untereinander statt über das erste Loch hinweg
+  const teamRow = (s, c, label) => `<tr class="teamrow"><th class="sd-${esc(c)}">${esc(label).split(' / ').join('<br>')}</th>${card.map(r => `<td class="n${r.best[s] !== null ? ` best sd-${esc(c)}` : ''}">${r.best[s] !== null ? scoreMark(r.best[s], r.par) : '–'}</td>`).join('')}</tr>`;
   // Golf-Symbole zum Par: Birdie Kreis, Eagle Doppelkreis, Bogey Quadrat, Doppelbogey Doppelquadrat
   const scoreMark = (v, par) => {
     if (v === null || v === undefined || par === null || par === undefined) return v ?? '–';
@@ -189,7 +190,7 @@ const matchCard = m => {
     const hit = r.best[s] !== null && cc.v === r.best[s];
     return `<td class="n sd-${esc(c)}${hit ? ' best' : ''}">${scoreMark(cc.v, r.par)}</td>`;
   }).join('')}</tr>`).join('');
-  const head = `<tr><th>Loch</th>${card.map(r => `<th class="n${r.mode === 'scr' ? ' scr' : ''}" title="Loch ${r.h}${r.mode === 'scr' ? ', Scramble' : ''}">${r.h}${r.mode === 'scr' ? '<small class="mute"> S</small>' : ''}</th>`).join('')}</tr>`;
+  const head = `<thead><tr><th>Loch</th>${card.map(r => `<th class="n${r.mode === 'scr' ? ' scr' : ''}" title="Loch ${r.h}${r.mode === 'scr' ? ', Scramble' : ''}">${r.h}${r.mode === 'scr' ? '<small class="mute"> S</small>' : ''}</th>`).join('')}</tr></thead>`;
   const par = `<tr class="par"><th>Par</th>${card.map(r => `<td class="n">${r.par ?? '–'}</td>`).join('')}</tr>`;
   const standCell = (r, k) => {
     const st = k === card.length - 1 && m.done ? m.status : r.status;
