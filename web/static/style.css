@@ -321,3 +321,9 @@ details.check{margin-top:8px}details.check>summary{padding:4px 0}
 
 .card-table td.best{font-weight:700;color:var(--navy)}
 .card-table th{font-size:14px}
+.card-table th{background:#fff;color:var(--navy);border-bottom:0;text-align:left}
+.card-table tr:first-child th{background:var(--navy);color:#fff;border-bottom:4px solid var(--accent)}
+.card-table tr.sidehead th{background:var(--sd);color:#fff}
+.card-table th:first-child{position:sticky;left:0;z-index:1}
+.card-table tr.par th,.card-table tr.stand th{background:var(--sand-l)}
+.card-table td.best.best{background:var(--sd);color:#fff;font-weight:700;border-radius:3px}

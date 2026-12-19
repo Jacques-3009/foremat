@@ -171,20 +171,18 @@ const holeTable = (b, names, title = 'Rangliste aller Teams') => {
 // Scorekarte je Partie: jedes gewertete Loch mit den Schlägen jedes Spielers, der Bestwert je Seite und der Stand danach (Lochspiel mit Best Ball/Scramble)
 const matchCard = m => {
   if (!m.card?.length) return '';
-  const [x, y] = sideColors(m), names = m.names || [[m.a], [m.b]];
-  const head = (n, c, label) => `<th colspan="${n}" class="sd-${esc(c)}">${esc(label)}</th>`;
-  const colHead = (list, c) => list.map(n => `<th class="sd-${esc(c)}">${esc(n)}</th>`).join('');
-  const cell = (v, best) => `<td class="n${best ? ' best' : ''}">${v === null || v === undefined ? '–' : v}</td>`;
-  const rows = m.card.map((r, k) => {
-    const last = k === m.card.length - 1 && m.done ? m.status : r.status;
+  const [x, y] = sideColors(m), names = m.names || [[m.a], [m.b]], card = m.card, cols = card.length + 1;
+  const sideRow = (c, label) => `<tr class="sidehead"><th colspan="${cols}" class="sd-${esc(c)}">${esc(label)}</th></tr>`;
+  const players = s => names[s].map((nm, j) => `<tr><th class="sd-${esc(s ? y : x)}">${esc(nm)}</th>${card.map(r => { const c = r.cells[s][j] || {}; const hit = r.best[s] !== null && c.v === r.best[s]; return `<td class="n${hit ? ` best sd-${esc(s ? y : x)}` : ''}">${c.v ?? '–'}</td>`; }).join('')}</tr>`).join('');
+  const head = `<tr><th>Loch</th>${card.map(r => `<th class="n${r.mode === 'scr' ? ' scr' : ''}" title="Loch ${r.h}${r.mode === 'scr' ? ', Scramble' : ''}">${r.h}${r.mode === 'scr' ? '<small class="mute"> S</small>' : ''}</th>`).join('')}</tr>`;
+  const par = `<tr class="par"><th>Par</th>${card.map(r => `<td class="n">${r.par ?? '–'}</td>`).join('')}</tr>`;
+  const standCell = (r, k) => {
+    const st = k === card.length - 1 && m.done ? m.status : r.status;
     const won = r.win > 0 ? x : r.win < 0 ? y : '';
-    const cells = [0, 1].map(s => names[s].map((_, j) => {
-      const c = r.cells[s][j] || {};
-      return cell(c.v ?? null, r.best[s] !== null && c.v === r.best[s]);
-    }).join('')).join('');
-    return `<tr><td>${r.h}</td><td class="n">${r.par ?? '–'}${r.mode === 'scr' ? ' <small class="mute">Scr.</small>' : ''}</td>${cells}<td class="n"><strong class="${won ? `sd-${esc(won)}` : 'as'}">${esc(last)}</strong></td></tr>`;
-  }).join('');
-  return `<h3>Scorekarte Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}</h3><p class="mute">${esc(m.a)} gegen ${esc(m.b)}. Fett ist der beste Ball der Seite je Loch.</p><div class="scroll"><table class="rank card-table"><tr><th rowspan="2">Loch</th><th rowspan="2" class="n">Par</th>${head(names[0].length, x, m.a)}${head(names[1].length, y, m.b)}<th rowspan="2" class="n">Stand</th></tr><tr>${colHead(names[0], x)}${colHead(names[1], y)}</tr>${rows}</table></div>`;
+    return `<td class="n"><strong class="${won ? `sd-${esc(won)}` : 'as'}">${esc(st)}</strong></td>`;
+  };
+  const stand = `<tr class="stand"><th>Stand</th>${card.map((r, k) => standCell(r, k)).join('')}</tr>`;
+  return `<h3>Scorekarte Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}</h3><p class="mute">Fett ist der beste Ball der Seite je Loch. S = Scramble, da spielt das Team einen gemeinsamen Ball.</p><div class="scroll"><table class="rank card-table">${head}${par}${sideRow(x, m.a)}${players(0)}${sideRow(y, m.b)}${players(1)}${stand}</table></div>`;
 };
 const matchCards = b => { const withCard = (b.teams && b.matches || []).filter(m => m.card?.length); return withCard.length ? `<h2>Scorekarten</h2>${withCard.map(matchCard).join('')}` : ''; };
 const holeTotal = (h, names, title = 'Lochspiel gesamt') => !h?.rows.length ? '' : `<h2>${title}</h2><p class="mute">Jeder Spieler bekommt die Ergebnisse seines Teams. Eine gewonnene Partie bringt 1 Punkt, eine geteilte ½${h.days.length > 1 ? ', die Tage werden addiert' : ''}.</p><table class="rank"><tr><th>Pl.</th><th>Name</th>${h.days.map(n => `<th class="n">${h.days.length > 1 ? `Tag ${n}` : 'Stand'}</th>`).join('')}<th class="n">Punkte</th></tr>
