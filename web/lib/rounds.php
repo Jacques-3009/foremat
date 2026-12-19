@@ -241,6 +241,11 @@ function settings(array $d, ?array $old = null): array
     $rd['docs'] = $old['docs'] ?? null; // Ausschreibung und Regeln als PDF, nur über save_doc()
     // zählt der Tag zur Gesamtwertung? Einzelspiele ja, Teamformen auf Wunsch (jeder bekommt das Teamergebnis), Lochspiele nie
     if (isset($fmt['full']) && (count($course['holes']) !== 18 || $rd['holes'] !== 'all')) fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
+    // kombinierte Spielform: 18 Löcher, erst die eine Hälfte Best Ball, dann Scramble (oder umgekehrt)
+    if (isset($fmt['combo'])) {
+        if (count($course['holes']) !== 18 || $rd['holes'] !== 'all') fail(422, "{$fmt['name']} braucht eine Runde über alle 18 Löcher.");
+        $rd['combo'] = choice($d['combo'] ?? $old['combo'] ?? 'bbFirst', ['bbFirst', 'scrFirst'], 'Reihenfolge');
+    }
     $rd['counts'] = in_array(kind_of($rd), ['single', 'pair', 'oneball'], true) && (bool)($d['counts'] ?? kind_of($rd) === 'single');
     $rd['strike'] = $rd['counts'] && (bool)($d['strike'] ?? $old['strike'] ?? false); // Streicher: dieser Tag darf für die Gesamtwertung das schlechteste Ergebnis streichen
     $rd['time'] = clock($d['time'] ?? $old['time'] ?? '') ?? ''; // Tee Time des ersten Flights
@@ -277,8 +282,8 @@ function create_round(array $d): never
         $old = profile_of($me['id']);
         $plays = ($d['me']['plays'] ?? true) !== false;
         if (!$plays) $old['out'] = true;
-        elseif (isset($d['me'])) save_golf($me['id'], golf_fields((array)$d['me']));
-        elseif ($old['hi'] === null) fail(422, 'Bitte gib deinen HCPI und deine Wertung ein. Du bist automatisch der erste Spieler im Kader.');
+        elseif (isset($d['me'])) save_golf($me['id'], golf_fields((array)$d['me'], gross_only(array_map(fn($x) => ['rd' => $x], $list))));
+        elseif ($old['hi'] === null && !gross_only(array_map(fn($x) => ['rd' => $x], $list))) fail(422, 'Bitte gib deinen HCPI und deine Wertung ein. Du bist automatisch der erste Spieler im Kader.');
     }
     $root = null;
     tx(function () use ($list, &$root) {
@@ -304,6 +309,7 @@ function add_day(string $id, array $d): never
         $days = days($root['id']);
         if (count($days) >= 14) fail(409, 'Ein Turnier kann höchstens 14 Tage haben.');
         $same = array_intersect_key($root['rd'], ['name' => 1, 'netClasses' => 1, 'netJoint' => 1, 'netCount' => 1, 'netLimits' => 1, 'teamCup' => 1, 'flightCup' => 1, 'teamScore' => 1, 'teamColors' => 1, 'grossJoint' => 1, 'noDouble' => 1, 'tiebreak' => 1, 'einzel' => 1]);
+        nohcp_check($root['id'], [...array_map(fn($x) => $x['rd'], $days), settings($same + $d)]);
         $new = insert_day(['hostOut' => $root['rd']['hostOut'] ?? false, 'logo' => $root['rd']['logo'] ?? null, 'icon' => $root['rd']['icon'] ?? null, 'theme' => $root['rd']['theme'] ?? null, 'description' => $root['rd']['description'] ?? '', 'pay' => $root['rd']['pay'] ?? null, 'docs' => $root['rd']['docs'] ?? null] + settings($same + $d), $root['owner'], $root['id'], count($days));
     });
     out(['id' => $new]);
@@ -317,6 +323,7 @@ function edit_round(string $id, array $d): never
         my_round($root, true);
         $all = days($root, true);
         $mine = settings($d, array_column($all, 'rd', 'id')[$id]);
+        nohcp_check($root, array_map(fn($x) => $x['id'] === $id ? $mine : $x['rd'], $all));
         foreach ($all as $x) {
             $rd = $x['id'] === $id ? $mine : ['name' => $mine['name'], 'loginCode' => $mine['loginCode'], 'description' => $mine['description'], 'docs' => $mine['docs'], 'netClasses' => $mine['netClasses'], 'netJoint' => $mine['netJoint'], 'netCount' => $mine['netCount'], 'netLimits' => $mine['netLimits'], 'teamCup' => $mine['teamCup'], 'flightCup' => $mine['flightCup'], 'teamScore' => $mine['teamScore'], 'teamColors' => $mine['teamColors'], 'einzel' => $mine['einzel'], 'grossJoint' => $mine['grossJoint'], 'noDouble' => $mine['noDouble'], 'tiebreak' => $mine['tiebreak']] + $x['rd'];
             if (!empty($d['allDays']) && $x['id'] !== $id && state_of($x['rd']) !== 'done') $rd['allowance'] = $mine['allowance']; // beendete Tage bleiben unverändert
@@ -466,8 +473,9 @@ function check_ready(array $rd): void
         foreach ($sizes as $s) {
             if ($s && ($s < $lo || $s > $hi)) fail(422, "$nr: Jedes Team braucht " . ($lo === $hi ? $lo : "$lo bis $hi") . ' Spieler.');
         }
-        if (in_array(kind_of($rd), ['match', 'aggregate'], true) && $sizes !== [2, 2]) fail(422, "$nr: Hier spielen zwei Teams mit je 2 Spielern.");
+        if (in_array(kind_of($rd), ['match', 'aggregate'], true) && $sizes !== [2, 2] && !(($rd['teamSize'] ?? 0) >= 3)) fail(422, "$nr: Hier spielen zwei Teams mit je 2 Spielern.");
     }
+    if (!empty($fmt['lochspiel']) && ($rd['teamSize'] ?? 0) >= 3 && count($rd['flights']) < 2) fail(422, 'Bei einem Lochspiel im 4er-Team braucht es mindestens 2 Flights.');
     if (kind_of($rd) === 'duel') {
         if (count($rd['flights']) < 2) fail(422, 'Bei Lochpunkten Flight gegen Flight braucht es mindestens 2 Flights.');
         // wo alle Bälle addiert werden, wäre ein größerer Flight im Nachteil
@@ -485,9 +493,9 @@ function host_mail(string $root): ?string
 }
 
 /* HCPI und Wertung des Organisators */
-function golf_fields(array $d): array
+function golf_fields(array $d, bool $gross = false): array
 {
-    return ['hi' => hcpi($d['hi'] ?? null), 'gender' => choice($d['gender'] ?? null, ['M', 'W'], 'deine Wertung (Damen/Herren)')];
+    return ['hi' => hcpi_opt($d['hi'] ?? null, $gross), 'gender' => choice($d['gender'] ?? null, ['M', 'W'], 'deine Wertung (Damen/Herren)')];
 }
 
 function save_golf(string $user, array $g): void
@@ -545,11 +553,14 @@ function host_plays(string $root, bool $plays, array $golf = []): void
     tx(function () use ($root, $plays, $golf) {
         $r = my_round($root, true);
         $mail = host_mail($root);
+        $hostBlank = false; // Organisator spielt mit, aber ohne HCPI (nur reines Zählspiel)
         if ($mail === null) { // vom Admin angelegtes Turnier: der Admin trägt HCPI und Wertung selbst ein
             $hid = row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$root"])['v'] ?? null;
             $mineId = $hid && row('SELECT id FROM foremat_squad WHERE round_id=? AND id=?', [$root, $hid]) ? $hid : null;
             if ($plays) {
-                $g = golf_fields($golf);
+                $g = golf_fields($golf, gross_only(days($root)));
+                $g['hi'] ??= 54.0; // reines Zählspiel ohne HCPI: Platzhalter, wird nicht angezeigt
+                $hostBlank = gross_only(days($root)) && hi_blank($golf['hi'] ?? null);
                 // Die beim Admin hinterlegte E-Mail (config.php: admin_mail) trägt Foremat automatisch ein, sofern sie im Kader noch frei ist
                 $adm = trim((string)(config()['admin_mail'] ?? ''));
                 if ($adm !== '' && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=?', [$root, $adm])) $adm = '';
@@ -563,13 +574,16 @@ function host_plays(string $root, bool $plays, array $golf = []): void
             }
         } else {
             $u = profile_of($r['owner']);
-            if ($plays && $u['hi'] === null) fail(422, 'Bitte trag zuerst deinen HCPI im Konto ein.');
+            $gross = gross_only(days($root));
+            $hostBlank = $plays && $gross && $u['hi'] === null;
+            if ($plays && $u['hi'] === null && !$gross) fail(422, 'Bitte trag zuerst deinen HCPI im Konto ein.');
             $p = ['hi' => $u['hi'] ?? 54.0, 'gender' => $u['gender'] ?? 'M'] + array_intersect_key($u, ['name' => 1, 'first' => 1, 'last' => 1]); // ohne HCPI nur Platzhalter, sie werden nicht angezeigt
             $mine = row('SELECT id FROM foremat_squad WHERE round_id=? AND email=?', [$root, $mail]);
             if (!$mine) $mine = add_player($root, $p, $mail);
             elseif ($plays && ($r['rd']['hostOut'] ?? false)) run('UPDATE foremat_squad SET hi=?, gender=? WHERE id=?', [$p['hi'], $p['gender'], $mine['id']]);
             $mineId = $mine['id'];
         }
+        if ($plays && isset($mineId)) set_nohcp($root, (string)$mineId, $hostBlank);
         foreach (days($root, true) as $x) {
             $rd = ['hostOut' => !$plays] + $x['rd'];
             if (!$plays && $mineId && state_of($rd) === 'draft') $rd = drop_player($rd, $mineId);
@@ -756,11 +770,11 @@ function dog_of(string $root, string $pid): string
     return row('SELECT v FROM foremat_meta WHERE k=?', ["dog:$root:$pid"])['v'] ?? '';
 }
 
-/* Mitspieler für die Anzeige: „Name (Bello) spielt mit“, wenn ein Hund mit Namen dabei ist */
+/* Mitspieler für die Anzeige: „Name (Bello spielt mit)“, wenn ein Hund mit Namen dabei ist */
 function mate_label(string $root, array $x): string
 {
     $dog = dog_of($root, (string)$x['id']);
-    return display_name($x) . ($dog !== '' ? " ($dog) spielt mit" : '');
+    return display_name($x) . ($dog !== '' ? " (🐕 $dog spielt mit)" : '');
 }
 
 /* Sonstiges je Kader-Eintrag speichern ('' entfernt die Angabe). Wert schon geprüft. Ohne Hund auch kein Hundename. */
@@ -778,16 +792,58 @@ function transport_of(string $root, string $pid): string
     return row('SELECT v FROM foremat_meta WHERE k=?', ["transport:$root:$pid"])['v'] ?? '';
 }
 
-function player_fields(array $d): array
+function player_fields(array $d, bool $gross = false): array
 {
     [$first, $last] = isset($d['last']) ? [text($d['first'] ?? null, 40, 'Vorname'), text($d['last'], 40, 'Nachname')] : split_name(text($d['name'] ?? null, 60, 'Name'));
     $name = trim("$first $last");
-    return ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => hcpi($d['hi'] ?? null), 'gender' => choice($d['gender'] ?? null, ['M', 'W'], "Damen/Herren ($name)")];
+    return ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => hcpi_opt($d['hi'] ?? null, $gross) ?? 54.0, 'gender' => choice($d['gender'] ?? null, ['M', 'W'], "Damen/Herren ($name)")]; // ohne HCPI (nur Zählspiel): Platzhalter 54, wird nicht angezeigt
 }
 
 function hcpi(mixed $v): float
 {
     return round(number($v, -10, 54, 'Handicap-Index (bis 54)', false), 1);
+}
+
+/* Reine Zählspiele (alle Tage brutto, ohne Vorgabe): HCPI ist optional, er wird nur für Netto gebraucht. */
+function gross_only(array $days): bool
+{
+    foreach ($days as $x) if (!isset(FORMATS[$x['rd']['format']]['gross'])) return false;
+    return $days !== [];
+}
+
+function root_gross(string $root): bool
+{
+    return gross_only(days($root));
+}
+
+/* Kennzeichnet einen Kader-Eintrag, dem bei einem reinen Zählspiel kein HCPI vorliegt (Platzhalter 54). Ein Netto-Tag lässt sich dann erst speichern, wenn der HCPI nachgetragen ist. */
+function set_nohcp(string $root, string $pid, bool $on): void
+{
+    if ($on) put('foremat_meta', ['k' => "nohcp:$root:$pid"], ['v' => '1']);
+    else run('DELETE FROM foremat_meta WHERE k=?', ["nohcp:$root:$pid"]);
+}
+
+function hi_blank(mixed $v): bool
+{
+    return !is_scalar($v) || trim((string)$v) === '';
+}
+
+/* Namen der Kader-Einträge ohne HCPI, die ein Netto-Tag brauchen würde. Bei reinen Zählspielen leer. */
+function nohcp_check(string $root, array $dayRds): void
+{
+    if (gross_only($dayRds)) return;
+    $names = [];
+    foreach (rows('SELECT id,name FROM foremat_squad WHERE round_id=?', [$root]) as $p) {
+        if (row('SELECT k FROM foremat_meta WHERE k=?', ["nohcp:$root:{$p['id']}"])) $names[] = $p['name'];
+    }
+    if ($names) fail(422, 'Bei diesen Spielern fehlt noch der HCPI: ' . implode(', ', $names) . '. Ein Netto-Tag braucht ihn. Bitte zuerst eintragen (im Kader oder über den Einladungslink).');
+}
+
+/* HCPI, bei reinen Zählspielen auch leer (dann null) */
+function hcpi_opt(mixed $v, bool $gross): ?float
+{
+    if ($gross && (!is_scalar($v) || trim((string)$v) === '')) return null;
+    return hcpi($v);
 }
 
 function add_player(string $round, array $p, ?string $email): array
@@ -838,13 +894,16 @@ function save_player(string $id, array $d): never
     $id = root_id(my_round($id));
     tx(function () use ($id, $d) {
         my_round($id, true);
-        $later = trim((string)(is_scalar($d['hi'] ?? null) ? $d['hi'] : '')) === ''; // ohne HCPI: Spieler ergänzt HCPI und Wertung bei seiner Anmeldung
-        $p = $later ? ['hi' => 54.0, 'gender' => 'M'] + player_fields(['hi' => 54, 'gender' => 'M'] + $d) : player_fields($d);
+        $gross = root_gross($id);
+        $blankHi = $gross && hi_blank($d['hi'] ?? null);
+        $later = !$gross && trim((string)(is_scalar($d['hi'] ?? null) ? $d['hi'] : '')) === ''; // ohne HCPI: Spieler ergänzt HCPI und Wertung bei seiner Anmeldung (bei reinen Zählspielen nicht nötig)
+        $p = $later ? ['hi' => 54.0, 'gender' => 'M'] + player_fields(['hi' => 54, 'gender' => 'M'] + $d) : player_fields($d, $gross);
         $p['pending'] = $later ? 1 : 0;
         $mail = trim((string)(is_string($d['email'] ?? null) ? $d['email'] : '')) === '' ? null : email($d['email']);
         $pid = ident($d['id'] ?? null);
         if (!$pid) {
-            add_player($id, $p, $mail);
+            $np = add_player($id, $p, $mail);
+            set_nohcp($id, (string)$np['id'], $blankHi);
             return;
         }
         $old = row('SELECT id,email FROM foremat_squad WHERE id=? AND round_id=?', [$pid, $id]) ?? fail(404, 'Spieler nicht gefunden.');
@@ -856,6 +915,7 @@ function save_player(string $id, array $d): never
         if ($mail && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $pid])) fail(409, 'Diese E-Mail-Adresse ist schon im Kader.');
         if ($mail !== $old['email']) run('DELETE FROM foremat_meta WHERE k IN (?,?) AND v=?', ["cohost:$id", "cohost3:$id", $pid]); // andere E-Mail-Adresse: der Admin benennt den 2. Organisator neu
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, pending=? WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, $p['pending'], $pid]);
+        set_nohcp($id, $pid, $blankHi);
         sync_days($id, fn($rd) => sync_player($rd, $pid, $p));
     });
     out(['ok' => true]);
@@ -1046,9 +1106,10 @@ function show_round(string $id): array
     foreach ($days as $x) if ($x['id'] !== $id) foreach ($x['rd']['flights'] as $f) $met[] = array_column($f['players'], 'id');
     return ['id' => $id, 'root' => $root, 'nr' => $nr + 1, 'days' => day_list($days), 'prev' => $prev, 'met' => $met, 'cup' => ($m = cup_map($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host']))) ? ['names' => cup_names($days[0]['rd']), 'map' => $m] : null, 'all' => state_all($days), 'groups' => net_groups($days, empty($rd['hostOut']) ? $squad : array_filter($squad, fn($p) => !$p['host'])), 'hostOut' => !empty($rd['hostOut']),
         'organizer' => ['name' => $r['owner'] ? (row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']])['name'] ?? 'Admin') : 'Admin', 'admin' => !$r['owner'], 'plays' => !empty(row('SELECT v FROM foremat_meta WHERE k=?', ["adminhost:$root"])) && !($rd['hostOut'] ?? false)],
-        'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']),
+        'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']) && !gross_only($days),
+        'grossOnly' => gross_only($days),
         'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'] || is_co_host($r, $me), 'coHost' => cohost_info($root), 'coHost3' => cohost_info($root, 3),
-        'code' => $r['code'], 'kasse' => treasurer_of($root), 'invite' => array_column($days, 'invite', 'id')[$root],'state' => state_of($rd), 'round' => $rd, 'squad' => $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
+        'code' => $r['code'], 'kasse' => treasurer_of($root), 'invite' => array_column($days, 'invite', 'id')[$root],'state' => state_of($rd), 'round' => $rd, 'squad' => gross_only($days) ? array_map(fn($p) => array_merge($p, ['hi' => null]), $squad) : $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
 function admin_state(): array
@@ -1389,7 +1450,7 @@ function invite_state(array $root, ?array $p): array
     $rd = $r['rd'];
     $owner = $r['owner'] ? row('SELECT name FROM foremat_users WHERE id=?', [$r['owner']]) : null;
     $out = ['account' => who()['role'] ?? null, 'name' => $rd['name'], 'date' => $rd['date'], 'start' => start_of($rd), 'course' => $rd['course']['name'], 'country' => $rd['course']['country'], 'format' => format_name($rd), 'info' => format_info($rd),
-        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'pay' => $rd['pay'] ?? null, 'me' => null];
+        'organizer' => $owner['name'] ?? null, 'photo' => photo_of($r['owner']), 'state' => state_all($days), 'days' => day_list($days), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null, 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'pay' => $rd['pay'] ?? null, 'grossOnly' => gross_only($days), 'me' => null];
     if (!$p) return $out;
     $out['me'] = ['name' => $p['name'], 'locked' => time() >= details_deadline($root['id']), 'first' => $p['first'] ?: $p['last'], 'hi' => (float)$p['hi'], 'last' => $p['last'], 'checked' => (int)(row('SELECT v FROM foremat_meta WHERE k=?', ['checked:' . $root['id'] . ':' . $p['id']])['v'] ?? 0) ?: null, 'email' => $p['email'], 'gender' => $p['gender'], 'pending' => (bool)$p['pending'], 'transport' => transport_of($root['id'], (string)$p['id']), 'dog' => dog_of($root['id'], (string)$p['id']), 'paid' => isset(paid_ids($root['id'])[(string)$p['id']]), 'flight' => null, 'pushKey' => push_key(), 'host' => $p['email'] !== null && $p['email'] === host_mail($root['id'])];
     foreach ($days as $k => $x) {
@@ -1465,19 +1526,20 @@ function join_round(string $code, array $d): never
 {
     $r = invited($code);
     $mail = email($d['email'] ?? null);
-    $hi = hcpi($d['hi'] ?? null);
+    $gross = root_gross($r['id']);
+    $hi = hcpi_opt($d['hi'] ?? null, $gross) ?? 54.0; // ohne HCPI (nur Zählspiel): Platzhalter
     $extras = array_key_exists('extras', $d) ? choice($d['extras'] ?? '', ['', 'hund', 'cart', 'laeufer'], 'Sonstiges') : null; // Hund, Cart oder Läufer, schon bei der Anmeldung
     $try = throttle("join:{$r['id']}:$mail", 8, 900);
     $old = row('SELECT * FROM foremat_squad WHERE round_id=? AND email=?', [$r['id'], $mail]);
     if ($old && !$old['pending']) {
-        if (abs((float)$old['hi'] - $hi) > .01) fail(403, 'Diese E-Mail-Adresse ist schon angemeldet, aber mit einem anderen HCPI. Gib den HCPI von deiner Anmeldung ein oder frag den Organisator.');
+        if (!$gross && abs((float)$old['hi'] - (float)$hi) > .01) fail(403, 'Diese E-Mail-Adresse ist schon angemeldet, aber mit einem anderen HCPI. Gib den HCPI von deiner Anmeldung ein oder frag den Organisator.');
         forgive($try);
         out(['secret' => $old['secret']]);
     }
     if (state_all(days($r['id'])) === 'done') fail(409, 'Das Turnier ist beendet. Neue Anmeldungen nimmt nur noch der Organisator vor.');
     if ($mail === host_mail($r['id'])) fail(409, 'Mit dieser E-Mail-Adresse ist der Organisator registriert. Melde dich als Organisator an, dann kommst du automatisch in den Kader.');
     if (trim((string)(is_string($d['last'] ?? $d['name'] ?? null) ? $d['last'] ?? $d['name'] : '')) === '') fail(422, 'Du bist noch nicht angemeldet. Bitte gib auch Vorname und Nachname ein.');
-    $p = player_fields($d);
+    $p = player_fields($d, $gross);
     if (($d['consent'] ?? null) !== true) fail(422, 'Bitte stimme der Speicherung deiner Daten zu.');
     need_terms($d);
     throttle('join-ip:' . ip(), 60, 3600);
@@ -1494,6 +1556,7 @@ function join_round(string $code, array $d): never
         run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, hi=?, gender=?, email=?, terms=?, pending=0 WHERE id=?', [$p['name'], $p['first'], $p['last'], $p['hi'], $p['gender'], $mail, time(), $new['id']]);
         sync_days($r['id'], fn($rd) => sync_player($rd, $new['id'], $p));
     });
+    set_nohcp($r['id'], (string)$new['id'], $gross && hi_blank($d['hi'] ?? null));
     if ($extras !== null) store_transport($r['id'], (string)$new['id'], $extras);
     if ($extras === 'hund') store_dog($r['id'], (string)$new['id'], dog_text($d['dog'] ?? null));
     // Fall a): selbst angemeldet – die Bestätigung enthält gleich den Turniercode. Fall b) (vom Organisator angelegt) verschickt der Organisator selbst.
@@ -1551,11 +1614,12 @@ function update_self(string $code, array $d): never
             $first = text($d['first'] ?? null, 40, 'Vorname');
             $last = text($d['last'] ?? null, 40, 'Nachname');
             $gender = choice($d['gender'] ?? null, ['M', 'W'], 'Wertung');
-            $hi = hcpi($d['hi'] ?? null);
+            $hi = hcpi_opt($d['hi'] ?? null, root_gross($id)) ?? 54.0;
             $mail = $host ? $p['email'] : email($d['email'] ?? null);
             if ($mail !== $p['email'] && row('SELECT id FROM foremat_squad WHERE round_id=? AND email=? AND id<>?', [$id, $mail, $p['id']])) fail(409, 'Diese E-Mail-Adresse steht im Kader schon bei einem anderen Eintrag.');
             $name = trim("$first $last");
-            run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, gender=?, email=?, hi=?, pending=0 WHERE id=?', [$name, $first, $last, $gender, $mail, $hi, $p['id']]);
+            set_nohcp($id, $p['id'], root_gross($id) && hi_blank($d['hi'] ?? null));
+            run('UPDATE foremat_squad SET name=?, first_name=?, last_name=?, gender=?, email=?, hi=?, pending=0 WHERE id=?',[$name, $first, $last, $gender, $mail, $hi, $p['id']]);
             if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $gender, $mail]);
             sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['name' => $name, 'first' => $first, 'last' => $last, 'hi' => $hi, 'gender' => $gender]));
             put('foremat_meta', ['k' => 'checked:' . root_id($r) . ':' . $p['id']], ['v' => (string)time()]); // Angaben bestätigt
@@ -1566,7 +1630,8 @@ function update_self(string $code, array $d): never
             }
             return;
         }
-        $hi = hcpi($d['hi'] ?? null);
+        $hi = hcpi_opt($d['hi'] ?? null, root_gross($id)) ?? 54.0;
+        set_nohcp($id, $p['id'], root_gross($id) && hi_blank($d['hi'] ?? null));
         run('UPDATE foremat_squad SET hi=? WHERE id=?', [$hi, $p['id']]);
         if ($host) run('UPDATE foremat_users SET hi=?, gender=? WHERE email=?', [$hi, $p['gender'], $p['email']]);
         sync_days($id, fn($rd) => sync_player($rd, $p['id'], ['hi' => $hi]));
@@ -1608,7 +1673,7 @@ function live_state(string $id, ?string $flight, int $known = 0): array
     $c = $rd['course'];
     $days = days(root_id($r));
     $out = ['version' => $r['version'], 'code' => $r['code'], 'name' => $rd['name'], 'date' => $rd['date'], 'state' => state_of($rd), 'finished' => $rd['finished'], 'description' => $rd['description'] ?? '', 'docs' => public_docs($rd), 'logo' => $rd['logo'] ?? null, 'icon' => $rd['icon'] ?? null, 'theme' => $rd['theme'] ?? null,
-        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'cap' => !empty(FORMATS[$rd['format']]['blind']) ? $rd['maxScore'] : null, 'agreed' => isset(FORMATS[$rd['format']]['agreed']), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'single' => isset(FORMATS[$rd['format']]['classes']),
+        'format' => format_name($rd) . ($rd['scoring'] === 'match' ? ' (Lochspiel)' : ''), 'cap' => !empty(FORMATS[$rd['format']]['blind']) ? $rd['maxScore'] : null, 'agreed' => isset(FORMATS[$rd['format']]['agreed']), 'gross' => isset(FORMATS[$rd['format']]['gross']), 'points' => FORMATS[$rd['format']]['points'] ?? null, 'string' => isset(FORMATS[$rd['format']]['string']), 'combo' => isset(FORMATS[$rd['format']]['combo']) ? ($rd['combo'] ?? 'bbFirst') : null, 'single' => isset(FORMATS[$rd['format']]['classes']),
         'course' => ['name' => $c['name'], 'country' => $c['country'], 'unit' => $c['unit'], 'holes' => $c['holes']], 'played' => played_holes($rd),
         'start' => start_of($rd, $fi), 'flight' => $fi === null ? null : $fi + 1, 'units' => [], 'board' => null, 'host' => host_of($r['owner']), 'tiebreak' => $days[0]['rd']['tiebreak']];
     if ($m = manage_of($r)) $out['manage'] = $m;
@@ -1922,7 +1987,7 @@ function card_view(?array $c, array $who): array
 function card_complete(array $rd, array $units, array $scores, int $fi): bool
 {
     if (kind_of($rd) === 'match') {
-        $mine = array_filter(matches($rd, $units, $scores), fn($m) => $m['flight'] === $fi + 1);
+        $mine = array_filter(matches($rd, $units, $scores), fn($m) => $m['flight'] === $fi + 1 || ($m['flight2'] ?? 0) === $fi + 1);
         return $mine && !array_filter($mine, fn($m) => !$m['done']);
     }
     if (in_array(kind_of($rd), ['aggregate', 'duel'], true)) { // entschiedene Partien brauchen keine weiteren Löcher
@@ -2156,6 +2221,37 @@ function change_card(string $code, array $d): array
 }
 
 /* $correct: Organisator oder Admin korrigiert, auch nach dem Bestätigen oder nach Turnierende */
+/* Kombinierte Spielform: auf Scramble-Löchern zählt ein Ball je Team. Nur der erste Spieler des Teams darf eintragen,
+   sein Ergebnis wird für alle Teammitglieder übernommen. Auf Best-Ball-Löchern bleibt jeder Eintrag wie er ist. */
+function combo_items(array $rd, array $units, int $fi, array $list): array
+{
+    $mine = array_values(array_filter($units, fn($u) => $u['flight'] === $fi));
+    $team = $lead = $mates = [];
+    foreach ($mine as $u) {
+        $t = $u['team'] ?? 0;
+        $team[$u['id']] = $t;
+        $lead[$t] ??= $u['id'];
+        $mates[$t][] = $u['id'];
+    }
+    $out = [];
+    foreach ($list as $s) {
+        $id = $s['unit'] ?? null;
+        if (!is_string($id) || !isset($team[$id]) || !combo_scramble($rd, (int)($s['hole'] ?? -1))) {
+            $out[] = $s;
+            continue;
+        }
+        if ($lead[$team[$id]] !== $id) continue; // ein Eintrag je Team reicht
+        $out[] = $s;
+        foreach ($mates[$team[$id]] as $m) {
+            if ($m === $id) continue;
+            $c = array_merge($s, ['unit' => $m]);
+            unset($c['base']);
+            $out[] = $c;
+        }
+    }
+    return $out;
+}
+
 function save_scores(string $c, array $list, bool $correct = false): array
 {
     [$id, $flight] = resolve($c);
@@ -2173,6 +2269,7 @@ function save_scores(string $c, array $list, bool $correct = false): array
         if ($card && !$correct) fail(409, 'Das Ergebnis ist schon gespeichert. Zum Ändern bitte „Korrigieren“ wählen.');
         $allowed = array_column(array_filter($units, fn($u) => $u['flight'] === $fi), 'id');
         $played = played_holes($rd);
+        if (isset(FORMATS[$rd['format']]['combo'])) $list = combo_items($rd, $units, $fi, $list);
         foreach ($list as $s) {
             $strokes = isset($s['strokes']) ? number($s['strokes'], 0, FORMATS[$rd['format']]['points'] ?? 20, isset(FORMATS[$rd['format']]['points']) ? 'Punkte' : 'Schläge') : null;
             if ($card && $strokes === null) fail(422, 'Ein gespeichertes Ergebnis darf keine Lücken haben. Bitte einen Wert eintragen oder das Loch streichen.');

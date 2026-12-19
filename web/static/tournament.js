@@ -157,7 +157,7 @@ async function roundForm(pg, id, add = false, dup = false) {
   let allDays = false; // Bearbeiten: Vorgabenanteil auch für die anderen Turniertage übernehmen
   const F = me.formats, courseOf = d => list.find(c => c.id === d.course), fresh = !id || dup, edit = id && !add && !dup, multi = () => S.days.length > 1 || (old && (add || old.days.length > 1));
   const plus = date => { const d = new Date(date + 'T12:00'); d.setDate(d.getDate() + 1); return isNaN(d) ? '' : d.toISOString().slice(0, 10); };
-  const fromRound = r => ({ date: r.date, country: r.course.country, course: r.course.id, format: r.format, choice: r.variant || r.format, formatName: r.formatName, formatInfo: r.formatInfo, scoring: r.scoring, teamSize: r.teamSize, allowance: r.allowance, holes: r.holes, counts: r.counts, strike: r.strike, time: r.time || '', gap: r.gap ?? 10, startTee: r.startTee || 1 });
+  const fromRound = r => ({ date: r.date, country: r.course.country, course: r.course.id, format: r.format, choice: r.variant || r.format, formatName: r.formatName, formatInfo: r.formatInfo, scoring: r.scoring, teamSize: r.teamSize, allowance: r.allowance, holes: r.holes, combo: r.combo, counts: r.counts, strike: r.strike, time: r.time || '', gap: r.gap ?? 10, startTee: r.startTee || 1 });
   if (old) {
     S = { name: old.round.name, logo: dup ? null : old.round.logo, netClasses: !!old.round.netClasses, einzel: !!old.round.einzel, netJoint: old.round.netJoint ?? !!old.round.netClasses, netCount: old.round.netCount || 3, teamCup: old.round.teamCup || 0, flightCup: !!old.round.flightCup, teamScore: old.round.teamScore || 'avg', teamColors: old.round.teamColors || ['blau', 'rot', 'gruen'], netLimits: old.round.netLimits?.map(v => (v < 0 ? '+' : '') + Math.abs(v).toFixed(1).replace('.', ',')) || null, grossJoint: !!old.round.grossJoint, noDouble: !!old.round.noDouble, tiebreak: old.round.tiebreak || '', days: dup ? dayRounds.map(x => ({ ...fromRound(x.round), date: '' })) : [fromRound(old.round)] };
     if (add) S.days[0].date = plus(old.days.at(-1).date);
@@ -193,7 +193,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     d.allowance = !id ? 100 : e.custom ? e.allowance : f.sizes ? f.sizes[d.teamSize] : f.allowance; // neues Turnier: immer 100 %, Änderung von Hand möglich
     d.counts = kind(d) === 'single';
   };
-  const kind = d => d.scoring === 'match' ? 'match' : d.scoring === 'holes' ? 'aggregate' : F[d.format].kind, canCount = d => ['single', 'pair', 'oneball'].includes(kind(d));
+  const kind = d => d.scoring === 'match' || F[d.format].lochspiel ? 'match' : d.scoring === 'holes' ? 'aggregate' : F[d.format].kind, canCount = d => ['single', 'pair', 'oneball'].includes(kind(d));
   const have = COUNTRIES.filter(k => list.some(c => c.country === k));
 
   function dayFields(d, i) {
@@ -205,6 +205,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     <label>Land<select data-change="country" data-i="${i}">${have.length ? `<optgroup label="Mit Golfplätzen">${have.map(k => opt(k, country(k), d.country)).join('')}</optgroup>` : ''}<optgroup label="Weitere Länder">${COUNTRIES.filter(k => !have.includes(k)).map(k => opt(k, country(k), d.country)).join('')}</optgroup></select></label>
     <label>Golfplatz<select data-change="course" data-i="${i}"${here.length ? '' : ' disabled'}>${(() => { const regs = byRegion(here); return regs.length === 1 && !regs[0][0] ? here.map(c => opt(c.id, c.name, d.course)).join('') : regs.map(([r, cs]) => `<optgroup label="${esc(r || 'Ohne Region')}">${cs.map(c => opt(c.id, c.name, d.course)).join('')}</optgroup>`).join(''); })() || '<option>Noch kein Platz</option>'}</select></label>
     ${c?.holes.length === 18 ? `<label>Löcher<select data-change="holes" data-i="${i}">${opt('all', '1 bis 18', d.holes)}${opt('front', '1 bis 9', d.holes)}${opt('back', '10 bis 18', d.holes)}</select></label>` : ''}
+    ${(e.base || e.key) === 'combo' && c?.holes.length === 18 ? `<label>Reihenfolge<select data-change="combo" data-i="${i}">${opt('bbFirst', 'Best Ball zuerst (Loch 1 bis 9), dann Scramble', d.combo || 'bbFirst')}${opt('scrFirst', 'Scramble zuerst (Loch 1 bis 9), dann Best Ball', d.combo || 'bbFirst')}</select></label>` : ''}
     <label>Kategorie<select data-change="cat" data-i="${i}">${Object.entries(CATS).filter(([k]) => shown(d).some(x => x.cat === k)).map(([k, t]) => opt(k, t, e.cat)).join('')}</select></label>
     <label>Spielform<select data-change="format" data-i="${i}">${shown(d).filter(x => x.cat === e.cat).map(x => opt(x.key, x.name, d.choice)).join('')}</select></label>
     ${f.sizes && !e.teamSize && Object.keys(f.sizes).length > 1 ? `<label>Teamgröße<select data-change="size" data-i="${i}">${Object.keys(f.sizes).map(k => opt(k, `${k}er-Team${+k >= 3 ? ' (Flight)' : ''}`, d.teamSize)).join('')}</select></label>` : ''}
@@ -248,7 +249,7 @@ async function roundForm(pg, id, add = false, dup = false) {
   // Teamwertung: alle Teilnehmer in 2 oder 3 Teams, benannt nach ihrer Farbe
   const TEAMCOL = [['blau', 'Blau'], ['rot', 'Rot'], ['gruen', 'Grün'], ['gelb', 'Gelb'], ['orange', 'Orange'], ['lila', 'Lila'], ['schwarz', 'Schwarz'], ['weiss', 'Weiß'], ['tuerkis', 'Türkis'], ['pink', 'Pink']];
   // Flight gegen Flight: nur sinnvoll, wenn mindestens ein Tag eine Team- oder Zweierform ohne Lochspiel hat
-  const flightOk = () => S.days.some(d => entryOf(d).cat === 'team' && !['match', 'fun', 'skins'].includes(F[d.format].kind) && d.scoring !== 'match' && !(d.scoring === 'holes' && d.teamSize >= 3));
+  const flightOk = () => S.days.some(d => entryOf(d).cat === 'team' && !['match', 'fun', 'skins'].includes(F[d.format].kind) && d.scoring !== 'match' && !F[d.format].lochspiel && !(d.scoring === 'holes' && d.teamSize >= 3));
   const cupBox = () => `<h3 style="margin-top:20px">Teamwertung</h3><div class="grid small"><label>Teams<select data-change="teamCup">${opt(0, 'keine Teamwertung', S.flightCup ? 'f' : S.teamCup)}${opt(2, '2 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${opt(3, '3 Teams aus allen Teilnehmern', S.flightCup ? 'f' : S.teamCup)}${flightOk() || S.flightCup ? opt('f', 'Flight gegen Flight: jeder Flight ist ein Team', S.flightCup ? 'f' : S.teamCup) : ''}</select></label>
     ${S.flightCup ? `<label>Ergebnis eines Flights<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>` : ''}
     ${S.teamCup ? `<label>Ergebnis eines Teams<select data-change="teamScore">${opt('avg', 'Durchschnitt (Standard)', S.teamScore)}${opt('sum', 'Summe aller Ergebnisse', S.teamScore)}${opt('drop', 'Summe ohne schlechtestes Ergebnis', S.teamScore)}</select></label>
@@ -293,6 +294,7 @@ async function roundForm(pg, id, add = false, dup = false) {
     country: on((d, v) => { d.country = v; d.course = list.find(c => c.country === v)?.id || ''; }),
     course: on((d, v) => { d.course = v; }),
     holes: on((d, v) => { d.holes = v; }),
+    combo: on((d, v) => { d.combo = v; }),
     format: on((d, v) => { const e = L.find(x => x.key === v); if (e) { apply(d, e); if (S.einzel && e.base !== 'both') S.einzel = false; } }),
     cat: on((d, v) => { const e = L.find(x => x.cat === v && !x.off); if (e) apply(d, e); }),
     size: on((d, v) => { d.teamSize = +v; d.allowance = !id ? 100 : F[d.format].sizes[v]; }),
@@ -302,9 +304,10 @@ async function roundForm(pg, id, add = false, dup = false) {
       const days = S.days.map((d, i) => {
         const c = courseOf(d);
         if (!c) throw new Error(`Bitte einen Golfplatz wählen${S.days.length > 1 ? ` (Tag ${i + 1})` : ''}.`);
-        return { date: d.date, course: d.course, format: d.choice || d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', counts: !!d.counts, strike: !!d.strike, time: d.time, gap: +d.gap, startTee: +d.startTee };
+        return { date: d.date, course: d.course, format: d.choice || d.format, scoring: d.scoring, teamSize: d.teamSize, allowance: num(d.allowance), holes: c.holes.length === 18 ? d.holes : 'all', combo: d.combo || 'bbFirst', counts: !!d.counts, strike: !!d.strike, time: d.time, gap: +d.gap, startTee: +d.startTee };
       });
-      if (asHost && S.plays && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
+      const grossAll = S.days.every(x => { const e = L.find(y => y.key === (x.choice || x.format)); return !!e && !!F[e.base || e.key]?.gross; }); // reine Zählspiele brauchen keinen HCPI
+      if (asHost && S.plays && !grossAll && (num(S.hi) === null || !S.gender)) throw new Error('Bitte gib deinen HCPI und deine Wertung ein.');
       const rid = (await (fresh ? post('rounds', { ...(asHost ? { me: S.plays ? { hi: num(S.hi), gender: S.gender } : { plays: false } } : {}), name, description: S.description ?? '', pay: payBody(S), loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, days }) : add ? post(`rounds/${id}/day`, days[0]) : api('rounds/' + id, { method: 'PUT', body: { name, description: S.description ?? '', pay: payBody(S), loginCode: S.loginCode || undefined, netClasses: S.netClasses, netJoint: S.netJoint, netCount: S.netCount, netLimits: netLimits(), teamCup: S.teamCup, flightCup: S.flightCup, einzel: !!S.einzel, teamScore: S.teamScore, teamColors: S.teamColors.slice(0, S.teamCup), grossJoint: S.grossJoint, noDouble: S.noDouble, tiebreak: S.tiebreak, ...days[0], allDays: !!(edit && allDays) } }))).id;
       if (dup && old.squad) for (const p of old.squad.filter(p => !p.host)) await post(`rounds/${rid}/squad`, { first: p.first, last: p.last, hi: p.pending ? '' : p.hi, gender: p.gender || 'M', email: p.email || undefined }).catch(e => toast(`${p.first} ${p.last}: ${e.message}`));
       for (const k of Object.keys(docPick)) await post(`rounds/${rid}/doc`, { kind: k, name: docPick[k]?.name, pdf: docPick[k]?.pdf ?? null }).catch(e => toast(`Dokument nicht gespeichert: ${e.message}`));
@@ -387,8 +390,8 @@ async function roundView(pg, id) {
     const vars = { name: p.first || p.last || p.name, turnier: d.round.name, datum: (d.round.date || '').split('-').reverse().join('.'), ort: d.round.course.name, link: personalLink(d.invite, p.id), orga: me.role === 'org' ? (me.profile?.first || me.name) : 'Dein Organisator', login, email: p.email || '', web: baseUrl().replace(/\/$/, '') };
     return tplText(kind).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   };
-  // Hundename hinter dem Namen: „Name (Bello) spielt mit“
-  const dogTag = p => p.dog && p.transport === 'hund' ? ` <span class="mute">(${esc(p.dog)}) spielt mit</span>` : '';
+  // Hundename hinter dem Namen: „Name (Bello spielt mit)“
+  const dogTag = p => p.dog && p.transport === 'hund' ? ` <span class="mute">(🐕 ${esc(p.dog)} spielt mit)</span>` : '';
   // Kassen-Link: nur bei Turnieren mit Startgeld. Der Kassenwart braucht kein Konto, nur den Link.
   const kasseBlock = () => {
     if (!d.kasse) return '<div class="card"><h3>Kassen-Link</h3><p>Gib deinem Kassenwart einen Link, mit dem er ohne Anmeldung die Zahlungen markieren kann.</p><button class="sec" data-act="kasseOn" data-wait>Kassen-Link erstellen</button></div>';
@@ -713,7 +716,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const mine = () => `<div class="row between"><h2>Hallo ${esc(d.me.first)}, du bist dabei</h2>${d.state === 'live' ? liveButton(d.code) : ''}</div>
     ${d.days.length > 1 ? plan() : d.me.flight ? `<p>${startText(d.me.start) ? `<strong class="big">Dein Start: ${startText(d.me.start)}</strong><br>` : ''}Du spielst in <strong>Flight ${d.me.flight}</strong> mit: ${esc(d.me.mates.join(' / ') || 'noch niemandem')}.</p>` : `<p>${d.state === 'draft' ? 'Der Organisator teilt dich noch einem Flight zu.' : 'Du bist keinem Flight zugeteilt. Bitte wende dich an den Organisator.'}</p>`}
     ${d.state === 'draft' ? `<p>Sobald das Turnier gestartet ist, kannst du hier Scores eintragen. Lass die Seite offen oder öffne den Link später noch einmal.</p>
-      ${d.state === 'draft' ? '' : `<form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI<input name="hi" value="${hcp(d.me.hi)}" required></label><button class="sec">Speichern</button></form>${d.me.host ? '' : '<button class="del" data-act="leave">Vom Turnier abmelden</button>'}`}`
+      ${d.state === 'draft' ? '' : `<form data-submit="hi" class="card narrow"><h3>HCPI aktualisieren</h3><label>Aktueller HCPI${d.grossOnly ? ' (freiwillig)' : ''}<input name="hi" value="${hcp(d.me.hi)}" ${d.grossOnly ? '' : 'required'}></label><button class="sec">Speichern</button></form>${d.me.host ? '' : '<button class="del" data-act="leave">Vom Turnier abmelden</button>'}`}`
     : `${d.me.card?.canConfirm && d.state === 'live' ? `<div class="result"><h3>Bitte Ergebnis bestätigen</h3><p>${esc(d.me.card.by)} hat das Ergebnis von Flight ${d.me.flight} gespeichert.</p><a class="btn good" href="#/f/${d.me.scorer}">Prüfen und bestätigen</a></div>` : d.me.card?.state === 'confirmed' ? `<div class="result ok"><h3><span class="okmark">✓</span> Ergebnis bestätigt</h3></div>` : ''}<div class="row">${d.me.scorer && d.state === 'live' && d.days.length === 1 ? `<a class="btn" href="#/f/${d.me.scorer}">Scores eintragen</a>` : ''}<a class="btn sec" href="#/live/${d.code}">${d.days.length > 1 ? 'Tageswertung' : 'Rangliste'}</a>${d.days.length > 1 ? `<a class="btn sec" href="#/gesamt/${d.code}">Gesamtwertung</a>` : ''}</div>`}`;
   // Benachrichtigungen: on, off, denied (im Gerät gesperrt), install (iPhone: erst auf den Home-Bildschirm legen) oder '' (geht hier nicht)
   const P = 'push:' + code;
@@ -743,7 +746,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
   const info = () => d.description || Object.keys(d.docs || {}).length ? `<div class="card sand">${d.description ? `${descLong(d.description)}` : ''}${Object.keys(d.docs || {}).length ? `<p class="docs">${Object.values(d.docs).map(x => `<a class="btn sec" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)} öffnen (PDF)</a>`).join('')}</p>` : ''}</div>` : '';
   // Persönlicher Link (aus der Kaderliste): nur die Anmeldung mit E-Mail und Turniercode, sonst die normale Anmeldung
   const personalOnly = () => location.hash.split('/')[3] !== undefined && !d.me;
-  const joinBlock = () => `<form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required></label>
+  const joinBlock = () => `<form data-submit="join" class="card narrow"><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" required></label><label>Aktueller HCPI${d.grossOnly ? ' (freiwillig, nur für Zählspiele ohne Vorgabe)' : ''}<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" ${d.grossOnly ? '' : 'required'}></label>
     ${d.state !== 'done' ? `<label>Nachname<input name="last" autocomplete="family-name" maxlength="40"></label><label>Vorname<input name="first" autocomplete="given-name" maxlength="40"></label><label>Wertung<select name="gender">${opt('M', 'Herren')}${opt('W', 'Damen')}</select></label><label>Sonstiges<select name="extras">${extrasOpts('')}</select></label><label>Name des Hundes (nur bei Hund)<input name="dog" maxlength="30" autocomplete="off" placeholder="z. B. Bello"></label>
     <label class="check"><input name="consent" type="checkbox"><span>Ich bin einverstanden, dass Name, E-Mail-Adresse und HCPI für dieses Turnier gespeichert werden. Die E-Mail-Adresse sehen nur Organisator und Admin. Name, Vorgabe und Ergebnis sehen alle, die den Link zur Rangliste haben.${privacy()}</span></label>${termsField()}` : ''}<button>Anmelden</button></form>`;
   // Nach dem Login: hinterlegte Angaben prüfen, fehlende Angaben ergänzen und speichern (nur vor dem Start)
@@ -757,7 +760,7 @@ async function invitation(pg, code, part) { // part 'push': gleich zu den Benach
     return `<h2>Angaben prüfen</h2><form data-submit="details" class="card sand" style="margin-top:20px">${ok}<p>Sind deine Angaben aktuell? Wenn nicht, korrigiere oder ergänze sie. Änderbar bis 24 Uhr am Tag vor dem Turnierbeginn. Für den Start braucht das Turnier vollständige Angaben.${miss ? ' <strong>Bitte ergänze die markierten Felder.</strong>' : ''}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px"><div><label>E-Mail-Adresse<input name="email" type="email" autocomplete="email" value="${esc(pm.email || '')}"${pm.host ? ' readonly' : ' required'}></label>
       <label>Nachname<input name="last" autocomplete="family-name" maxlength="40" required value="${esc(pm.last || '')}"></label>
-      <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label></div><div><label>${mark('hi')}Aktueller HCPI<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" required value="${pm.pending ? '' : hcp(pm.hi)}"></label>
+      <label>Vorname<input name="first" autocomplete="given-name" maxlength="40" required value="${esc(pm.first || '')}"></label></div><div><label>${d.grossOnly ? '' : mark('hi')}Aktueller HCPI${d.grossOnly ? ' (freiwillig)' : ''}<input name="hi" placeholder="z. B. 18,4 oder +1,4" autocomplete="off" ${d.grossOnly ? '' : 'required'} value="${pm.pending ? '' : hcp(pm.hi)}"></label>
       <label>${mark('gender')}Wertung<select name="gender">${opt('M', 'Herren', pm.gender)}${opt('W', 'Damen', pm.gender)}</select></label><label>Sonstiges<select name="extras">${extrasOpts(pm.transport)}</select></label><label>Name des Hundes (nur bei Hund)<input name="dog" maxlength="30" autocomplete="off" value="${esc(pm.dog || '')}" placeholder="z. B. Bello"></label></div></div>
       <button>Angaben speichern</button></form>`;
   };

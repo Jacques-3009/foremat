@@ -43,6 +43,14 @@ const FORMATS = [
         'info' => 'Klassischer Vierer: Zwei Spieler schlagen abwechselnd, auch beim Abschlag. Ein Ball, zwei Spieler, viel Vertrauen.'],
     'scramble' => ['name' => 'Scramble', 'kind' => 'oneball', 'allowance' => 100, 'scoring' => ['stableford', 'stroke'], 'team' => [2, 4], 'sizes' => [2 => 100, 4 => 100],
         'info' => 'Texas Scramble im 2er- oder 4er-Team: Alle schlagen ab, der beste Ball wird ausgewählt. Von dort spielen alle weiter, bis der Ball im Loch ist.'],
+    // Sonderwertungen über 9 Löcher (Lochauswahl „Front“ oder „Back“ am Tag): nur Brutto Schläge, ohne Vorgabe
+    'bestball9' => ['name' => '9-Loch Best Ball', 'kind' => 'pair', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 4 => 0], 'lochspiel' => true,
+        'info' => 'Neun Löcher ohne Vorgabe, nur Brutto Schläge, als Lochspiel. Jeder spielt seinen Ball, pro Loch zählt der beste Ball des Teams. Das Team mit dem niedrigeren Ergebnis gewinnt das Loch (1UP, AS, 1DOWN …). Zwei gegen zwei oder ein 4er-Flight gegen einen anderen 4er-Flight.'],
+    'scramble9' => ['name' => '9-Loch Scramble', 'kind' => 'oneball', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 4 => 0], 'lochspiel' => true,
+        'info' => 'Neun Löcher ohne Vorgabe, nur Brutto Schläge im Scramble, als Lochspiel: Alle schlagen ab, der beste Ball wird gewählt. Das Team mit dem niedrigeren Ergebnis gewinnt das Loch (1UP, AS, 1DOWN …). Zwei gegen zwei oder ein 4er-Flight gegen einen anderen 4er-Flight.'],
+    // Kombiniert über 18 Löcher: eine Hälfte Best Ball, die andere Scramble (Reihenfolge am Tag: combo). Nur Brutto Schläge, ohne Vorgabe.
+    'combo' => ['name' => 'Best Ball und Scramble (18 Loch)', 'kind' => 'pair', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 4 => 0], 'combo' => true, 'lochspiel' => true,
+        'info' => 'Eine Runde über 18 Löcher ohne Vorgabe, nur Brutto Schläge, als Lochspiel. Eine Hälfte spielt jeder seinen Ball und zählt den besten Ball des Teams, die andere Hälfte wird als Scramble gespielt: ein Ball je Team. Das Team mit dem niedrigeren Ergebnis gewinnt das Loch (1UP, AS, 1DOWN …). Die Reihenfolge stellt der Organisator am Tag ein (Best Ball zuerst oder Scramble zuerst).'],
     // Matchplay Eins gegen Eins ohne WHS-Vorgabe: das Loch gewinnt, wer weniger Schläge braucht. Mit Vorgabe: vereinbarte Schläge auf den schwersten Löchern (flight['give'])
     'matchplay' => ['name' => 'Matchplay', 'kind' => 'match', 'cat' => 'single', 'allowance' => 0, 'gross' => true, 'pairs' => true,
         'info' => 'Eins gegen Eins im Lochspiel, gezählt werden die Schläge. Das Loch gewinnt, wer weniger Schläge braucht, bei gleicher Zahl ist es geteilt. Im Flight spielen der erste gegen den zweiten und der dritte gegen den vierten Spieler.'],
@@ -123,6 +131,7 @@ function shots_per_hole(int $ph, array $sis): array
 function kind_of(array $rd): string
 {
     $f = FORMATS[$rd['format']];
+    if (!empty($f['lochspiel'])) return 'match'; // Best Ball/Scramble-Sonderformate sind immer ein Lochspiel
     // Lochpunkte: bei 2er-Teams zwei gegen zwei im Flight (aggregate), ab 3er-Teams Flight gegen Flight (duel)
     if (is_array($f['scoring'] ?? null) && $rd['scoring'] === 'holes') return ($rd['teamSize'] ?? 0) >= 3 ? 'duel' : 'aggregate';
     return is_array($f['scoring'] ?? null) && $rd['scoring'] === 'match' ? 'match' : $f['kind'];
@@ -134,6 +143,13 @@ function played_holes(array $rd): array
     if ($n === 18 && $rd['holes'] === 'front') return range(0, 8);
     if ($n === 18 && $rd['holes'] === 'back') return range(9, 17);
     return range(0, $n - 1);
+}
+
+/* Kombinierte Spielform: true, wenn Loch $h (0 bis 17) als Scramble gespielt wird. combo = 'bbFirst' (Loch 1 bis 9 Best Ball) oder 'scrFirst'. */
+function combo_scramble(array $rd, int $h): bool
+{
+    if (empty(FORMATS[$rd['format']]['combo'])) return false;
+    return ($rd['combo'] ?? 'bbFirst') === 'bbFirst' ? $h >= 9 : $h < 9;
 }
 
 /* Start eines Flights: Tee Time (null = keine) und Tee 1 oder 10. Ohne eigene Angabe am Flight gilt die Startzeit des Tages plus Abstand je Flight.
@@ -218,6 +234,13 @@ function build_units(array $rd): array
 function match_groups(array $rd, array $units): array
 {
     $out = [];
+    if (!empty(FORMATS[$rd['format']]['lochspiel']) && ($rd['teamSize'] ?? 0) >= 3) { // ab 4er-Teams ist der Flight das Team: jeder Flight gegen jeden anderen
+        $fl = [];
+        foreach ($units as $u) $fl[$u['flight']][] = $u;
+        $fl = array_values($fl);
+        foreach ($fl as $i => $x) foreach (array_slice($fl, $i + 1) as $y) $out[] = [$x, $y];
+        return $out;
+    }
     foreach (array_keys($rd['flights']) as $fi) {
         $us = array_values(array_filter($units, fn($u) => $u['flight'] === $fi));
         if (isset(FORMATS[$rd['format']]['pairs'])) {
@@ -412,18 +435,22 @@ function matches(array $rd, array $units, array $scores): array
         $diff = $thru = 0;
         $final = null;
         $first = array_search(start_of($rd, $a[0]['flight'])['tee'] - 1, $played, true); // gezählt wird in gespielter Reihenfolge
+        $counted = []; // Scorekarte: gewertete Löcher mit den Einzelschlägen
         foreach (array_slice($played, $first, null, true) + $played as $i => $h) {
             $best = [];
-            foreach ([$a, $b] as $side) {
+            $cells = [[], []];
+            foreach ([$a, $b] as $si => $side) {
                 $vals = [];
                 foreach ($side as $u) {
                     $s = $scores[$u['id']][$h] ?? null;
                     if ($s === null) continue 3;
+                    $cells[$si][] = ['name' => $u['name'], 'v' => $s];
                     if ($s) $vals[] = $s - $u['shots'][$i];
                 }
                 $best[] = $vals ? min($vals) : 99;
             }
             $thru++;
+            $counted[] = ['h' => $h + 1, 'par' => $rd['course']['holes'][$h]['par'] ?? null, 'mode' => combo_scramble($rd, $h) ? 'scr' : null, 'cells' => $cells, 'best' => $best];
             $diff += $best[1] <=> $best[0];
             $left = $n - $thru;
             if (abs($diff) > $left) {
@@ -432,9 +459,23 @@ function matches(array $rd, array $units, array $scores): array
             }
         }
         if ($final === null && $thru === $n) $final = 'AS';
+        // Stand nach jedem gewerteten Loch für die Scorekarte
+        $run = 0;
+        foreach ($counted as $k => &$c) {
+            $run += $c['best'][1] <=> $c['best'][0];
+            $c['diff'] = $run;
+            $c['status'] = match_standing($run, $k + 1);
+            $c['win'] = $c['best'][1] <=> $c['best'][0]; // 1: Seite a gewinnt das Loch, -1: Seite b, 0: geteilt
+            $c['best'] = array_map(fn($x) => $x === 99 ? null : $x, $c['best']);
+        }
+        unset($c);
         $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru,
             'flight' => $a[0]['flight'] + 1, 'leader' => $diff <=> 0,
-            'status' => $final ?? match_standing($diff, $thru), 'done' => $final !== null];
+            'status' => $final ?? match_standing($diff, $thru), 'done' => $final !== null, 'diff' => $diff,
+            'card' => $counted,
+            'names' => [array_column($a, 'name'), array_column($b, 'name')],
+            'ids' => [array_merge(...array_column($a, 'ids')), array_merge(...array_column($b, 'ids'))]]
+            + ($b[0]['flight'] !== $a[0]['flight'] ? ['flight2' => $b[0]['flight'] + 1] : []); // Flight gegen Flight
     }
     return $out;
 }
@@ -752,6 +793,10 @@ function board(array $rd, array $units, array $scores, array $stats = []): array
     $kind = kind_of($rd);
     if ($kind === 'fun') return fun_board($rd, $units, $scores);
     if ($kind === 'aggregate' || $kind === 'duel') return ['type' => 'match', 'holes' => $kind === 'duel' ? 'duel' : (FORMATS[$rd['format']]['kind'] === 'aggregate' ? 2 : 1), 'matches' => $m = aggregate($rd, $units, $scores), 'teams' => hole_table($m)];
+    if ($kind === 'match' && !empty(FORMATS[$rd['format']]['lochspiel'])) {
+        $m = matches($rd, $units, $scores);
+        return ['type' => 'match', 'holes' => ($rd['teamSize'] ?? 0) >= 3 ? 'duel' : 1, 'matches' => $m, 'teams' => hole_table($m)];
+    }
     if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';

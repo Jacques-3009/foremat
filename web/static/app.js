@@ -153,7 +153,7 @@ const HOLESNOTE = n => `Lochspiel: Wer ein Loch gewinnt, geht 1UP, AS heißt all
 const SIDECOLORS = ['blau', 'rot', 'gruen', 'orange', 'lila', 'tuerkis', 'pink', 'schwarz'];
 // Hilfe im Flight je Kader-Eintrag: Symbol vor dem Namen
 const TRANSPORT = { hund: ['🐕', 'Hund im Flight'], cart: ['🛺', 'Cart'], laeufer: ['🚶', 'Läufer'] };
-const tIcon = p => TRANSPORT[p.transport] ? TRANSPORT[p.transport][0] + ' ' : '';
+const tIcon = p => p.transport !== 'hund' && TRANSPORT[p.transport] ? TRANSPORT[p.transport][0] + ' ' : ''; // Hund steht schon als "(🐕 Name spielt mit)" hinter dem Namen
 const flightColor = nr => SIDECOLORS[(nr - 1) % SIDECOLORS.length];
 const sideColors = m => m.flight2 ? [flightColor(m.flight), flightColor(m.flight2)] : m.colors || ['blau', 'rot'];
 const sideDot = color => `<span class="sdot sd-${esc(color)}"></span>`;
@@ -168,6 +168,25 @@ const holeTable = (b, names, title = 'Rangliste aller Teams') => {
   return `<h2>${title}</h2><p class="mute">${HOLESNOTE(b.holes)}</p><table class="rank"><tr><th>Pl.</th><th>Team</th><th class="n">Löcher</th><th class="n">${many ? 'Punkte' : 'Stand'}</th></tr>
   ${b.teams.map(r => `<tr><td>${place(r)}</td><td class="sdcell sd-${esc(color(r))}">${sideDot(color(r))}<strong>${esc(r.name)}</strong><br><small class="mute">Flight ${r.flight}${r.against ? `, gegen ${esc(r.against)}` : ''}</small>${many ? `<br><small>${r.matches.map(m => `gegen ${sideDot(flightColor(m.flight))}Flight ${m.flight}: ${result(m, color(r))}`).join(', ')}</small>` : ''}</td><td class="n">${r.thru || '–'}</td><td class="n big">${!r.thru ? '–' : many ? half(r.points) : result(r.matches[0], color(r))}</td></tr>`).join('')}</table>`;
 };
+// Scorekarte je Partie: jedes gewertete Loch mit den Schlägen jedes Spielers, der Bestwert je Seite und der Stand danach (Lochspiel mit Best Ball/Scramble)
+const matchCard = m => {
+  if (!m.card?.length) return '';
+  const [x, y] = sideColors(m), names = m.names || [[m.a], [m.b]];
+  const head = (n, c, label) => `<th colspan="${n}" class="sd-${esc(c)}">${esc(label)}</th>`;
+  const colHead = (list, c) => list.map(n => `<th class="sd-${esc(c)}">${esc(n)}</th>`).join('');
+  const cell = (v, best) => `<td class="n${best ? ' best' : ''}">${v === null || v === undefined ? '–' : v}</td>`;
+  const rows = m.card.map((r, k) => {
+    const last = k === m.card.length - 1 && m.done ? m.status : r.status;
+    const won = r.win > 0 ? x : r.win < 0 ? y : '';
+    const cells = [0, 1].map(s => names[s].map((_, j) => {
+      const c = r.cells[s][j] || {};
+      return cell(c.v ?? null, r.best[s] !== null && c.v === r.best[s]);
+    }).join('')).join('');
+    return `<tr><td>${r.h}</td><td class="n">${r.par ?? '–'}${r.mode === 'scr' ? ' <small class="mute">Scr.</small>' : ''}</td>${cells}<td class="n"><strong class="${won ? `sd-${esc(won)}` : 'as'}">${esc(last)}</strong></td></tr>`;
+  }).join('');
+  return `<h3>Scorekarte Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}</h3><p class="mute">${esc(m.a)} gegen ${esc(m.b)}. Fett ist der beste Ball der Seite je Loch.</p><div class="scroll"><table class="rank card-table"><tr><th rowspan="2">Loch</th><th rowspan="2" class="n">Par</th>${head(names[0].length, x, m.a)}${head(names[1].length, y, m.b)}<th rowspan="2" class="n">Stand</th></tr><tr>${colHead(names[0], x)}${colHead(names[1], y)}</tr>${rows}</table></div>`;
+};
+const matchCards = b => { const withCard = (b.teams && b.matches || []).filter(m => m.card?.length); return withCard.length ? `<h2>Scorekarten</h2>${withCard.map(matchCard).join('')}` : ''; };
 const holeTotal = (h, names, title = 'Lochspiel gesamt') => !h?.rows.length ? '' : `<h2>${title}</h2><p class="mute">Jeder Spieler bekommt die Ergebnisse seines Teams. Eine gewonnene Partie bringt 1 Punkt, eine geteilte ½${h.days.length > 1 ? ', die Tage werden addiert' : ''}.</p><table class="rank"><tr><th>Pl.</th><th>Name</th>${h.days.map(n => `<th class="n">${h.days.length > 1 ? `Tag ${n}` : 'Stand'}</th>`).join('')}<th class="n">Punkte</th></tr>
   ${h.rows.map(r => `<tr><td>${place(r)}</td><td><strong>${esc(r.name)}</strong> ${tags(r, names)}</td>${h.days.map(n => `<td class="n">${r.days[n] ? r.days[n].map(m => result(m)).join(', ') : '–'}</td>`).join('')}<td class="n big">${r.thru ? half(r.sort) : '–'}</td></tr>`).join('')}</table>`;
 // Flight gegen Flight (flight_board() in lib/rounds.php): jeder Flight ist ein Team, alle Flights gegeneinander

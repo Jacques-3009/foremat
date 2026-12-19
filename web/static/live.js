@@ -63,16 +63,20 @@ function live(code, pg, mode, gate = false) { // gate: Spielerlink auf den Fligh
   }
 
   // übernimmt den Par-Vorschlag für alle, bei denen an diesem Loch noch nichts steht
-  const fill = h => { if (!locked()) st.units.filter(u => val(u, h) === null).forEach(u => set(u, h, st.points ? 0 : st.course.holes[h].par, true)); };
-  const touched = h => st.units.some(u => val(u, h) !== null);
-  const full = h => st.units.length && st.units.every(u => val(u, h) !== null);
+  // Kombinierte Spielform: auf Scramble-Löchern trägt je Team nur der erste Spieler ein, das Ergebnis gilt für alle im Team
+  const scr = h => !!st.combo && (st.combo === 'bbFirst' ? h >= 9 : h < 9);
+  const active = h => st.units.filter(u => !scr(h) || st.units.findIndex(v => v.flight === u.flight && v.team === u.team) === st.units.indexOf(u));
+  const teamName = u => st.units.filter(v => v.flight === u.flight && v.team === u.team).map(v => v.name).join(' / ');
+  const fill = h => { if (!locked()) active(h).filter(u => val(u, h) === null).forEach(u => set(u, h, st.points ? 0 : st.course.holes[h].par, true)); };
+  const touched = h => active(h).some(u => val(u, h) !== null);
+  const full = h => active(h).length && active(h).every(u => val(u, h) !== null);
   const thru = t => t === st.played.length ? 'fertig' : t || '–';
 
   function board() {
     const b = st.board;
     if (b.type === 'match') return cupBoard(st.cup, st.finished, st.days ? `Teamwertung Tag ${st.nr}` : 'Teamwertung') + holeTable(b, st.cupNames) + (b.holes ? '<h2>Flights</h2>' : '') + b.matches.map(m => `<div class="card vs">
       <div class="side sd-${esc(sideColors(m)[0])}${m.leader > 0 ? ' lead' : ''}">${esc(m.a)}</div>${matchBadge(m)}<div class="side b sd-${esc(sideColors(m)[1])}${m.leader < 0 ? ' lead' : ''}">${esc(m.b)}</div>
-      <small class="mute">Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}, ${st.cards?.[m.flight - 1] === 'confirmed' && (!m.flight2 || st.cards[m.flight2 - 1] === 'confirmed') ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('');
+      <small class="mute">Flight ${m.flight}${m.flight2 ? ` gegen Flight ${m.flight2}` : ''}, ${st.cards?.[m.flight - 1] === 'confirmed' && (!m.flight2 || st.cards[m.flight2 - 1] === 'confirmed') ? 'bestätigt ✓' : m.done ? 'beendet' : m.thru ? `nach ${m.thru} ${m.thru === 1 ? 'Loch' : 'Löchern'}` : 'noch nicht gestartet'}</small></div>`).join('') + matchCards(b);
     const sk = b.type === 'skins', side = b[net] ? net : b.netto ? 'netto' : 'brutto', typeOf = s => (s === 'brutto' && b.grossType) || b.type, stroke = typeOf(side) === 'stroke', rows = sk ? b[side].rows : b[side];
     const classes = byClass(rows, side === 'netto' && st.groups);
     return `${b.title ? `<h2>${esc(b.title)}</h2>` : ''}${sk ? '' : st.single ? winners(b, st.groups, st.finished, r => typeOf(b.brutto?.includes(r) ? 'brutto' : 'netto') === 'stroke' ? shots(r.total, r.toPar) : r.points, st.noDouble) : ''}${!b.netto || !b.brutto ? '' : `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>`}
@@ -103,8 +107,8 @@ function live(code, pg, mode, gate = false) { // gate: Spielerlink auf den Fligh
     <div class="holehead"><button data-act="hole" data-key="prev" data-h="${st.played[(i + n - 1) % n]}" aria-label="Voriges Loch">‹</button>
       <div><b>Loch ${hole + 1}</b>Par ${h.par}, Stroke Index ${h.si}${lens.length ? '<br>' + lens.map(([t, l]) => `${teeLabel(t)} ${l} ${st.course.unit}`).join(', ') : ''}</div>
       <button data-act="hole" data-key="next" data-h="${st.played[(i + 1) % n]}" aria-label="Nächstes Loch">›</button></div>
-    ${giveBox()}${statBox()}${st.units.map(u => {
-      const v = val(u, hole), s = u.shots[i], name = esc(u.name);
+    ${giveBox()}${statBox()}${active(hole).map(u => {
+      const v = val(u, hole), s = u.shots[i], name = esc(scr(hole) ? teamName(u) : u.name);
       const btn = (act, label, text, cls = '') => `<button ${locked() ? 'disabled' : ''} class="${cls}" data-act="${act}" data-u="${esc(u.id)}" data-key="${act}${esc(u.id)}" aria-label="${name}: ${label}">${text}</button>`;
       const shots = s > 0 ? `, hier <b>${s} ${s > 1 ? 'Schläge' : 'Schlag'} vor</b>` : s < 0 ? `, hier <b>${-s} ${s < -1 ? 'Schläge' : 'Schlag'} zurück</b>` : '';
       if (st.points) return `<div class="entry"><div><strong>${name}</strong><br><span class="mute">${teeLabel(u.tee)}</span></div><div class="step">

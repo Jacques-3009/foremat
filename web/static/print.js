@@ -23,7 +23,7 @@ async function printView(pg, id) {
 
   function dayBody(st) {
     const b = st.board;
-    if (b.type === 'match') return cupBoard(st.cup, st.finished) + holeTable(b, st.cupNames) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => { const [x, y] = sideColors(m), name = (n, c, win) => `${sideDot(c)}${win ? `<strong>${esc(n)}</strong>` : esc(n)}`; return [m.flight2 ? `${m.flight} : ${m.flight2}` : m.flight, name(m.a, x, m.leader > 0), `<strong class="chip ${m.leader ? `sd-${esc(m.leader > 0 ? x : y)}` : 'as'}">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, name(m.b, y, m.leader < 0), m.thru]; }));
+    if (b.type === 'match') return cupBoard(st.cup, st.finished) + holeTable(b, st.cupNames) + table([['Flight'], ['Team / Spieler'], ['Ergebnis'], ['Team / Spieler'], ['Löcher', 1]], b.matches.map(m => { const [x, y] = sideColors(m), name = (n, c, win) => `${sideDot(c)}${win ? `<strong>${esc(n)}</strong>` : esc(n)}`; return [m.flight2 ? `${m.flight} : ${m.flight2}` : m.flight, name(m.a, x, m.leader > 0), `<strong class="chip ${m.leader ? `sd-${esc(m.leader > 0 ? x : y)}` : 'as'}">${m.leader > 0 ? '‹ ' : ''}${esc(m.status)}${m.leader < 0 ? ' ›' : ''}</strong>`, name(m.b, y, m.leader < 0), m.thru]; })) + matchCards(b);
     const side = (key, title) => {
       if (!b[key]) return '';
       const skins = b.type === 'skins', stroke = ((key === 'brutto' && b.grossType) || b.type) === 'stroke';
@@ -92,12 +92,16 @@ async function printView(pg, id) {
 
 // Startliste eines Turniertages zum Aushängen, nach Startzeit sortiert. Ohne HCPI und E-Mail: Dafür gilt die Einwilligung der Spieler nicht.
 // Kaderliste: alle Spieler vom besten zum schlechtesten HCPI, getrennt nach Nettoklassen mit Trennlinie, dazu Wertung und Team
+// Hund im Flight: "(Hundename) spielt mit" hinter dem Namen, nur auf Kader- und Startliste (nicht Scorekarte, nicht Ergebnisse)
+const dogSuffix = q => q && q.dog && q.transport === 'hund' ? ` <span class="mute">(🐕 ${esc(q.dog)} spielt mit)</span>` : '';
+const dogWa = q => q && q.dog && q.transport === 'hund' ? ` (🐕 ${q.dog} spielt mit)` : '';
+
 async function squadList(pg, id) {
   const d = await api('rounds/' + id);
   if (pg !== page) return;
   const r = d.round, many = d.days.length > 1, classes = r.netClasses && d.groups, host = d.squad.find(p => p.host);
   const people = d.squad.filter(p => !(p.host && d.hostOut));
-  const sorted = people.filter(p => !p.pending).sort((a, b) => a.hi - b.hi || byLast(a).localeCompare(byLast(b), 'de'));
+  const sorted = people.filter(p => !p.pending).sort((a, b) => (a.hi ?? 0) - (b.hi ?? 0) || byLast(a).localeCompare(byLast(b), 'de'));
   const open = people.filter(p => p.pending);
   // Abschnitte in der Reihenfolge der Ranglisten: Damen A bis C, Herren A bis C, gemeinsam A bis C
   const parts = classes ? ['WA', 'WB', 'WC', 'MA', 'MB', 'MC', 'A', 'B', 'C', 'N'].map(k => [k, sorted.filter(p => d.groups.map[p.id] === k)]).filter(x => x[1].length) : [['', sorted]];
@@ -105,7 +109,7 @@ async function squadList(pg, id) {
   const how = !classes ? 'Ohne Nettoklassen: alle Spieler in einer Liste.' : r.netLimits ? `Feste HCPI-Grenzen: Netto A bis ${one(r.netLimits[0])}${r.netLimits[1] !== undefined ? `, Netto B bis ${one(r.netLimits[1])}` : ''}, wer genau auf der Grenze liegt, gehört zur besseren Klasse.`
     : (r.netCount || 3) === 1 ? 'Eine Nettoklasse: alle Spieler spielen in Netto A.' : `Automatisch: ${(r.netCount || 3) === 2 ? 'zwei' : 'drei'} etwa gleich große Gruppen nach HCPI, gleicher HCPI immer in derselben Klasse.`;
   let nr = 0;
-  const row = p => `<tr><td class="n">${++nr}</td><td><strong>${tIcon(p)}${esc(byLast(p))}</strong>${p.host ? ' <small class="mute">Organisator</small>' : ''}</td><td class="n">${p.pending ? '–' : one(p.hi)}</td><td>${p.pending ? '–' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${classes ? `<td>${classTag(d.groups.map[p.id]) || '–'}</td>` : ''}${d.cup ? `<td>${cupTag(d.cup.map[p.id], d.cup.names) || '–'}</td>` : ''}</tr>`;
+  const row = p => `<tr><td class="n">${++nr}</td><td><strong>${tIcon(p)}${esc(byLast(p))}</strong>${dogSuffix(p)}${p.host ? ' <small class="mute">Organisator</small>' : ''}</td><td class="n">${p.pending || p.hi == null ? '–' : one(p.hi)}</td><td>${p.pending ? '–' : p.gender === 'W' ? 'Damen' : 'Herren'}</td>${classes ? `<td>${classTag(d.groups.map[p.id]) || '–'}</td>` : ''}${d.cup ? `<td>${cupTag(d.cup.map[p.id], d.cup.names) || '–'}</td>` : ''}</tr>`;
   const cols = 4 + !!classes + !!d.cup;
   const head = `<tr><th class="n">Nr.</th><th>Name</th><th class="n">HCPI</th><th>Wertung</th>${classes ? '<th>Klasse</th>' : ''}${d.cup ? '<th>Team</th>' : ''}</tr>`;
   Theme.apply(r.theme);
@@ -131,12 +135,12 @@ async function startList(pg, id) {
     const mates = x.players.filter(q => q.team === p.team), nr = [...new Set(x.players.map(q => q.team))].indexOf(p.team);
     return mates[0] === p ? `<td class="n" rowspan="${mates.length}">${x.units[nr] ? hcp(x.units[nr].ph) : '–'}</td>` : '';
   };
-  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td>${tIcon(d.squad.find(q => q.id === p.id) || {})}${classes && d.groups.map[p.id] ? classTag(d.groups.map[p.id]) + ' ' : ''}<strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong></td>${d.cup ? `<td>${marks(p) || '–'}</td>` : ''}${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
+  const row = (x, p, j) => `<tr>${j ? '' : `${timed ? `<td class="time" rowspan="${x.players.length}">${esc(x.start.time || '–')}</td>` : ''}<td class="time" rowspan="${x.players.length}">${x.start.tee}</td><td class="n" rowspan="${x.players.length}">${x.nr}</td>`}<td>${tIcon(d.squad.find(q => q.id === p.id) || {})}${classes && d.groups.map[p.id] ? classTag(d.groups.map[p.id]) + ' ' : ''}<strong>${esc(byLast(p.last ? p : d.squad.find(q => q.id === p.id) || { last: p.name }))}</strong>${dogSuffix(d.squad.find(q => q.id === p.id))}</td>${d.cup ? `<td>${marks(p) || '–'}</td>` : ''}${teams ? `<td>Team ${p.team}</td>` : ''}<td>${tee(p)}</td>${ph(x, p, j)}</tr>`;
   // Nettoklasse und Team der Teamwertung, mit Erklärung über der Liste
   const classes = r.netClasses && d.groups, marks = p => d.cup ? cupTag(d.cup.map[p.id], d.cup.names) : '';
   const legend = () => classes || d.cup ? `<p class="marks">${classes ? Object.entries(d.groups.labels).filter(([k]) => Object.values(d.groups.map).includes(k)).map(([k, t]) => `<span class="m">${classTag(k)} ${esc(t)}</span>`).join(' ') : ''}${classes && d.cup ? '<br>' : ''}${d.cup ? `Teamwertung: ${d.cup.names.map((n, i) => cupTag(i, d.cup.names)).join(' ')}` : ''}</p>` : '';
   // Startliste als Text für die WhatsApp-Gruppe: Namen, Flights und Startzeiten, wie auf dem Ausdruck ohne Vorgaben
-  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return tIcon(d.squad.find(x => x.id === p.id) || {}) + waPre(p) +[q.first, q.last].filter(Boolean).join(' ') + waMarks(p); };
+  const full = p => { const q = p.last ? p : d.squad.find(x => x.id === p.id) || { last: p.name }; return tIcon(d.squad.find(x => x.id === p.id) || {}) + waPre(p) +[q.first, q.last].filter(Boolean).join(' ') + dogWa(d.squad.find(x => x.id === p.id)) + waMarks(p); };
   // Kennzeichen im WhatsApp-Text: 🔵 A  Anna Müller · Team Gelb, dann ein Spieler je Zeile
   const DOT = { A: '🔵', B: '🟢', C: '🟠' }, waLines = !!(classes || d.cup);
   const waPre = p => { const k = classes && d.groups.map[p.id]; return k ? `${DOT[k.slice(-1)] || ''} ${k.slice(-1)}  ` : ''; };
