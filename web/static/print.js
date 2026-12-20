@@ -6,6 +6,17 @@ const printHelp = '<p class="mute" style="margin-top:12px">Es öffnet sich der D
 async function printPage(title) {
   document.title = title.replace(/[\\/:*?"<>|]/g, ' ');
   await Promise.all([...app.querySelectorAll('.sheet img')].map(i => i.decode().catch(() => {})));
+  // Querformat A4 mit 10 mm Rand: alle Blätter auf eine Seite verkleinern, wenn es mindestens 80 % der Breitengröße bleibt
+  const sheets = [...app.querySelectorAll('.sheet')];
+  const W = 1123 - 2 * 38, H = 794 - 2 * 38; // CSS-Pixel (A4 quer, Rand 10 mm)
+  const w = Math.max(0, ...sheets.map(s => s.offsetWidth));
+  const h = sheets.reduce((a, s) => a + s.offsetHeight, 0);
+  if (w && h) {
+    const fitW = W / w, fitOne = Math.min(fitW, H / h);
+    const z = fitOne >= 0.8 * fitW ? fitOne : fitW;
+    if (z < 1) app.style.zoom = z.toFixed(3);
+    addEventListener('afterprint', () => { app.style.zoom = ''; }, { once: true });
+  }
   window.print();
 }
 
@@ -48,21 +59,6 @@ async function printView(pg, id) {
   // PDF = Druckvorschau des Browsers: Der Browser druckt sein eigenes Druckbild, also genau das, was du siehst.
   // Auf dem Handy speicherst oder teilst du es dort (Safari: Teilen-Symbol, Chrome: „Als PDF speichern“).
   const printTitle = () => `${total.name} ${pick.size === 1 && pick.has('total') ? 'Gesamtwertung' : 'Ergebnisse'}`;
-  // WhatsApp-Text aus den angezeigten Blättern: Überschriften, Gewinner und die Zeilen jeder Rangliste.
-  // Scorekarten bleiben draußen, sie sind zu breit für eine Nachricht (dafür gibt es die Druckvorschau).
-  const cellText = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
-  function sheetsText() {
-    return [...app.querySelectorAll('.sheet')].map(s => {
-      const head = [s.querySelector('h1'), s.querySelector('h2')].filter(Boolean).map(e => `*${cellText(e)}*`).join('\n');
-      const wins = [...s.querySelectorAll('.winners')].map(w => cellText(w)).filter(Boolean);
-      const tables = [...s.querySelectorAll('table.rank:not(.card-table)')].map(t => {
-        const title = cellText(t.closest('section')?.querySelector('h3'));
-        const rows = [...t.querySelectorAll('tr')].map(tr => [...tr.children].map(cellText).filter(Boolean).join(' · ')).filter(Boolean);
-        return (title ? `\n_${title}_` : '') + '\n' + rows.join('\n');
-      });
-      return [head, ...wins, ...tables].join('\n');
-    }).join('\n\n');
-  }
   // PDF aus dem Bild der angezeigten Blätter (html2canvas + jsPDF, nur bei Bedarf geladen).
   // Jedes Blatt wird eine Seite. Die Bibliotheken liegen in static/, nichts wird von fremden Servern geladen.
   const libs = {};
@@ -75,49 +71,106 @@ async function printView(pg, id) {
     });
     return libs[name];
   }
+  // Seiten füllen: ganze Abschnitte zusammen, ein zu hoher Abschnitt wird geteilt
+  function layoutPages(cans, PW, PH) {
+    const GAP = 12; // CSS-Pixel zwischen den Abschnitten
+    const Wmax = Math.max(...cans.map(c => c.width / 2));
+    const Htot = cans.reduce((a, c) => a + c.height / 2, 0) + GAP * (cans.length - 1);
+    const fitW = Math.min(1, PW / Wmax), fitOne = Math.min(fitW, PH / Htot); // nie größer als 100 %
+    const scale = fitOne >= 0.8 * fitW ? fitOne : fitW; // pt je CSS-Pixel
+    const cap = PH / scale;
+    const pages = []; let page = [], used = 0;
+    const newPage = () => { if (page.length) pages.push({ segs: page, h: used }); page = []; used = 0; };
+    cans.forEach((c, i) => {
+      let sy = 0, rem = c.height / 2;
+      while (rem > 0) {
+        if (cap - used <= 0) newPage();
+        const take = Math.min(rem, cap - used);
+        page.push({ c, sy: sy * 2, sh: take * 2, dy: used });
+        used += take; sy += take; rem -= take;
+        if (rem > 0) newPage();
+      }
+      if (i < cans.length - 1 && used + GAP <= cap) used += GAP;
+    });
+    newPage();
+    return { Wmax, scale, pages };
+  }
+  function pageCanvas(Wmax, pg) {
+    const pc = document.createElement("canvas");
+    pc.width = Math.round(Wmax * 2); pc.height = Math.round(pg.h * 2);
+    const ctx = pc.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, pc.width, pc.height);
+    pg.segs.forEach(sg => ctx.drawImage(sg.c, 0, sg.sy, sg.c.width, sg.sh, 0, sg.dy * 2, sg.c.width, sg.sh));
+    return pc;
+  }
   async function sheetsPdf() {
-    await loadLib('h2c', 'static/html2canvas.min.js');
-    await loadLib('jspdf', 'static/jspdf.umd.min.js');
+    await loadLib("h2c", "static/html2canvas.min.js");
+    await loadLib("jspdf", "static/jspdf.umd.min.js");
     const { jsPDF } = window.jspdf;
-    const sheets = [...app.querySelectorAll('.sheet')];
-    if (!sheets.length) throw new Error('Bitte mindestens ein Blatt auswählen.');
-    let doc = null;
-    for (const s of sheets) {
-      // Kopie außerhalb des Bildschirms, ohne Scroll-Begrenzung: breite Scorekarten bleiben ganz sichtbar
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'position:absolute;left:-10000px;top:0;width:max-content;background:#fff;padding:16px';
-      const copy = s.cloneNode(true);
-      copy.querySelectorAll('.scroll').forEach(e => { e.style.overflow = 'visible'; });
-      wrap.append(copy);
+    const sheets = [...app.querySelectorAll(".sheet")];
+    if (!sheets.length) throw new Error("Bitte mindestens ein Blatt auswählen.");
+    // Abschnitte: Ranglisten (hochkant) und Scorekarten (quer) getrennt
+    const rank = [], cards = [];
+    // Der Team-Balken ist ein innerer Schatten. Der Bildrenderer malt ihn über die ganze Zelle, deshalb wird er in der Kopie zum linken Rand.
+    // Team-Balken (innerer Schatten an den Team-Zellen) werden zum linken Rand. Andere Schatten, etwa die orange Umrandung der Platzierung, entfallen.
+    const keepBars = (orig, clone) => {
+      const oo = [orig, ...orig.querySelectorAll("*")], cc = [clone, ...clone.querySelectorAll("*")];
+      oo.forEach((o, i) => {
+        const bs = getComputedStyle(o).boxShadow;
+        if (!cc[i] || !/inset/.test(bs)) return;
+        cc[i].style.boxShadow = "none";
+        const m = bs.match(/rgba?\([^)]*\)/);
+        if (m && o.classList.contains("sdcell")) cc[i].style.borderLeft = "5px solid " + m[0];
+      });
+    };
+    const addUnit = async (els) => {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "position:absolute;left:-10000px;top:0;width:max-content;background:#fff;padding:16px";
+      const art = document.createElement("article");
+      art.className = "sheet";
+      art.style.cssText = "border:0;box-shadow:none;padding:0;margin:0;overflow:visible;width:" + (els.some(e => e.classList.contains("cardsec")) ? "max-content" : "740px"); // Ranglisten umbrechen auf Hochkant-Breite
+      for (const el of els) { const c = el.cloneNode(true); keepBars(el, c); c.querySelectorAll(".scroll").forEach(e => { e.style.overflow = "visible"; }); c.querySelectorAll(".card-table th:first-child").forEach(e => { e.style.position = "static"; }); art.append(c); }
+      wrap.append(art);
       document.body.append(wrap);
       try {
-        const canvas = await window.html2canvas(copy, { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true });
-        const w = canvas.width / 2, h = canvas.height / 2; // Maße in CSS-Pixeln
-        const orient = w > h ? 'landscape' : 'portrait';
-        if (!doc) doc = new jsPDF({ unit: 'px', format: [w, h], orientation: orient, compress: true });
-        else doc.addPage([w, h], orient);
-        doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
+        const img = await window.html2canvas(art, { scale: 2, backgroundColor: "#ffffff", logging: false, useCORS: true });
+        (els.some(e => e.classList.contains("cardsec")) ? cards : rank).push(img);
       } finally { wrap.remove(); }
+    };
+    for (const s of sheets) {
+      let pending = [];
+      for (const el of [...s.children]) {
+        if (/^H[1-3]$/.test(el.tagName)) { pending.push(el); continue; } // Überschriften am folgenden Abschnitt
+        await addUnit([...pending, el]); pending = [];
+      }
+      if (pending.length) await addUnit(pending);
+    }
+    const parts = [];
+    if (rank.length) parts.push({ land: false, ...layoutPages(rank, 595.28 - 40, 841.89 - 40) });
+    if (cards.length) parts.push({ land: true, ...layoutPages(cards, 841.89 - 40, 595.28 - 40) });
+    let doc = null;
+    for (const part of parts) {
+      const orient = part.land ? "landscape" : "portrait";
+      part.pages.forEach(pg => {
+        if (!doc) doc = new jsPDF({ unit: "pt", format: "a4", orientation: orient, compress: true });
+        else doc.addPage("a4", orient);
+        const PW = part.land ? 841.89 - 40 : 595.28 - 40;
+        const w = part.Wmax * part.scale, h = pg.h * part.scale;
+        doc.addImage(pageCanvas(part.Wmax, pg).toDataURL("image/jpeg", 0.92), "JPEG", 20 + (PW - w) / 2, 20, w, h);
+      });
     }
     return doc;
   }
-  let waOpen = false;
-  const waBox = () => { const text = sheetsText(); return waOpen ? `<div class="watext card sand" style="margin-top:16px"><h3>Für WhatsApp</h3><p style="white-space:pre-wrap">${esc(text)}</p><div class="row">${navigator.share ? '<button data-act="waShare">Teilen …</button>' : ''}<button class="sec" data-act="waCopy">Text kopieren</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">In WhatsApp öffnen</a></div></div>` : ''; };
 
   function show() {
     const box = (id, t) => `<label class="check"><input type="checkbox" data-change="pick" data-id="${id}"${pick.has(id) ? ' checked' : ''}><span>${t}</span></label>`;
     draw(`<div class="noprint"><h1>PDF und Drucken</h1>${days.length ? `${many ? `<div class="card sand"><h3>Was soll enthalten sein?</h3>${days.map(d => box(d.id, `Tageswertung Tag ${d.nr}, ${fdate(d.date)}, ${esc(d.course)}`)).join('')}${total.netto || total.brutto || total.eclectic ? box('total', 'Gesamtwertung') : ''}</div>` : ''}
-      <div class="row"><button data-act="pdf"${pick.size ? '' : ' disabled'} data-wait>Als PDF teilen</button><button class="sec" data-act="wa"${pick.size ? '' : ' disabled'}>Per WhatsApp teilen</button><button class="sec" data-act="print"${pick.size ? '' : ' disabled'}>Drucken (Computer)</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div><div id="wa"></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
+      <div class="row"><button data-act="pdf"${pick.size ? '' : ' disabled'} data-wait>Als PDF teilen</button><button class="sec" data-act="print"${pick.size ? '' : ' disabled'}>Drucken (Computer)</button><a class="btn sec" href="#/turnier/${esc(id)}">Zurück zum Turnier</a></div>${printHelp}` : '<p>Es gibt noch keine Ergebnisse. Sobald das Turnier gestartet ist, kannst du die Ranglisten hier speichern und drucken.</p>'}</div>
     ${pick.has('total') ? sheet('Gesamtwertung', `${fdate(total.days[0].date)} bis ${fdate(total.days.at(-1).date)}, ${total.days.length} Tage`, total.state === 'done', total.host, totalBody()) : ''}
     ${days.filter(d => pick.has(d.id)).map(d => sheet(many ? `Tageswertung Tag ${d.nr}` : 'Ergebnisse', `${fdate(d.date)}, ${esc(d.course)}, ${esc(d.st.format)}`, d.st.finished, d.st.host, dayBody(d.st))).join('')}`);
-    if (waOpen) $('#wa').innerHTML = waBox(); // Text an die aktuelle Auswahl anpassen
   }
   Object.assign(acts, {
     pick: el => { pick[el.checked ? 'add' : 'delete'](el.dataset.id); show(); },
     print: () => printPage(printTitle()),
-    wa: () => { waOpen = !waOpen; $('#wa').innerHTML = waBox(); if (waOpen) $('#wa').scrollIntoView({ block: 'nearest' }); },
-    waShare: () => navigator.share({ title: printTitle(), text: sheetsText() }).catch(e => { if (e.name !== 'AbortError') toast('Das Teilen hat nicht geklappt. Nutze „Text kopieren“.'); }),
-    waCopy: () => copy(sheetsText(), 'Text kopiert. Jetzt in WhatsApp einfügen.'),
     pdf: async () => { // PDF aus dem Bild der angezeigten Blätter, damit es genauso aussieht wie auf dem Bildschirm
       const doc = await sheetsPdf();
       const name = printTitle().replace(/[\\/:*?"<>|]/g, ' ') + '.pdf';

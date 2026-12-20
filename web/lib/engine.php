@@ -469,10 +469,21 @@ function matches(array $rd, array $units, array $scores): array
             $c['best'] = array_map(fn($x) => $x === 99 ? null : $x, $c['best']);
         }
         unset($c);
+        // Vollständige Scorekarte: alle Löcher der Runde (played_holes: 9 oder 18) in Spielreihenfolge ab Start, auch die ungespielten (leer)
+        $P = played_holes($rd);
+        $N = count($P);
+        $t = max(0, (int)array_search(start_of($rd, $a[0]['flight'])['tee'] - 1, $P, true));
+        $byHole = [];
+        foreach ($counted as $c) $byHole[$c['h'] - 1] = $c;
+        $full = [];
+        for ($k = 0; $k < $N; $k++) {
+            $h = $P[($t + $k) % $N];
+            $full[] = $byHole[$h] ?? ['h' => $h + 1, 'par' => $rd['course']['holes'][$h]['par'] ?? null, 'mode' => FORMATS[$rd['format']]['kind'] === 'oneball' || combo_scramble($rd, $h) ? 'scr' : null, 'cells' => [[], []], 'best' => [null, null], 'diff' => null, 'status' => '', 'win' => 0];
+        }
         $out[] = ['a' => implode(' / ', array_column($a, 'name')), 'b' => implode(' / ', array_column($b, 'name')), 'thru' => $thru,
             'flight' => $a[0]['flight'] + 1, 'leader' => $diff <=> 0,
             'status' => $final ?? match_standing($diff, $thru), 'done' => $final !== null, 'diff' => $diff,
-            'card' => $counted,
+            'card' => $counted, 'full' => $full,
             'names' => [array_column($a, 'name'), array_column($b, 'name')],
             'ids' => [array_merge(...array_column($a, 'ids')), array_merge(...array_column($b, 'ids'))]]
             + ($b[0]['flight'] !== $a[0]['flight'] ? ['flight2' => $b[0]['flight'] + 1] : []); // Flight gegen Flight

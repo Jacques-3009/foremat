@@ -239,7 +239,7 @@ h2.cls{border-left:7px solid var(--accent);background:var(--accent-l);padding:9p
 .starts .time{font-weight:700;color:var(--navy);font-size:1.15em;white-space:nowrap}
 @media(max-width:600px){.sheet{padding:14px;overflow-x:auto}.sheethead .tlogo{max-width:110px}}
 @media print{
-  @page{size:A4;margin:14mm 12mm}
+  @page{size:A4 landscape;margin:10mm}
   body{display:block;font-size:11pt;overflow:visible}
   body>header,nav,footer,#toast,.noprint{display:none!important}
   main{max-width:none;padding:0}
