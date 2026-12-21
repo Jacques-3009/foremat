@@ -512,7 +512,11 @@ async function roundView(pg, id) {
       show();
     },
     auto: () => {
-      const rest = free().filter(p => !d.round.pay || p.paid).map(p => p.id), slots = flights.map(f => 4 - f.players.length);
+      const open = free(), rest = open.filter(p => !d.round.pay || p.paid).map(p => p.id), slots = flights.map(f => 4 - f.players.length);
+      if (!rest.length) { // sonst passiert ohne Hinweis nichts
+        toast(open.length ? 'Die übrigen Spieler haben noch nicht bezahlt. Markiere zuerst die Zahlung im Kader, dann verteilt Foremat sie.' : 'Alle Spieler im Kader sind schon eingeteilt.');
+        return;
+      }
       // neue Flights: Teams zu zweit füllen Viererflights, sonst möglichst gleich groß (13 Spieler: 4, 3, 3, 3 statt 4, 4, 4, 1)
       const n = rest.length - slots.reduce((a, b) => a + b, 0), k = Math.ceil(n / 4);
       if (teams()) for (let m = n; m > 0; m -= 4) slots.push(Math.min(4, m));

@@ -990,6 +990,7 @@ function blind_pairs(array $rd, array $flights): array
         $ids[] = $p['id'];
         if (isset($p['pair'])) $given[$p['id']] = $p['pair']; // vom Entwurf: Mischen und Tauschen werden erst mit Speichern übernommen
     }
+    if (!$ids) return $flights; // alle Flights zurückgesetzt: nichts zu paaren
     if (count($ids) < 2) fail(422, 'Blind-Partner: Am Turniertag braucht es mindestens zwei Spieler.');
     $complete = count($given) === count($ids) && !array_diff($ids, array_keys($given)) && blind_groups_ok(array_count_values($given), count($ids));
     if (!$complete) {
