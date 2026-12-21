@@ -72,13 +72,13 @@ async function printView(pg, id) {
     return libs[name];
   }
   // Seiten füllen: ganze Abschnitte zusammen, ein zu hoher Abschnitt wird geteilt
-  function layoutPages(cans, PW, PH) {
+  function layoutPages(cans, PW, PH, one = false) {
     const GAP = 12; // CSS-Pixel zwischen den Abschnitten
     const Wmax = Math.max(...cans.map(c => c.width / 2));
     const Htot = cans.reduce((a, c) => a + c.height / 2, 0) + GAP * (cans.length - 1);
     const fitW = Math.min(1, PW / Wmax), fitOne = Math.min(fitW, PH / Htot); // nie größer als 100 %
-    const scale = fitOne >= 0.8 * fitW ? fitOne : fitW; // pt je CSS-Pixel
-    const cap = PH / scale;
+    const scale = one ? fitOne : fitOne >= 0.8 * fitW ? fitOne : fitW; // pt je CSS-Pixel; one: alles auf eine Seite
+    const cap = one ? Infinity : PH / scale;
     const pages = []; let page = [], used = 0;
     const newPage = () => { if (page.length) pages.push({ segs: page, h: used }); page = []; used = 0; };
     cans.forEach((c, i) => {
@@ -109,7 +109,7 @@ async function printView(pg, id) {
     const sheets = [...app.querySelectorAll(".sheet")];
     if (!sheets.length) throw new Error("Bitte mindestens ein Blatt auswählen.");
     // Abschnitte: Ranglisten (hochkant) und Scorekarten (quer) getrennt
-    const rank = [], cards = [];
+    const rank = [], cards = [], all = [];
     // Der Team-Balken ist ein innerer Schatten. Der Bildrenderer malt ihn über die ganze Zelle, deshalb wird er in der Kopie zum linken Rand.
     // Team-Balken (innerer Schatten an den Team-Zellen) werden zum linken Rand. Andere Schatten, etwa die orange Umrandung der Platzierung, entfallen.
     const keepBars = (orig, clone) => {
@@ -134,6 +134,7 @@ async function printView(pg, id) {
       try {
         const img = await window.html2canvas(art, { scale: 2, backgroundColor: "#ffffff", logging: false, useCORS: true });
         (els.some(e => e.classList.contains("cardsec")) ? cards : rank).push(img);
+        all.push(img);
       } finally { wrap.remove(); }
     };
     for (const s of sheets) {
@@ -144,9 +145,14 @@ async function printView(pg, id) {
       }
       if (pending.length) await addUnit(pending);
     }
+    // Matchplay (1 gegen 1, ohne Teamzeile): Rangliste und Scorekarten zusammen auf eine Seite
+    const onepage = sheets.some(s => s.querySelector(".cardsec") && !s.querySelector("tr.teamrow"));
     const parts = [];
+    if (onepage) parts.push({ land: true, ...layoutPages(all, 841.89 - 40, 595.28 - 40, true) });
+    else {
     if (rank.length) parts.push({ land: false, ...layoutPages(rank, 595.28 - 40, 841.89 - 40) });
     if (cards.length) parts.push({ land: true, ...layoutPages(cards, 841.89 - 40, 595.28 - 40) });
+    }
     let doc = null;
     for (const part of parts) {
       const orient = part.land ? "landscape" : "portrait";

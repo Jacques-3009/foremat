@@ -1109,7 +1109,7 @@ function show_round(string $id): array
         'needHost' => $me['role'] === 'org' && $me['id'] === $r['owner'] && state_all($days) === 'draft' && !array_filter($squad, fn($p) => $p['host']) && !gross_only($days),
         'grossOnly' => gross_only($days),
         'mine' => $me['role'] === 'admin' || $me['id'] === $r['owner'] || is_co_host($r, $me), 'coHost' => cohost_info($root), 'coHost3' => cohost_info($root, 3),
-        'code' => $r['code'], 'kasse' => treasurer_of($root), 'invite' => array_column($days, 'invite', 'id')[$root],'state' => state_of($rd), 'round' => $rd, 'squad' => gross_only($days) ? array_map(fn($p) => array_merge($p, ['hi' => null]), $squad) : $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
+        'code' => $r['code'], 'kasse' => treasurer_of($root), 'invText' => tour_invite_of($root, $r['owner'] ?? null), 'invite' => array_column($days, 'invite', 'id')[$root],'state' => state_of($rd), 'round' => $rd, 'squad' => gross_only($days) ? array_map(fn($p) => array_merge($p, ['hi' => null]), $squad) : $squad, 'status' => $status, 'problem' => $problem, 'holes' => count($played)];
 }
 
 function admin_state(): array

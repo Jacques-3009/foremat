@@ -808,7 +808,7 @@ function board(array $rd, array $units, array $scores, array $stats = []): array
         $m = matches($rd, $units, $scores);
         return ['type' => 'match', 'holes' => ($rd['teamSize'] ?? 0) >= 3 ? 'duel' : 1, 'matches' => $m, 'teams' => hole_table($m)];
     }
-    if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores)];
+    if ($kind === 'match') return ['type' => 'match', 'matches' => matches($rd, $units, $scores), 'cards' => in_array($rd['format'], ['matchplay', 'matchplay_hcp'], true)]; // Matchplay: Scorekarten auch ohne Teams
     if (isset(FORMATS[$rd['format']]['gross'])) return ['type' => scoring_of($rd), 'brutto' => ranking($rd, $units, $scores, false)];
     $f = $kind === 'skins' ? 'skins' : 'ranking';
     return ['type' => $kind === 'skins' ? 'skins' : scoring_of($rd), 'netto' => $f($rd, $units, $scores, true), 'brutto' => $f($rd, $units, $scores, false)]

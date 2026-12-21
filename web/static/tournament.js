@@ -6,7 +6,7 @@ const extrasOpts = cur => opt('', 'keine', cur) + Object.entries(TRANSPORT).map(
 const shareLink = (kind, code) => kind === 'e' ? `${baseUrl()}e/${code}` : `${baseUrl()}go/?${kind}=${code}`; // Einladung: foremat.de/e/CODE, das Home-Bildschirm-Symbol behält diese Adresse // e = Einladung, f = Flight, l = Rangliste (siehe go/index.html)
 const personalLink = (invite, pid) => `${baseUrl()}e/${invite}#/einladung/${invite}/${pid}`; // persönlicher Link aus der Kaderliste: nur Anmeldung mit E-Mail und Turniercode
 // Einladung: Link, QR-Code, E-Mail und WhatsApp. Steht in der Turnieransicht und im Formular „Turnier bearbeiten“.
-// WhatsApp-Einladungstext. Platzhalter: {turnier}, {termin}, {link}, {name}. Jeder Benutzer mit Anmeldung kann ihn ändern (me.waText, Admin und Organisatoren).
+// WhatsApp-Einladungstext. Platzhalter: {turnier}, {termin}, {link}, {name}. Pro Turnier: Organisator, Mitorganisatoren und Admin können ihn ändern (d.invText, gespeichert je Turnier-ID).
 // Nur der Anfang ist änderbar (WA_INTRO). Alles ab dem Turniernamen ist fest (WA_FIXED).
 const WA_INTRO = `⛳ *Einladung zum Golfturnier*
 
@@ -32,7 +32,7 @@ const waFill = (tpl, v) => tpl.replace(/\{(turnier|termin|link|signatur|zahlung)
 const APP_TIPS = `<div class="card sand" style="margin-top:20px"><h3>Hinweise</h3><p><strong>Homescreen:</strong> Öffne die Einladung in Safari (iPhone) oder Chrome (Android) und lege sie über Teilen „Zum Home-Bildschirm“ bzw. Menü „Zum Startbildschirm hinzufügen“ ab. Lege das Symbol immer von diesem Link aus an.</p><p><strong>Benachrichtigungen:</strong> Schalte sie nach der Anmeldung ein. Dann erinnert dich Foremat 1 Stunde und 15 Minuten vor deinem Start.</p></div>`;
 const waVars = d => {
   const many = d.days.length > 1;
-  return { turnier: d.round.name, link: shareLink('e', d.invite), name: me.role === 'org' ? (me.profile?.first || me.name) : '', signatur: (me.waSig || '').trim() || (me.role === 'org' ? (me.profile?.first || me.name) : ''), zahlung: payNote(d.round.pay),
+  return { turnier: d.round.name, link: shareLink('e', d.invite), name: me.role === 'org' ? (me.profile?.first || me.name) : '', signatur: (d.invText?.sig || '').trim() || (me.role === 'org' ? (me.profile?.first || me.name) : ''), zahlung: payNote(d.round.pay),
     termin: many ? d.days.map(x => `📅 Tag ${x.nr}: ${fdate(x.date)}${startText(x.start, '\n🕙 Start: ')}\n📍 ${x.course}`).join('\n\n') : `📅 ${fdate(d.round.date)}${startText(d.days[0].start, '\n🕙 Start: ')}\n📍 ${d.round.course.name}\n🏌️ ${d.days[0]?.format || d.round.formatName || ''}` };
 };
 // Vorschau und Bearbeitung: der Text wird beim Verlassen des Feldes aktualisiert
@@ -47,23 +47,23 @@ const waPreview = el => {
 const waCopy = b => copy(b.closest('.watext').querySelector('[data-wa-out]').textContent, 'Einladungstext kopiert. Jetzt in WhatsApp einfügen.');
 async function waSave(b) {
   const box = b.closest('.watext-edit');
-  const r = await api('invite-text', { method: 'POST', body: { waText: waIntro(box).value, waSig: box.querySelector('[data-wa-sig]').value } });
-  me.waText = r.waText; me.waSig = r.waSig; toast(r.waText || r.waSig ? 'Einladungstext gespeichert.' : 'Standardtext verwendet.');
+  const r = await api('invite-text', { method: 'POST', body: { root: box.dataset.root, waText: waIntro(box).value, waSig: box.querySelector('[data-wa-sig]').value } });
+  toast(r.invText?.text || r.invText?.sig ? 'Einladungstext gespeichert.' : 'Standardtext verwendet.');
 }
 async function waReset(b) {
   const box = b.closest('.watext-edit');
-  await api('invite-text', { method: 'POST', body: { waText: '', waSig: '' } });
-  me.waText = null; me.waSig = null; waIntro(box).value = WA_INTRO; box.querySelector('[data-wa-sig]').value = ''; waPreview(waIntro(box)); toast('Standardtext wiederhergestellt.');
+  await api('invite-text', { method: 'POST', body: { root: box.dataset.root, waText: '', waSig: '' } });
+  waIntro(box).value = WA_INTRO; box.querySelector('[data-wa-sig]').value = ''; waPreview(waIntro(box)); toast('Standardtext wiederhergestellt.');
 }
 const inviteBlock = d => {
-  const many = d.days.length > 1, url = shareLink('e', d.invite), v = waVars(d), tpl = me.waText || WA_INTRO;
+  const many = d.days.length > 1, url = shareLink('e', d.invite), v = waVars(d), tpl = d.invText?.text || WA_INTRO;
   const text = `Du bist eingeladen: ${d.round.name} ${many ? `vom ${fdate(d.days[0].date)} bis ${fdate(d.days.at(-1).date)}` : `am ${fdate(d.round.date)}, ${d.round.course.name}`}. Melde dich hier mit E-Mail und aktuellem HCPI an: ${url} Den Turniercode bekommst du danach per E-Mail. Tipp: Schalte danach auf der Seite die Benachrichtigungen ein und sende die Test-Benachrichtigung, dann erinnert dich Foremat rechtzeitig vor dem Start.`;
   return `<h2>Spielpartner einladen</h2><div class="card sand flight"><div class="qr">${qrSvg(url)}</div><div><p>Schick diesen Link an deine Mitspieler, die noch nicht im Kader stehen. Sie melden sich mit E-Mail und aktuellem HCPI an und erscheinen dann im Kader. Die Bestätigung mit dem Turniercode kommt automatisch per E-Mail. Spieler, die du schon eingetragen hast, lädst du mit „Einladen“ in der Kaderliste ein.</p><p class="mute">Tipp: Danach den Link auf den Homescreen legen, dann öffnet sich das Turnier direkt.</p><p class="url">${esc(url)}</p>
     <div class="row"><button data-act="copy" data-t="${esc(url)}">Link kopieren</button></div></div><details class="watext"><summary>Einladungstext für WhatsApp</summary><p data-wa-out>${esc(waFill(waFull(tpl), v))}</p><div class="row"><button data-act="copyWa">Text kopieren</button></div>
-    <details class="watext-edit"><summary>Text bearbeiten</summary><label>Mein Einladungstext<textarea rows="14" data-change="waPreview" data-vars="${esc(JSON.stringify(v))}">${esc(tpl)}</textarea></label>
-    <label>Signatur (ganz unten, z. B. dein Name und deine Telefonnummer)<textarea rows="3" data-wa-sig data-change="waPreview" placeholder="Viele Grüße&#10;Jacques">${esc(me.waSig || '')}</textarea></label>
+    <details class="watext-edit" data-root="${esc(d.root)}"><summary>Text bearbeiten</summary><label>Mein Einladungstext<textarea rows="14" data-change="waPreview" data-vars="${esc(JSON.stringify(v))}">${esc(tpl)}</textarea></label>
+    <label>Signatur (ganz unten, z. B. dein Name und deine Telefonnummer)<textarea rows="3" data-wa-sig data-change="waPreview" placeholder="Viele Grüße&#10;Jacques">${esc(d.invText?.sig || '')}</textarea></label>
     <p class="mute">Oben schreibst du frei, unten steht deine Signatur. Turniername, Termin, Link und Hinweise bleiben fest. Ohne Signatur steht dort dein Vorname.</p>
-    <div class="row"><button data-act="waSave" data-wait>Speichern</button>${me.waText || me.waSig ? '<button class="sec" data-act="waReset">Standardtext verwenden</button>' : ''}</div></details></details></div>`;
+    <div class="row"><button data-act="waSave" data-wait>Speichern</button>${d.invText?.text || d.invText?.sig ? '<button class="sec" data-act="waReset">Standardtext verwenden</button>' : ''}</div></details></details></div>`;
 
 };
 function copy(text, done = 'Link kopiert.') {
@@ -665,9 +665,11 @@ function totalView(pg, code) {
     draw(`${startLink}${logoImg(d.logo)}${dayTabs(d.days, 'total',x => `#/live/${x.code}/tag`, `#/gesamt/${code}`)}<div class="row between"><h1>${esc(d.name)}</h1>${d.manage ? `<a class="btn sec noprint" href="#/druck/${d.manage}">PDF / Drucken</a>` : ''}${d.live ? liveButton(d.live) : ''}</div><p class="mute">Gesamtwertung, ${d.state === 'done' ? 'Endstand' : 'Zwischenstand'}${b ? `, ${stroke ? 'Schläge' : 'Stableford-Punkte'}` : ''}</p>${hostLine(d.host)}${err ? `<div class="note">${esc(err)}</div>` : ''}
     ${winners(d, d.groups, d.state === 'done', r => (d.brutto?.rows.includes(r) ? d.brutto : d.netto).type === 'stroke' ? sum(r) : r.sort, d.noDouble)}${eclecticTable(d.eclectic)}${einzelTable(d.einzel)}${holeTotal(d.holes, d.cupNames)}${!b ? d.eclectic || d.flightCup || d.holes ? '' : '<p>Die Gesamtwertung erscheint, sobald der erste Tag begonnen hat, der dafür zählt.</p>' : `${d.netto && d.brutto ? `<div class="tabs">${[['brutto', 'Brutto'], ['netto', 'Netto']].map(([k, t]) => `<button data-act="net" data-v="${k}" data-key="net-${k}" aria-pressed="${side === k}">${t}</button>`).join('')}</div>` : ''}
     ${byClass(b.rows, side === 'netto' && d.groups).map(([t, rows, won = side === 'netto' ? medals(rows) : gold(rows)]) => `${t ? `<h2 class="cls">${esc(t)}</h2>` : ''}<div class="scroll"><table class="rank"><tr><th>Pl.</th><th>Name</th>${b.days.map(n => `<th class="n">Tag ${n}</th>`).join('')}<th class="n">Gesamt</th>${stroke && side === 'brutto' ? '<th class="n" title="Bruttopunkte über alle Tage">Brutto-Punkte</th>' : ''}</tr>
-      ${rows.map(r => `<tr><td>${place(r)}</td><td>${medalIcon(won.get(r))}${classTag(r.nc)} <strong>${esc(r.name)}</strong> ${(r.cup || []).map(t => cupTag(t, d.cupNames)).filter(Boolean).join(' ')}</td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td>${stroke && side === 'brutto' ? `<td class="n">${!r.thru || r.nr ? '–' : r.gpts}</td>` : ''}</tr>`).join('')}</table></div>`).join('')}${cupBoard(d.cup, d.state === 'done', 'Teamwertung gesamt')}${tieNote(d.tiebreak)}`}${cupBoard(d.flightCup, d.state === 'done', 'Flight gegen Flight gesamt')}${reportLink(code)}`);
+      ${rows.map(r => `<tr><td>${place(r)}</td><td>${medalIcon(won.get(r))}${classTag(r.nc)} <strong>${esc(r.name)}</strong> ${(r.cup || []).map(t => cupTag(t, d.cupNames)).filter(Boolean).join(' ')}</td>${b.days.map(n => `<td class="n">${cell(r, n)}</td>`).join('')}<td class="n big">${!r.thru || r.nr ? '–' : stroke ? sum(r) : r.sort}</td>${stroke && side === 'brutto' ? `<td class="n">${!r.thru || r.nr ? '–' : r.gpts}</td>` : ''}</tr>`).join('')}</table></div>`).join('')}${cupBoard(d.cup, d.state === 'done', 'Teamwertung gesamt')}${tieNote(d.tiebreak)}`}${cupBoard(d.flightCup, d.state === 'done', 'Flight gegen Flight gesamt')}<div id="daycards"></div>${reportLink(code)}`);
   }
-  const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); remember(d.manage, d.name); } catch (e) { err = e.message; } if (pg === page) show(); };
+  // Matchplay: Scorekarten jedes Tages unter der Gesamtwertung (Live-Daten je Tag)
+  const dayCards = async () => { let html = ''; for (const [i, x] of (d?.days || []).entries()) { try { const st = await api('live/' + x.code); if (st.board?.cards) { const c = matchCards(st.board); if (c) html += `<h2>Tag ${i + 1}</h2>` + c; } } catch {} } const el = $('#daycards'); if (el) el.innerHTML = html; };
+  const refresh = async () => { try { const x = await api('total/' + code); d = x; err = ''; save(K, d); remember(d.manage, d.name); } catch (e) { err = e.message; } if (pg === page) { show(); dayCards(); } };
   acts.net = b => { net = b.dataset.v; show(); };
   show();
   refresh();
