@@ -49,7 +49,7 @@ const FORMATS = [
     'scramble9' => ['name' => '9-Loch Scramble', 'kind' => 'oneball', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 4 => 0], 'lochspiel' => true,
         'info' => 'Neun Löcher ohne Vorgabe, nur Brutto Schläge im Scramble, als Lochspiel: Alle schlagen ab, der beste Ball wird gewählt. Das Team mit dem niedrigeren Ergebnis gewinnt das Loch (1UP, AS, 1DOWN …). Zwei gegen zwei oder ein 4er-Flight gegen einen anderen 4er-Flight.'],
     // Kombiniert über 18 Löcher: eine Hälfte Best Ball, die andere Scramble (Reihenfolge am Tag: combo). Nur Brutto Schläge, ohne Vorgabe.
-    'combo' => ['name' => 'Best Ball und Scramble (18 Loch)', 'kind' => 'pair', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 4 => 0], 'combo' => true, 'lochspiel' => true,
+    'combo' => ['name' => 'Best Ball und Scramble (18 Loch)', 'kind' => 'pair', 'cat' => 'fun', 'allowance' => 0, 'gross' => true, 'scoring' => 'stroke', 'team' => [2, 4], 'sizes' => [2 => 0, 3 => 0, 4 => 0], 'combo' => true, 'lochspiel' => true,
         'info' => 'Eine Runde über 18 Löcher ohne Vorgabe, nur Brutto Schläge, als Lochspiel. Eine Hälfte spielt jeder seinen Ball und zählt den besten Ball des Teams, die andere Hälfte wird als Scramble gespielt: ein Ball je Team. Das Team mit dem niedrigeren Ergebnis gewinnt das Loch (1UP, AS, 1DOWN …). Die Reihenfolge stellt der Organisator am Tag ein (Best Ball zuerst oder Scramble zuerst).'],
     // Matchplay Eins gegen Eins ohne WHS-Vorgabe: das Loch gewinnt, wer weniger Schläge braucht. Mit Vorgabe: vereinbarte Schläge auf den schwersten Löchern (flight['give'])
     'matchplay' => ['name' => 'Matchplay', 'kind' => 'match', 'cat' => 'single', 'allowance' => 0, 'gross' => true, 'pairs' => true,
@@ -67,6 +67,8 @@ const FORMATS = [
         'info' => 'Statt Vorgabeschlägen bekommt jeder ein Stück Schnur: ein Meter je Vorgabeschlag. Damit darf er den Ball näher ans Loch oder aus einem Hindernis ziehen, die Schnur wird um das gezogene Stück gekürzt. Gewertet wird brutto.'],
     'nassau' => ['name' => 'Nassau', 'kind' => 'fun', 'allowance' => 95, 'scoring' => ['stableford', 'stroke'], 'full' => true,
         'info' => 'Eine 18-Loch-Runde mit drei getrennten Netto-Wertungen: Front Nine (Loch 1 bis 9), Back Nine (Loch 10 bis 18) und alle 18 Löcher.'],
+    'schlaeger9' => ['name' => '3-Schläger Turnier (9 Loch)', 'kind' => 'single', 'cat' => 'fun', 'allowance' => 95, 'scoring' => ['mixed', 'stableford', 'stroke'], 'classes' => true, 'nine' => true, 'clubs' => 3,
+        'info' => 'Über 9 Löcher, Brutto und Netto wie bei Brutto + Netto. Jeder Spieler wählt vor dem Start drei Schläger aus der Liste. Die Wahl hat keinen Einfluss auf die Wertung, sie steht nur im Kader und in der Startliste.'],
     // zurzeit nicht im Menü
     'stroke' => ['name' => 'Zählspiel', 'kind' => 'single', 'allowance' => 95, 'scoring' => 'stroke', 'off' => true, 'info' => ''],
     'match' => ['name' => 'Lochspiel (Einzel)', 'kind' => 'match', 'allowance' => 100, 'pairs' => true, 'off' => true, 'info' => ''],
@@ -140,6 +142,7 @@ function kind_of(array $rd): string
 function played_holes(array $rd): array
 {
     $n = count($rd['course']['holes']);
+    if ($n === 18 && !empty(FORMATS[$rd['format']]['nine'])) return ($rd['holes'] ?? '') === 'back' ? range(9, 17) : range(0, 8); // 9-Loch-Formen: 1 bis 9 oder 10 bis 18
     if ($n === 18 && $rd['holes'] === 'front') return range(0, 8);
     if ($n === 18 && $rd['holes'] === 'back') return range(9, 17);
     return range(0, $n - 1);
