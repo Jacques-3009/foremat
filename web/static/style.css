@@ -73,6 +73,13 @@ table.edit td:first-child{font-weight:700;color:var(--navy)}
 form label{margin-bottom:12px}
 label.check{display:grid;grid-template-columns:24px 1fr;gap:10px;font-weight:400;align-items:start}
 label.check input{width:22px;min-height:22px;height:22px;margin:0}
+.chips{display:grid;grid-template-rows:repeat(4,22px);grid-auto-flow:column;grid-auto-columns:minmax(92px,1fr);gap:4px;margin:6px 0;max-width:100%;overflow-x:auto}
+label.chip{display:block;position:relative;margin:0;font-weight:400;cursor:pointer}
+label.chip input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+label.chip span{display:flex;align-items:center;justify-content:center;height:22px;padding:0 7px;box-sizing:border-box;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--text);font-size:.75em;line-height:1.2;text-align:center;user-select:none}
+label.chip:hover span{border-color:var(--navy)}
+label.chip input:checked+span{background:var(--accent-l);border-color:var(--accent);color:var(--accent-d);font-weight:600}
+label.chip input:focus-visible+span{outline:2px solid var(--navy);outline-offset:2px}
 button.link{background:none;border:0;color:var(--navy);text-decoration:underline;font-weight:400;padding:6px;min-height:36px}
 button.link.red{color:var(--red)}
 .url{overflow-wrap:anywhere;font-size:15px}

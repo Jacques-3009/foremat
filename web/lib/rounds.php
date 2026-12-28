@@ -786,9 +786,9 @@ function save_extras(string $root, string $pid, array $d): void
 }
 
 /* 3-Schläger-Turnier: Schläger aus der Liste, höchstens 3. Meta clubs:<Turnier>:<Spieler> als JSON-Liste, [] entfernt die Angabe. */
-const CLUBS = ['driver' => 'Driver', 'holz5' => '5er Holz', 'holz3' => '3er Holz', 'holz7' => '7er Holz', 'holz9' => '9er Holz', 'hybrid' => 'Hybrid',
-    'eisen4' => '4er Eisen', 'eisen5' => '5er Eisen', 'eisen6' => '6er Eisen', 'eisen7' => '7er Eisen', 'eisen8' => '8er Eisen', 'eisen9' => '9er Eisen',
-    'pitch' => 'Pitch', 'grad52' => '52 Grad', 'grad56' => '56 Grad', 'lob' => 'Lob Wedge', 'putter' => 'Putter'];
+const CLUBS = ['driver' => 'Driver', 'holz5' => '5er Holz', 'holz3' => '3er Holz', 'holz4' => '4er Holz', 'holz7' => '7er Holz', 'holz9' => '9er Holz', 'hybrid' => 'Hybrid',
+    'eisen3' => '3er Eisen', 'eisen4' => '4er Eisen', 'eisen5' => '5er Eisen', 'eisen6' => '6er Eisen', 'eisen7' => '7er Eisen', 'eisen8' => '8er Eisen', 'eisen9' => '9er Eisen',
+    'pitch' => 'Pitch', 'grad50' => '50 Grad', 'grad52' => '52 Grad', 'grad56' => '56 Grad', 'lob' => 'Lob Wedge', 'putter' => 'Putter'];
 
 function store_clubs(string $root, string $pid, mixed $v): void
 {
