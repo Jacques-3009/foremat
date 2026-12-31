@@ -348,12 +348,17 @@ async function courses(pg) {
     const list = cs.flatMap(c => (courseChecks[c.id] || []).map(x => ({ ...x, round: c.group ? 'Platz ' + (c.combo.length === 2 ? c.combo[0] + '+' + c.combo[1] : c.combo) : '' })));
     return list.length ? `<details class="check"><summary>${checkBadge(list)}</summary><ul class="cklist">${list.map(x => checkList([x], x.round)).join('')}</ul></details>` : `<p>${checkBadge([])}</p>`;
   };
+  const markBtn = cs => { // Admin markiert Plätze für den Export (Konto → Golfplätze herunterladen)
+    if (me.role !== 'admin') return '';
+    const on = cs.every(c => c.merken);
+    return `<button class="sec" data-act="markCourse" data-ids="${cs.map(c => esc(c.id)).join(',')}" data-on="${on ? 0 : 1}">${on ? '✓ Für Export markiert' : 'Für Export markieren'}</button>`;
+  };
   const card = cs => {
     const c = cs[0];
-    if (c.group) return `<div class="card"><div class="row between"><h3>${esc(c.group)}</h3><a class="btn sec" href="#/anlage/${encodeURIComponent(c.group)}">Anlage bearbeiten</a></div>
+    if (c.group) return `<div class="card"><div class="row between"><h3>${esc(c.group)}</h3><span class="row">${markBtn(cs)}<a class="btn sec" href="#/anlage/${encodeURIComponent(c.group)}">Anlage bearbeiten</a></span></div>
       <ul class="rounds">${cs.sort((a, b) => a.combo.length - b.combo.length || a.combo.localeCompare(b.combo)).map(r => `<li><a href="#/platz/${esc(r.id)}">Platz ${esc(r.combo.length === 2 ? r.combo[0] + '+' + r.combo[1] : r.combo)}</a> <span class="mute">${info(r)}</span></li>`).join('')}</ul>
       <span class="mute">${c.tees.map(t => teeLabel(teeTitle(t))).join(', ')}</span>${result(cs)}</div>`;
-    return `<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><span class="mute">${info(c)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></div>${result(cs)}</div>`;
+    return `<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><span class="mute">${info(c)}, ${c.tees.map(t => teeLabel(teeTitle(t)) + (t.table.length ? ' (mit Tabelle)' : '')).join(', ')}</span></div><span class="row">${markBtn(cs)}<a class="btn sec" href="#/platz/${esc(c.id)}">Bearbeiten</a></span></div>${result(cs)}</div>`;
   };
   const cards = cs => { const g = new Map(); cs.forEach(c => { const k = c.group ? 'g:' + c.group : c.id; g.has(k) || g.set(k, []); g.get(k).push(c); }); return [...g.values()].map(card).join(''); };
   const count = cs => { const n = new Set(cs.map(c => c.group ? 'g:' + c.group : c.id)).size; return `${n} ${n === 1 ? 'Platz' : 'Plätze'}`; };
@@ -374,6 +379,7 @@ async function courses(pg) {
   ${list.length > 3 ? `<label>Suchen<input type="search" id="courseFind" placeholder="Name, Region oder Land" autocomplete="off"></label>` : ''}<div id="courseList">${body('')}</div>`);
   const box = document.getElementById('courseList');
   acts.checkAll = async () => { courseChecks = await api('courses/alle/check'); courses(pg); };
+  acts.markCourse = async b => { const on = b.dataset.on === '1'; for (const id of b.dataset.ids.split(',')) await api(`courses/${id}/merken`, { method: 'POST', body: { on } }); toast(on ? 'Für den Export markiert.' : 'Markierung entfernt.'); courses(page); };
   document.getElementById('courseFind')?.addEventListener('input', e => { box.innerHTML = body(e.target.value); });
   box.addEventListener('toggle', e => { const k = e.target.dataset?.key; if (k && !document.getElementById('courseFind')?.value) e.target.open ? courseOpen.add(k) : courseOpen.delete(k); }, true);
 }
@@ -448,7 +454,7 @@ async function courseForm(pg, id) {
     mark('wait');
     keep();
     S.notes = { title: `„${name}“ wird gelesen …`, list: [] };
-    const job = Importer.run(kind, el.files[0], tees, n(), ask, el.dataset.g);
+    const job = Importer.run(kind, el.files[0], tees, n(), ask, el.dataset.g, S.combo || Importer.nameCombo(S.name));
     show();
     $('#notes').scrollIntoView({ block: 'center' });
     app.querySelectorAll('input[type=file]').forEach(x => x.disabled = true);

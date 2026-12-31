@@ -2,6 +2,14 @@
 /* Golfplätze. Anlegen und ändern darf nur der Admin. */
 declare(strict_types=1);
 
+/* Für den Export markierte Plätze: foremat_meta 'export:<Platz-ID>' = '1'. Liefert [Platz-ID => true]. */
+function marked_courses(): array
+{
+    $ids = [];
+    foreach (rows("SELECT k FROM foremat_meta WHERE k LIKE 'export:%'") as $r) $ids[substr($r['k'], 7)] = true;
+    return $ids;
+}
+
 function save_course(array $d, string $id): array
 {
     $c = course_data($d, $id);

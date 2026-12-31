@@ -101,8 +101,28 @@ function handle(string $method, string $a, string $b, string $c): never
         case 'GET courses':
             $list = array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses'));
             if (who()['role'] === 'org') $list = array_filter($list, fn($x) => !is_demo($x));
+            if (who()['role'] === 'admin') { // Admin sieht, welche Plätze für den Export markiert sind
+                $marked = marked_courses();
+                foreach ($list as &$x) $x['merken'] = isset($marked[$x['id']]);
+                unset($x);
+            }
             usort($list, fn($x, $y) => strcasecmp($x['name'], $y['name']));
             out($list);
+        case 'GET courses/*': // Export nur der markierten Golfplätze (Admin), gleiche Datei wie die Sicherung, damit „Golfplätze übernehmen“ sie einliest
+            if ($b !== 'export') fail(404, 'Nicht gefunden.');
+            $marked = marked_courses();
+            $list = array_values(array_filter(array_map(fn($r) => json_decode($r['json'], true), rows('SELECT json FROM foremat_courses')), fn($x) => isset($marked[$x['id']]) && !is_demo($x)));
+            // Nur die Abschläge „Gelb“ für Herren und „Rot“ für Damen
+            $keep = fn($t) => (mb_strtolower(trim((string)$t['name'])) === 'gelb' && $t['gender'] === 'M') || (mb_strtolower(trim((string)$t['name'])) === 'rot' && $t['gender'] === 'W');
+            foreach ($list as &$x) $x['tees'] = array_values(array_filter($x['tees'], $keep));
+            unset($x);
+            usort($list, fn($x, $y) => strcasecmp($x['name'], $y['name']));
+            out(['app' => 'Foremat', 'date' => date('c'), 'courses' => $list]);
+        case 'POST courses/*/merken': // Platz für den Export markieren oder die Markierung entfernen
+            if (!get_course($b)) fail(404, 'Platz nicht gefunden.');
+            if (!empty(body()['on'])) put('foremat_meta', ['k' => "export:$b"], ['v' => '1']);
+            else run('DELETE FROM foremat_meta WHERE k=?', ["export:$b"]);
+            out(['ok' => true]);
         case 'POST courses':
             out(save_course(body(), code(8)));
         case 'PUT courses/*':

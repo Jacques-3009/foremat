@@ -129,9 +129,16 @@ async function facilityForm(pg, group) {
         for (const k of ['AB', 'AC', 'BC']) if (d.si[k]) S.si[k] = { ...S.si[k], ...d.si[k] };
         fill();
         S.lenRows = d.lengths;
+        // Gelb (Herren) und Rot (Damen) gleich den Abschlägen zuordnen; die Längen der Schleifen A, B, C
+        d.lengths.forEach(r => {
+          const t = teeFor(r.name, r.gender);
+          // Rot gilt für Herren und Damen: die Rot-Längen gehen an alle Rot-Abschläge
+          const same = r.name === 'Rot' ? S.tees.filter(o => o.name.toLowerCase() === 'rot') : [t];
+          same.forEach(o => { o.len = { A: [...r.A], B: [...r.B], C: [...r.C] }; o.lenFrom = r.name; });
+        });
         const got = Object.keys(d.si).map(comboLabel);
         S.files.score = { name: file.name, state: got.length === 3 ? 'ok' : 'part', text: `Par für A, B und C, Stroke Index für ${got.join(', ') || 'keine Kombination'}, ${d.lengths.length} Längen-Zeilen` };
-        S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte.', list: d.lengths.length ? ['Wähle bei jedem Abschlag, welche Längen-Zeile der Scorekarte zu ihm gehört (z. B. „Hintere Herren“ für Weiß).'] : [] };
+        S.notes = { title: 'Scorekarte eingelesen. Bitte prüfe die Werte.', list: d.lengths.length ? ['Gelb (Herren) und Rot (Herren und Damen) aus der Scorekarte wurden übernommen. Andere Abschläge musst du bei Bedarf selbst zuordnen.'] : [] };
       } catch (e) { S.files.score = { name: file.name, state: 'bad', text: e.message }; }
       show();
     },

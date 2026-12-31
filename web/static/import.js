@@ -55,6 +55,13 @@ const Importer = (() => {
     return lines;
   }
 
+  // Nur Gelb (Herren) und Rot (Damen) werden automatisch übernommen. Manche Karten schreiben die Farbe, andere den Namen: „Gelb“ oder „Mittlere Herren“
+  const teeAlias = label => {
+    const t = label.replace(/\s+/g, ' ').trim();
+    if (/(?<!\p{L})(gelb|yellow|mittlere herren|mittlere männer)(?!\p{L})/iu.test(t)) return { name: 'Gelb', gender: 'M' };
+    if (/(?<!\p{L})(rot|red|mittlere damen|mittlere frauen)(?!\p{L})/iu.test(t)) return { name: 'Rot', gender: 'W' };
+    return null;
+  };
   const tee = text => ({
     name: colors(text)[0] || Object.keys(COLORS).filter(k => new RegExp(`(?<!\\p{L})${k}(e[rsnm]?)?(?!\\p{L})`, 'iu').test(text)).map(k => COLORS[k])[0] || null,
     gender: genders(text)[0] || null,
@@ -89,7 +96,54 @@ const Importer = (() => {
   const club1 = lines => lines.map(ln => ln.replace(/\s*\(\d+\)$/, '').replace(/^[A-Z]{1,3}\d{2}-\d+\s+(.*?)\s+\d\d\/\d\d\/\d{4}$/, '$1')).filter(ln => /golf ?(club|park|platz|anlage|resort|course|klub|bana)|^golf (?!course)[\p{L} ]+$|(club|clube|campo|real club) de golfe?|\bgc\b|country club|golf links/iu.test(ln) && !/federaci|federaç|fédération|federazione/i.test(ln) && !/\d|www|@/.test(ln) && ln.length < 60)
     .sort((a, b) => a.length - b.length)[0] || null;
 
+  // Scorekarte mit drei Schleifen untereinander: Blöcke „Loch 1–9“ (A), „10–18“ (B), „19–27“ (C), je mit Par, Hcp-Zeilen und Längen je Abschlag
+  // Die Zeilen können nebeneinander stehen: dann kommen je Zeile mehrere Blöcke hintereinander. Der n-te Block mit gleichem Namen gehört zur n-ten Schleife der Kopfzeile.
+  function blocks27(lines) {
+    const LOOP = { 1: 'A', 10: 'B', 19: 'C' };
+    const out = { par: {}, si: {}, lengths: {} };
+    let order = [];
+    for (const ln of lines) {
+      const segs = ln.split(/(?<=[\d�–-])\s+(?=\p{L})/u).map(s => s.trim()).filter(Boolean); // leere Felder sind �, – oder -
+      const seen = {}, heads = [];
+      for (const seg of segs) {
+        const label = (seg.match(/^[^\d�–-]*/u) || [''])[0].trim();
+        const tokens = seg.slice(label.length).trim().split(/\s+/).filter(Boolean);
+        if (/^loch$/i.test(label) && /^\d+$/.test(tokens[0] || '') && tokens.some(t => /^\d+-\d+$/.test(t))) { const L = LOOP[+tokens[0]]; if (L) heads.push(L); continue; }
+        if (!label) continue;
+        const occ = seen[label] = (seen[label] || 0) + 1;
+        const loop = order[occ - 1];
+        if (!loop) continue;
+        const nums = tokens.map(t => /^\d+(\/\d+)?$/.test(t) ? Number(t.split('/')[0]) : null);
+        while (nums.length && nums.at(-1) === null) nums.pop();
+        const v = nums.length && nums.every(x => x !== null) ? stripSums(nums) : null;
+        if (!v || v.length !== 9) continue;
+        if (/^par$/i.test(label)) { if (v.every(x => x >= 3 && x <= 6)) out.par[loop] ||= v; continue; }
+        // Stroke-Index-Zeile: „Hcp Platz A+B“, „Hcp B + C“, „a + c“ … (Groß- und Kleinschreibung egal)
+        const key = label.match(/(?<!\p{L})([ABC])\s*\+\s*([ABC])(?!\p{L})/iu);
+        if (key) {
+          if (v.every(x => x >= 1 && x <= 18)) (out.si[[key[1], key[2]].map(x => x.toUpperCase()).sort().join('')] ||= {})[loop] = v;
+          continue;
+        }
+        if (teeAlias(label) && v.every(x => x >= 40 && x <= 700)) (out.lengths[label] ||= {})[loop] = v;
+      }
+      if (heads.length) order = heads;
+      else if (segs.some(s => /^loch\b/i.test(s))) order = []; // Kopfzeile ohne Blöcke: nichts zuordnen
+    }
+    return Object.keys(out.par).length >= 2 ? out : null;
+  }
+  // Für eine Runde (z. B. AC) die Blöcke der Schleifen hintereinander setzen; null, wenn Teile fehlen
+  function fromBlocks(b, combo) {
+    const L = combo.split('');
+    if (L.some(x => !b.par[x])) return null;
+    const cat = m => L.flatMap(x => m[x]);
+    const holes = cat(b.par), total = sum(holes);
+    const si = b.si[combo] && L.every(x => b.si[combo][x]) ? cat(b.si[combo]) : null;
+    const tees = Object.entries(b.lengths).filter(([label, m]) => teeAlias(label) && L.every(x => m[x])).map(([label, m]) => ({ name: teeAlias(label).name, gender: teeAlias(label).gender, cr: null, slope: null, par: total || null, lengths: cat(m) }));
+    return { holes: holes.map((p, i) => ({ par: p, si: si ? si[i] : null })), tees };
+  }
   function scorecard(lines) {
+    // Drei Schleifen gehören immer in die 3 × 9-Loch-Anlage, dort entstehen alle Runden auf einmal
+    if (threeLoops(lines)) throw new Error('Diese Scorekarte hat drei Schleifen (A, B, C). Lege sie über „3 × 9-Loch-Anlage anlegen“ an, dort werden alle Runden auf einmal übernommen.');
     let par = [], si = [];
     const tees = [], info = [], vertical = {};
     const addTee = (name, gender, v) => { const t = tees.find(t => t.name === name && t.gender === gender); if (t) t.lengths.push(...v); else tees.push({ name, gender, lengths: [...v] }); };
@@ -349,7 +403,7 @@ const Importer = (() => {
       holes: holes.map(h => ({ par: h.par, si: h.si })), tees };
   }
 
-  async function run(kind, file, tees, n, ask, gender) {
+  async function run(kind, file, tees, n, ask, gender, combo = null) {
     if (/\.csv$/i.test(file.name) || file.type === 'text/csv') {
       if (kind === 'scorecard') return check(kind, await scorecardCsv(await file.text()), tees, n);
       return check(kind, withGender(await handicapCsv(await file.text()), gender), tees, n);
@@ -360,7 +414,7 @@ const Importer = (() => {
       try {
         lines = await pdfLines(file);
         if (!lines.length) throw new Error('Diese PDF ist ein Scan oder Bild und enthält keinen lesbaren Text. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
-        local = check(kind, withGender((kind === 'scorecard' ? scorecard : handicap)(lines), gender), tees, n);
+        local = check(kind, withGender((kind === 'scorecard' ? (l => scorecard(l, combo)) : handicap)(lines), gender), tees, n);
       } catch (e) { why = e; }
     } else if (!ask) why = new Error('Das ist ein Foto oder Bild. Dafür braucht Foremat einen Claude-Zugang. Du kannst die Werte auch von Hand eintragen.');
     if (local && (!local.notes.length || !ask)) return { ...local, lines };
@@ -379,8 +433,19 @@ const Importer = (() => {
     return f ? [f[1], f[2]].filter(Boolean).map(x => x.toUpperCase()).sort().join('') : null;
   }
   // Scorekarte mit drei Schleifen nebeneinander: Par, Stroke Index je Kombination und Längen je Abschlag
+  // Drei vollständige Schleifen (Par für A, B und C) auf einer Karte, gleich ob nebeneinander oder untereinander
+  function threeLoops(lines) {
+    const b = blocks27(lines);
+    return !!b && ['A', 'B', 'C'].every(L => b.par[L]);
+  }
   function loops(lines) {
-    const nums = ln => (ln.match(/\d+/g) || []).map(Number);
+    if (threeLoops(lines)) {
+      const b = blocks27(lines);
+      const lengths = Object.entries(b.lengths).filter(([label, m]) => teeAlias(label) && ['A', 'B', 'C'].every(L => m[L]))
+        .map(([label, m]) => ({ name: teeAlias(label).name, gender: teeAlias(label).gender, A: m.A, B: m.B, C: m.C }));
+      return { par: { A: b.par.A, B: b.par.B, C: b.par.C }, si: b.si, lengths };
+    }
+    const nums = ln =>(ln.match(/\d+(?:\/\d+)?/g) || []).map(t => Number(t.split('/')[0])); // „5/4“ zählt als 5
     const split = v => { // 3 × (9 Löcher + Summe) oder 3 × 9
       if (v.length >= 30 && [0, 1, 2].every(k => v.slice(k * 10, k * 10 + 9).reduce((a, b) => a + b, 0) === v[k * 10 + 9])) return [0, 1, 2].map(k => v.slice(k * 10, k * 10 + 9));
       if (v.length === 27) return [0, 1, 2].map(k => v.slice(k * 9, k * 9 + 9));
@@ -390,7 +455,7 @@ const Importer = (() => {
     for (const ln of lines) {
       const label = (ln.match(/^[^\d–-]*/) || [''])[0].trim();
       if (/^par\b/i.test(label) && !out.par) { const p = split(nums(ln.slice(label.length))); if (p && p.flat().every(x => x >= 3 && x <= 6)) out.par = { A: p[0], B: p[1], C: p[2] }; continue; }
-      const marks = [...ln.matchAll(/(?:hcp|hdcp|handicap|si|stroke\s*index|vorgabe|index)[^\d+]*?([ABC])\s*\+\s*([ABC])/giu)];
+      const marks = [...ln.matchAll(/(?:(?:hcp|hdcp|handicap|si|stroke\s*index|vorgabe|index)[^\d+]*?)?(?<!\p{L})([ABC])\s*\+\s*([ABC])(?!\p{L})/giu)];
       if (marks.length) {
         marks.forEach((m, k) => {
           const seg = ln.slice(m.index + m[0].length, marks[k + 1]?.index ?? ln.length), v = nums(seg).filter(x => x >= 1 && x <= 18);
@@ -401,11 +466,20 @@ const Importer = (() => {
       }
       if (!label || /^(loch|hole|hoyo|trou|buca)\b/i.test(label)) continue;
       const v = split(nums(ln.slice(label.length)));
-      if (v && v.flat().every(x => x >= 40 && x <= 700)) out.lengths.push({ name: label.replace(/\s+/g, ' '), A: v[0], B: v[1], C: v[2] });
+      const alias = teeAlias(label);
+      if (alias && v && v.flat().every(x => x >= 40 && x <= 700)) out.lengths.push({ name: alias.name, gender: alias.gender, A: v[0], B: v[1], C: v[2] });
     }
     if (!out.par) throw new Error('Auf dieser Scorekarte wurden keine drei Schleifen mit je 9 Löchern erkannt. Bitte trage Par und Stroke Index von Hand ein.');
     return out;
   }
 
-  return { run, lines: pdfLines, handicap, handicapCsv, scorecardCsv, combo, loops };
+  // Runde aus dem Namen des Platzes: „… A/C“, „… A+B“ oder „… B“
+  function nameCombo(name = '') {
+    const two = name.match(/(?:^|[\s(,–-])([ABC])\s*(?:\+|\/|&|und|and|y)\s*([ABC])(?!\p{L})/iu);
+    if (two && two[1].toUpperCase() !== two[2].toUpperCase()) return [two[1], two[2]].map(x => x.toUpperCase()).sort().join('');
+    const one = name.match(/(?:^|[\s(,–-])([ABC])\)?$/u);
+    return one ? one[1] : null;
+  }
+
+  return { run, lines: pdfLines, handicap, handicapCsv, scorecardCsv, combo, nameCombo, loops };
 })();

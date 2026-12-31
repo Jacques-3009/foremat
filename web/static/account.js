@@ -201,7 +201,7 @@ async function admin(pg) {
   <div class="card"><h3>PIN ändern</h3>${d.pinInConfig ? '<p>Auf diesem Server steht die PIN in config.php und wird dort geändert.</p>' : `<form data-submit="pin"><label>Bisherige PIN<input name="old" type="password" autocomplete="current-password" required></label><label>Neue PIN<input name="neu" type="password" autocomplete="new-password" minlength="6" required></label><button>PIN ändern</button></form>`}</div>
   <div class="card"><h3>Angemeldete Geräte</h3><p id="devices"></p><button class="sec" data-act="others" data-wait>Andere Geräte abmelden</button></div></div>
   <h2>Daten</h2><div class="grid">
-  <div class="card"><h3>Sicherung</h3><p>Plätze, Turniere, Kader und Scores als Datei. Sie enthält Namen, E-Mail-Adressen und Handicaps.</p><button class="sec" data-act="backup" data-wait>Sicherung herunterladen</button></div>
+  <div class="card"><h3>Sicherung</h3><p>Plätze, Turniere, Kader und Scores als Datei. Sie enthält Namen, E-Mail-Adressen und Handicaps.</p><button class="sec" data-act="backup" data-wait>Sicherung herunterladen</button> <button class="sec" data-act="coursesExport" data-wait>Markierte Golfplätze herunterladen</button></div>
   <div class="card"><h3>Golfplätze übernehmen</h3><p>Liest die Plätze aus einer Sicherung ein, zum Beispiel vom PC auf den Webserver. Vorhandene Plätze bleiben unverändert.</p><label>Sicherung wählen<input type="file" accept=".json,application/json" data-change="restore"></label></div></div>
   <h2>System</h2><p>Datenbank: ${d.mysql ? 'MySQL' : 'lokal auf diesem PC'}. E-Mail-Versand: ${d.mail ? 'eingerichtet' : 'nicht eingerichtet, Konten gelten ohne Bestätigung'}. Scans und Fotos einlesen: ${d.claude ? 'eingerichtet' : 'nicht eingerichtet'}.</p>`;
   // aktualisiert nur die Statusteile, damit Eingaben in den Formularen erhalten bleiben
@@ -259,6 +259,14 @@ async function admin(pg) {
       a.download = `foremat-einwilligungen-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    },
+    coursesExport: async () => {
+      const data = await api('courses/export');
+      if (!data.courses.length) return toast('Keine Golfplätze markiert. Markiere sie unter Golfplätze mit „Für Export markieren“.');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      a.download = `foremat-golfplaetze-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
     },
     backup: async () => {
       const a = document.createElement('a');
